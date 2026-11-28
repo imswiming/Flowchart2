@@ -87,6 +87,8 @@
     };
     const refreshPickers = () => pickers.forEach(p => p.sync());
     const tabs = () => (S && S.targets && S.targets.tabs) || [];
+    // What was chosen is remembered for the program in front, so coming back to it starts on the same choice.
+    const remember = () => window.fn.select({ tab: $('tab').value, heading: $('heading').value });
     const tabByKey = k => tabs().find(t => t.key === k);
     const headLabel = (t, value) => {
         if (!value || value === END) return 'top';
@@ -143,8 +145,9 @@
             if (keep && Array.from(sel.options).some(o => o.value === keep)) sel.value = keep;
         };
         if (fresh || !prevTab || !tabByKey(prevTab)) {
-            const last = S.last && tabByKey(S.last.tab) ? S.last : null;
-            if (last) { tabSel.value = last.tab; fillHeads(last.heading); }
+            // the choice remembered for this program, else one of its favourites (see picksFor in main.js)
+            const pick = (S.picks || []).find(x => tabByKey(x.tab));
+            if (pick) { tabSel.value = pick.tab; fillHeads(pick.heading); }
             else fillHeads(null);
         } else { tabSel.value = prevTab; fillHeads(prevHead); }
         drawFavs();
@@ -162,7 +165,7 @@
         const box = $('favs');
         const cur = { tab: $('tab').value, heading: $('heading').value };
         const chips = [];
-        const choose = (f) => { $('tab').value = f.tab; fillHeadsFor(f.tab, f.heading); drawFavs(); };
+        const choose = (f) => { $('tab').value = f.tab; fillHeadsFor(f.tab, f.heading); drawFavs(); remember(); };
         const fillHeadsFor = (tab, heading) => {
             $('tab').value = tab;
             const t = tabByKey(tab);
@@ -185,11 +188,9 @@
             }
             return c;
         };
+        // Only this program's own favourites - each program has its own.
         const own = S.programFavs || [];
         own.forEach(f => chips.push(chip(f, true)));
-        ((S.targets && S.targets.favs) || []).forEach((f) => {
-            if (!own.some(o => o.tab === f.tab && (o.heading || END) === (f.heading || END))) chips.push(chip(f, false));
-        });
         const exists = own.some(f => f.tab === cur.tab && (f.heading || END) === cur.heading);
         const add = el('button', { type: 'button', className: 'addfav', disabled: exists || !cur.tab, textContent: exists ? `★ Favourite for ${S.program.name}` : `☆ Add favourite for ${S.program.name}` });
         add.addEventListener('click', async () => { S = await window.fn.favAdd({ tab: cur.tab, heading: cur.heading }); render(false); });
@@ -280,8 +281,9 @@
         const t = tabByKey($('tab').value);
         $('heading').replaceChildren(el('option', { value: END, textContent: '(top of the note)' }), ...((t && t.headings) || []).map(h => el('option', { value: h.value, textContent: h.label })));
         drawFavs();
+        remember();
     });
-    $('heading').addEventListener('change', drawFavs);
+    $('heading').addEventListener('change', () => { drawFavs(); remember(); });
     document.addEventListener('keydown', (e) => {
         if (e.key === 'Escape') { e.preventDefault(); window.fn.hide(); return; }
         // Enter adds the note; Shift+Enter is a new line (each line becomes a checklist item).

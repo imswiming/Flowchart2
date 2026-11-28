@@ -345,13 +345,25 @@ const programData = () => {
     return p;
 };
 
+// What the box starts on for the program in front, best first: the pick last made for that program
+// (chosen or sent), then that program's favourites; only a program with neither borrows the last pick
+// made anywhere. Nothing is taken from other programs' favourites.
+const picksFor = () => {
+    const p = programData();
+    const out = [];
+    if (p.last && p.last.tab) out.push({ tab: p.last.tab, heading: p.last.heading || END });
+    active(p.favs).forEach(f => out.push({ tab: f.tab, heading: f.heading || END }));
+    if (!out.length && settings.lastAny && settings.lastAny.tab) out.push(settings.lastAny);
+    return out;
+};
+
 const state = () => ({
     configured: !!(settings.url && settings.key && settings.syncId),
     url: settings.url || '', key: settings.key || '', syncId: settings.syncId || '',
     program: boxProgram,
     targets: settings.targets || null,
     programFavs: active(programData().favs).map(f => ({ tab: f.tab, heading: f.heading })),
-    last: programData().last || settings.lastAny || null,
+    picks: picksFor(),
     queued: queue.length,
     hotkey: settings.hotkey || DEFAULT_HOTKEY,
     version: app.getVersion(), where: __dirname
@@ -397,6 +409,15 @@ handle('send', async ({ text, tab, heading, images }) => {
     touch('lastAny'); // also saves, and shares the program's last pick
     const r = await flush();
     return { ok: true, sent: r.ok, queued: queue.length, error: r.error };
+});
+// The person chose a tab/heading (or a favourite) in the box: remembered for this program, so coming
+// back to it later starts on the same choice - even if no note was added.
+handle('select', async ({ tab, heading }) => {
+    if (typeof tab !== 'string' || !tab) return {};
+    programData().last = { tab, heading: heading || END, at: Date.now() };
+    saveSettings();
+    scheduleSync();
+    return {};
 });
 handle('fav-add', async ({ tab, heading }) => {
     const p = programData();
@@ -583,6 +604,47 @@ app.whenReady().then(() => {
                 await boxWin.webContents.executeJavaScript('window.fn.resize({ height: 640 })');
                 clamp.corner = fits();
                 console.log('clamptest', JSON.stringify(clamp));
+                // Each program has its own favourites and its own remembered choice. Windows are faked
+                // (what active-win would report) for three different programs.
+                endCorner(false);
+                boxWin.hide();
+                cloud = null;
+                settings.url = 'https://x.supabase.co'; settings.key = 'k'; settings.syncId = 'id';
+                settings.targets = { chart: 'C', favs: [{ tab: 'global:g1', heading: '4|Ideas' }], tabs: [
+                    { key: 'chart:t1', label: 'Notes 1', chart: 'C', headings: [{ value: '4|Alpha', label: 'Alpha' }, { value: '4|Beta', label: 'Beta' }] },
+                    { key: 'chart:t2', label: 'Notes 2', chart: 'C', headings: [{ value: '4|Gamma', label: 'Gamma' }] },
+                    { key: 'global:g1', label: 'Global', chart: null, headings: [{ value: '4|Ideas', label: 'Ideas' }] }] };
+                settings.programs = {
+                    'code.exe': { name: 'Visual Studio Code', favs: [{ tab: 'chart:t1', heading: '4|Beta', at: 1 }] },
+                    'chrome.exe': { name: 'Google Chrome', favs: [{ tab: 'chart:t2', heading: '4|Gamma', at: 1 }, { tab: 'chart:t1', heading: '4|Alpha', at: 2 }] }
+                };
+                settings.lastAny = { tab: 'global:g1', heading: '4|Ideas' };
+                const fakeWin = (exe, name) => async () => ({ title: name, owner: { name, path: 'C:\\Apps\\' + exe, processId: 4242 } });
+                const look = async () => JSON.parse(await boxWin.webContents.executeJavaScript(`JSON.stringify({
+                    prog: document.querySelector('#prog b').textContent,
+                    tab: document.getElementById('tab').value, heading: document.getElementById('heading').value,
+                    chips: Array.from(document.querySelectorAll('#favs .fav button:not(.del)')).map(b => b.textContent)
+                })`));
+                const openAs = async (exe, name) => { activeWinFn = fakeWin(exe, name); await openBox(true); await wait(1200); return look(); };
+                const per = {};
+                per.code = await openAs('Code.exe', 'Visual Studio Code');
+                per.chrome = await openAs('chrome.exe', 'Google Chrome');
+                per.unseen = await openAs('notepad.exe', 'Notepad');
+                // In Chrome, pick the other favourite by clicking its chip - then use VS Code, then come back to Chrome
+                activeWinFn = fakeWin('chrome.exe', 'Google Chrome');
+                await openBox(true); await wait(900);
+                await boxWin.webContents.executeJavaScript(`Array.from(document.querySelectorAll('#favs .fav button:not(.del)')).find(b => b.textContent.includes('Alpha')).click()`);
+                await wait(400);
+                per.chromeChose = await look();
+                per.codeAgain = await openAs('Code.exe', 'Visual Studio Code');
+                per.chromeBack = await openAs('chrome.exe', 'Google Chrome');
+                // picking a tab with the list (no favourite) is remembered too
+                await boxWin.webContents.executeJavaScript(`(() => { const b = document.querySelectorAll('.picker-btn')[0]; b.click(); document.querySelectorAll('.picker-list')[0].children[2].dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true })); })()`);
+                await wait(500);
+                per.notepadChose = null;
+                per.chromeAfterList = await look();
+                per.chromeReopen = await openAs('chrome.exe', 'Google Chrome');
+                console.log('perprogram', JSON.stringify(per));
                 screen.getCursorScreenPoint = realPoint;
             } catch (e) { console.log('selftest FAILED', e && e.message); }
             app.exit(0);
