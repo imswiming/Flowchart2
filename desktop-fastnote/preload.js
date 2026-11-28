@@ -1,0 +1,20 @@
+'use strict';
+const { contextBridge, ipcRenderer } = require('electron');
+const call = (name) => (arg) => ipcRenderer.invoke(name, arg);
+contextBridge.exposeInMainWorld('fn', {
+    state: call('state'),
+    refreshTargets: call('refresh-targets'),
+    saveConfig: call('save-config'),
+    sendCode: call('send-code'),
+    verify: call('verify'),
+    send: call('send'),
+    favAdd: call('fav-add'),
+    favDel: call('fav-del'),
+    resize: call('resize'),
+    keepOpen: call('keep-open'),
+    hide: call('hide'),
+    openBox: call('open-box'),
+    buttonMove: call('button-move'),
+    buttonDrop: call('button-drop'),
+    onOpen: (cb) => ipcRenderer.on('open', (e, d) => cb(d))
+});

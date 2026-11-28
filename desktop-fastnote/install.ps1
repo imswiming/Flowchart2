@@ -1,0 +1,43 @@
+# Installs (or updates) the desktop fast-note app on this PC.
+#   Right-click this file > Run with PowerShell   (or:  powershell -ExecutionPolicy Bypass -File install.ps1)
+# It copies the app to a local folder (node_modules must not live in Google Drive),
+# downloads what it needs (needs Node.js: https://nodejs.org), and adds a Start Menu
+# shortcut. Run it again any time to update.
+param([switch]$SkipShortcuts)
+$ErrorActionPreference = 'Stop'
+$src = $PSScriptRoot
+$dest = Join-Path $env:LOCALAPPDATA 'FlowchartFastNote'
+
+if (-not (Get-Command npm -ErrorAction SilentlyContinue)) {
+    Write-Host 'Node.js is needed first - install it from https://nodejs.org, then run this again.' -ForegroundColor Red
+    exit 1
+}
+
+New-Item -ItemType Directory -Force -Path $dest | Out-Null
+foreach ($f in 'main.js', 'preload.js', 'box.html', 'box.js', 'button.html', 'package.json') { Copy-Item (Join-Path $src $f) $dest -Force }
+Copy-Item (Join-Path $src 'lib') $dest -Recurse -Force
+
+Push-Location $dest
+try {
+    npm install --no-audit --no-fund --loglevel=error
+    # Some setups skip Electron's own download step - make sure the program is there.
+    if (-not (Test-Path 'node_modules\electron\dist\electron.exe')) { node node_modules\electron\install.js }
+} finally { Pop-Location }
+
+$exe = Join-Path $dest 'node_modules\electron\dist\electron.exe'
+if (-not (Test-Path $exe)) { Write-Host 'Electron did not download - check your connection and run this again.' -ForegroundColor Red; exit 1 }
+
+if (-not $SkipShortcuts) {
+    $shell = New-Object -ComObject WScript.Shell
+    $link = $shell.CreateShortcut((Join-Path ([Environment]::GetFolderPath('Programs')) 'Flowchart fast note.lnk'))
+    $link.TargetPath = $exe
+    $link.Arguments = '.'
+    $link.WorkingDirectory = $dest
+    $link.Description = 'Quick notes into the flowchart app'
+    $link.Save()
+}
+
+Write-Host ''
+Write-Host 'Installed. Start "Flowchart fast note" from the Start Menu.' -ForegroundColor Green
+Write-Host 'First run: it asks for your Project URL, key and email (the same as the website).'
+Write-Host 'Then: Ctrl+Alt+N, or the floating button, from any program. Tray icon > Start with Windows to keep it running.'

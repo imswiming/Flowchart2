@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'">
+<title>Fast note</title>
+<style>
+  :root { color-scheme: dark; }
+  html, body { margin: 0; background: #222833; color: #e6eef8; font: 14px "Segoe UI", Arial, sans-serif; overflow: hidden; }
+  #root { padding: 10px 12px 12px; display: flex; flex-direction: column; gap: 8px; border: 1px solid rgba(255,255,255,0.14); box-sizing: border-box; }
+  .head { display: flex; align-items: center; gap: 8px; }
+  .prog { flex: 1; min-width: 0; font-size: 12px; opacity: 0.8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .prog b { opacity: 1; }
+  textarea, input, select { width: 100%; box-sizing: border-box; padding: 7px 8px; border-radius: 8px; border: 1px solid rgba(127,127,127,0.45);
+    background: transparent; color: inherit; font: inherit; }
+  select option { background: #222833; color: #e6eef8; }
+  textarea { min-height: 96px; resize: none; }
+  label { display: flex; flex-direction: column; gap: 3px; font-size: 12px; opacity: 0.9; }
+  button { padding: 6px 14px; border-radius: 8px; border: 1px solid rgba(127,127,127,0.45); background: transparent; color: inherit; font: inherit; cursor: pointer; }
+  button:hover { background: rgba(255,255,255,0.08); }
+  button.add { background: #ffcc00; border-color: #ffcc00; color: #1d2430; font-weight: bold; }
+  button:disabled { opacity: 0.5; cursor: default; }
+  .row { display: flex; gap: 8px; justify-content: flex-end; align-items: center; }
+  .favs { display: flex; flex-wrap: wrap; gap: 6px; }
+  .fav { display: inline-flex; align-items: center; border: 1px solid rgba(255,204,0,0.7); border-radius: 14px; overflow: hidden; }
+  .fav.on { background: rgba(255,204,0,0.25); }
+  .fav.web { border-style: dashed; }
+  .fav button { border: none; border-radius: 0; padding: 3px 8px; font-size: 12px; max-width: 250px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .fav .del { opacity: 0.7; padding: 3px 7px; }
+  .addfav { padding: 3px 10px; font-size: 12px; border-radius: 14px; }
+  .status { font-size: 12px; min-height: 16px; color: #4cd9a8; }
+  .status.err { color: #ff8a80; }
+  .note { font-size: 12px; opacity: 0.8; line-height: 1.4; }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+<div id="root">
+  <!-- Set-up: connect to the same project and sign in with the same email as the website -->
+  <div id="setup" class="hidden">
+    <div style="font-weight:bold; margin-bottom:6px;">Connect to your flowcharts</div>
+    <div class="note" style="margin-bottom:6px;">Use the same Project URL and key as the website (Cloud Sync &gt; Advanced) and the same email you sign in with there.</div>
+    <label>Project URL<input id="s-url" placeholder="https://xxxxxxxx.supabase.co"></label>
+    <label>Anon / public key<input id="s-key" placeholder="eyJhbGciOi..."></label>
+    <label>Email<input id="s-email" type="email" placeholder="you@example.com"></label>
+    <div id="s-code-row" class="hidden"><label>Code from the email<input id="s-code" inputmode="numeric" placeholder="123456"></label></div>
+    <div class="row" style="margin-top:6px;">
+      <button id="s-send" class="add">Send email</button>
+      <button id="s-verify" class="add hidden">Sign in</button>
+    </div>
+    <div id="s-status" class="status"></div>
+  </div>
+
+  <!-- The note box -->
+  <div id="note" class="hidden">
+    <div class="head">
+      <div class="prog" id="prog"></div>
+      <button id="cancel">Cancel</button>
+      <button id="add" class="add">Add note</button>
+    </div>
+    <textarea id="text" placeholder="Note... (Ctrl+Enter to add)"></textarea>
+    <div class="favs" id="favs"></div>
+    <label>Tab<select id="tab"></select></label>
+    <label>Under heading<select id="heading"></select></label>
+    <div class="status" id="status"></div>
+  </div>
+</div>
+<script src="box.js"></script>
+</body>
+</html>

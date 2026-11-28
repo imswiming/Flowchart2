@@ -1,0 +1,117 @@
+// Talks to the same Supabase project as the website: email-code sign-in, reading the
+// tabs/headings the website publishes, and appending notes to the account's inbox row.
+// (The website empties the inbox into the chosen note - see fastnote.js there.)
+'use strict';
+
+const TABLE = 'flowchart_sync';
+
+class AuthError extends Error {}
+
+class Cloud {
+    // session: { access_token, refresh_token, expires_at, user: { id, email } } or null.
+    constructor({ url, key, session, onSession, fetchImpl }) {
+        this.url = String(url || '').trim().replace(/\/+$/, '');
+        this.key = String(key || '').trim();
+        this.session = session || null;
+        this.onSession = onSession || (() => {});
+        this.fetch = fetchImpl || ((...a) => fetch(...a));
+    }
+
+    get signedIn() { return !!(this.session && this.session.access_token); }
+
+    async auth(path, body, { token, query } = {}) {
+        const headers = { apikey: this.key, 'Content-Type': 'application/json' };
+        if (token) headers.Authorization = `Bearer ${token}`;
+        const res = await this.fetch(`${this.url}/auth/v1/${path}${query || ''}`, { method: 'POST', headers, body: JSON.stringify(body) });
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(json.msg || json.error_description || json.message || `Sign-in error ${res.status}`);
+        return json;
+    }
+
+    // Emails a link and a code. create_user false: a mistyped address doesn't make a new account.
+    async sendCode(email) {
+        await this.auth('otp', { email: String(email).trim().toLowerCase(), create_user: false });
+    }
+
+    async verify(email, code) {
+        const s = await this.auth('verify', { type: 'email', email: String(email).trim().toLowerCase(), token: String(code).replace(/\s+/g, '') });
+        this.setSession(s);
+    }
+
+    setSession(s) {
+        this.session = s ? {
+            access_token: s.access_token,
+            refresh_token: s.refresh_token,
+            expires_at: s.expires_at || (Math.floor(Date.now() / 1000) + (s.expires_in || 3600)),
+            user: { id: s.user && s.user.id, email: s.user && s.user.email }
+        } : null;
+        this.onSession(this.session);
+    }
+
+    async token() {
+        const s = this.session;
+        if (!s) throw new AuthError('Not signed in.');
+        if (s.expires_at - 90 > Date.now() / 1000) return s.access_token;
+        try {
+            const r = await this.auth('token', { refresh_token: s.refresh_token }, { query: '?grant_type=refresh_token' });
+            this.setSession(Object.assign({ user: s.user }, r, { user: r.user || s.user }));
+            return this.session.access_token;
+        } catch (err) {
+            if (/network|fetch failed|ENOTFOUND|ECONN|ETIMEDOUT/i.test(String(err && (err.message + (err.cause && err.cause.code || ''))))) throw err;
+            throw new AuthError('Signed out - sign in again.');
+        }
+    }
+
+    async rest(method, query, body, prefer) {
+        const token = await this.token();
+        const headers = { apikey: this.key, Authorization: `Bearer ${token}`, Accept: 'application/json' };
+        if (body !== undefined) headers['Content-Type'] = 'application/json';
+        if (prefer) headers.Prefer = prefer;
+        const res = await this.fetch(`${this.url}/rest/v1/${TABLE}${query}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+        if (res.status === 401) throw new AuthError('Signed out - sign in again.');
+        return res;
+    }
+
+    rowId(suffix) {
+        if (!this.session || !this.session.user) throw new AuthError('Not signed in.');
+        return `${this.session.user.id}::${suffix}`;
+    }
+
+    async getRow(suffix) {
+        const res = await this.rest('GET', `?id=eq.${encodeURIComponent(this.rowId(suffix))}&select=updated_at,data`);
+        if (!res.ok) throw new Error(`Server error ${res.status}`);
+        return (await res.json())[0] || null;
+    }
+
+    // The tabs and headings the website last published (null if it never has).
+    async getTargets() {
+        const row = await this.getRow('fastnote-targets');
+        return row && row.data && Array.isArray(row.data.tabs) ? row.data : null;
+    }
+
+    // Adds a note to the inbox without ever replacing what's there: read, then write
+    // only if the row is still as read (compare-and-swap), else go round again.
+    async addToInbox(item) {
+        for (let attempt = 0; attempt < 8; attempt++) {
+            const row = await this.getRow('inbox');
+            if (!row) {
+                const res = await this.rest('POST', '', [{ id: this.rowId('inbox'), updated_at: Date.now(), data: { items: [item] } }], 'return=minimal');
+                if (res.ok) return true;
+                if (res.status === 409) continue; // someone created it first
+                throw new Error(`Server error ${res.status}`);
+            }
+            const items = Array.isArray(row.data && row.data.items) ? row.data.items.slice() : [];
+            if (items.some(i => i && i.id === item.id)) return true;
+            items.push(item);
+            const ts = Number(row.updated_at) || 0;
+            const res = await this.rest('PATCH', `?id=eq.${encodeURIComponent(this.rowId('inbox'))}&updated_at=eq.${ts}`,
+                { updated_at: Math.max(Date.now(), ts + 1), data: { items } }, 'return=representation');
+            if (!res.ok) throw new Error(`Server error ${res.status}`);
+            const written = await res.json();
+            if (Array.isArray(written) && written.length) return true;
+        }
+        throw new Error('The server was busy - will try again.');
+    }
+}
+
+module.exports = { Cloud, AuthError };

@@ -1,0 +1,72 @@
+// Run: node test/cloud.test.js   (no network - a small in-memory Supabase stands in)
+'use strict';
+const assert = require('assert');
+const { Cloud, AuthError } = require('../lib/cloud');
+
+const rows = new Map();
+let casConflictOnce = false;
+const calls = [];
+const mock = async (url, opts = {}) => {
+    const u = new URL(url);
+    const method = opts.method || 'GET';
+    const json = (b, s = 200) => ({ ok: s < 300, status: s, json: async () => b });
+    calls.push(`${method} ${u.pathname.replace('/rest/v1/', '').replace('/auth/v1/', 'auth:')}`);
+    if (u.pathname.startsWith('/auth/v1/')) {
+        const body = JSON.parse(opts.body);
+        if (u.pathname.endsWith('/otp')) return json({}, body.email === 'bad' ? 400 : 200);
+        if (u.pathname.endsWith('/verify')) return body.token === '123456' ? json({ access_token: 'A1', refresh_token: 'R1', expires_in: 3600, user: { id: 'acct', email: body.email } }) : json({ msg: 'Token has expired or is invalid' }, 403);
+        if (u.pathname.endsWith('/token')) return json({ access_token: 'A2', refresh_token: 'R2', expires_in: 3600, user: { id: 'acct', email: 'a@b.c' } });
+    }
+    const idq = u.searchParams.get('id');
+    if (method === 'GET') { const r = rows.get(idq.slice(3)); return json(r ? [r] : []); }
+    if (method === 'POST') {
+        const b = JSON.parse(opts.body)[0];
+        if (rows.has(b.id)) return json({}, 409);
+        rows.set(b.id, b); return json([], 201);
+    }
+    if (method === 'PATCH') {
+        const id = idq.slice(3); const cur = rows.get(id);
+        if (casConflictOnce) { casConflictOnce = false; cur.updated_at += 5; cur.data.items.push({ id: 'other', text: 'from elsewhere' }); }
+        if (!cur || cur.updated_at !== Number(u.searchParams.get('updated_at').slice(3))) return json([]);
+        Object.assign(cur, JSON.parse(opts.body)); return json([cur]);
+    }
+    return json([], 400);
+};
+
+(async () => {
+    let saved = null;
+    const c = new Cloud({ url: 'https://x.supabase.co/', key: 'K', fetchImpl: mock, onSession: s => { saved = s; } });
+    assert.strictEqual(c.signedIn, false);
+    await assert.rejects(() => c.verify('a@b.c', '000000'), /invalid/);
+    await c.verify('A@B.c', '123 456');
+    assert.strictEqual(c.signedIn, true);
+    assert.strictEqual(saved.user.id, 'acct');
+
+    // first note creates the row
+    await c.addToInbox({ id: 'n1', text: 'one', tab: 'global:t1', heading: '__end__', at: 1 });
+    assert.deepStrictEqual(rows.get('acct::inbox').data.items.map(i => i.id), ['n1']);
+    // second appends; the same id twice is added once
+    await c.addToInbox({ id: 'n2', text: 'two', tab: 'global:t1', heading: '__end__', at: 2 });
+    await c.addToInbox({ id: 'n2', text: 'two', tab: 'global:t1', heading: '__end__', at: 2 });
+    assert.deepStrictEqual(rows.get('acct::inbox').data.items.map(i => i.id), ['n1', 'n2']);
+    // another writer got in between the read and the write: nothing is lost, the note is added after theirs
+    casConflictOnce = true;
+    await c.addToInbox({ id: 'n3', text: 'three', tab: 'global:t1', heading: '__end__', at: 3 });
+    assert.deepStrictEqual(rows.get('acct::inbox').data.items.map(i => i.id), ['n1', 'n2', 'other', 'n3']);
+
+    // targets
+    assert.strictEqual(await c.getTargets(), null);
+    rows.set('acct::fastnote-targets', { id: 'acct::fastnote-targets', updated_at: 1, data: { tabs: [{ key: 'global:t1', label: 'G' }] } });
+    assert.strictEqual((await c.getTargets()).tabs[0].key, 'global:t1');
+
+    // an expired token is refreshed before use
+    c.session.expires_at = Math.floor(Date.now() / 1000) - 10;
+    await c.getTargets();
+    assert.ok(calls.includes('POST auth:token'));
+    assert.strictEqual(c.session.access_token, 'A2');
+
+    // no session
+    const d = new Cloud({ url: 'https://x', key: 'K', fetchImpl: mock });
+    await assert.rejects(() => d.getTargets(), AuthError);
+    console.log('cloud.js: all checks passed');
+})().catch((e) => { console.error(e); process.exit(1); });
