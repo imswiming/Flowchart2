@@ -3,7 +3,7 @@
 // only while typing or while the on-screen keyboard is up). It opens a box to
 // type a note in, and pickers for which note tab it goes in (only tabs shown in
 // the notes' tab bar) and which heading in it (a Title or Subtitle, or the end).
-// The note goes at the end of that heading's part. The last tab and heading are
+// The note goes at the top, straight under that heading. Phones only. The last tab and heading are
 // remembered for the next note.
 (function () {
     if (typeof FlowchartViewer === 'undefined') return;
@@ -19,6 +19,8 @@
             border: none; background: #ffcc00; color: #1d2430; font-size: 22px; cursor: pointer; box-shadow: 0 4px 14px rgba(0,0,0,0.35);
             display: flex; align-items: center; justify-content: center; padding: 0; }
         #fast-note-btn.fn-hidden { display: none; }
+        /* Phones only. */
+        @media (min-width: 601px) { #fast-note-btn, #fast-note-pop { display: none !important; } }
         #fast-note-pop { position: fixed; left: 14px; bottom: 110px; z-index: ${Z}; width: min(360px, calc(100vw - 28px));
             padding: 12px; border-radius: 12px; background: var(--panel-bg, #222833); color: var(--text, #e6eef8);
             border: 1px solid rgba(255,255,255,0.14); box-shadow: 0 10px 30px rgba(0,0,0,0.4); font: 14px Arial, sans-serif;
@@ -58,20 +60,17 @@
         const frag = doc.createElement('template');
         frag.innerHTML = html;
         const kids = Array.from(doc.body.children);
-        let at = null; // insert before this (null: at the end)
+        // At the top: straight under the heading (or at the start of the note).
+        let at = kids[0] || null; // insert before this (null: at the end)
         if (heading && heading !== END) {
             const [lv, ...rest] = heading.split('|');
             const want = rest.join('|');
             const level = Number(lv);
             const i = kids.findIndex(n => (n.tagName === `H${level}`) && clean(n.textContent) === want);
             if (i >= 0) {
-                for (let j = i + 1; j < kids.length; j++) {
-                    const t = kids[j].tagName;
-                    if (t === 'H4' || (level === 5 && t === 'H5')) { at = kids[j]; break; }
-                }
-                // (Before any blank lines at the end of the part.)
-                let prev = at ? at.previousElementSibling : doc.body.lastElementChild;
-                while (prev && prev !== kids[i] && prev.tagName === 'P' && !clean(prev.textContent) && !prev.querySelector('img')) { at = prev; prev = prev.previousElementSibling; }
+                at = kids[i + 1] || null;
+                // A blank line straight under the heading is taken by the note.
+                if (at && at.tagName === 'P' && !clean(at.textContent) && !at.querySelector('img')) { const blank = at; at = at.nextElementSibling; blank.remove(); }
             }
         }
         if (at) doc.body.insertBefore(frag.content, at); else doc.body.append(frag.content);
@@ -110,7 +109,7 @@
             headSel.innerHTML = '';
             const end = document.createElement('option');
             end.value = END;
-            end.textContent = '(end of the note)';
+            end.textContent = '(top of the note)';
             headSel.append(end);
             (e ? headingsOf(e.tab) : []).forEach((h) => {
                 const o = document.createElement('option');
