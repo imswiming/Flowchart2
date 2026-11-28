@@ -17,6 +17,7 @@ Press **Ctrl+Alt+N** (or the floating button) in any program, type a note, pick 
 The app notes which program was in front when you pressed the hotkey (shown at the top: "Note for Visual Studio Code - file.js"). **Add favourite for <program>** keeps the current tab + heading for that program; next time you press the hotkey from it, its favourites are shown first and the last tab/heading you used *for that program* is preselected. Favourites from the website show too (dashed).
 
 ## Notes
+- **Show only when the mouse is near** (tray menu, or right-click the button): the button is invisible until the pointer comes within a radius of it, fades in as you get close and out again as you leave. The circle is centred on the button, so it moves when you drag the button. Tray menu > *How near* picks 150, 300 (default) or 500 px. While it is invisible, clicks go straight through to whatever is underneath.
 - The floating button never steals focus, so the program stays in front; drag it to move it. Hide it from the tray menu.
 - If Ctrl+Alt+N is taken by another program, change `hotkey` in `%APPDATA%\flowchart-fast-note\settings.json`.
 - `npm test` (in this folder, after install) checks the inbox code against a pretend server.

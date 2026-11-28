@@ -8,6 +8,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { Cloud, checkProjectUrl } = require('./lib/cloud');
+const { hoverOpacity, distanceToCentre } = require('./lib/hover');
 
 const END = '__end__';
 const DEFAULT_HOTKEY = 'CommandOrControl+Alt+N';
@@ -114,12 +115,45 @@ const showButton = (on) => {
     buildTrayMenu();
 };
 
+// ----- Show only when the mouse is near -----
+// The button fades in as the pointer comes within a radius of it and out again beyond it;
+// the circle is centred on the button, so it moves when the button is dragged. While it is
+// invisible, clicks pass straight through it.
+const hoverRadius = () => settings.hoverRadius || 300;
+let lastOpacity = 1;
+let ignoring = false;
+const applyOpacity = (o) => {
+    if (!buttonWin) return;
+    if (Math.abs(o - lastOpacity) > 0.02 || o === 0 || o === 1) {
+        lastOpacity = o;
+        try { buttonWin.setOpacity(o); } catch (e) { /* unsupported */ }
+    }
+    const shouldIgnore = o < 0.05;
+    if (shouldIgnore !== ignoring) { ignoring = shouldIgnore; buttonWin.setIgnoreMouseEvents(shouldIgnore); }
+};
+const hoverTick = () => {
+    if (!buttonWin || !buttonWin.isVisible()) return;
+    if (!settings.hoverMode) { applyOpacity(1); return; }
+    applyOpacity(hoverOpacity(distanceToCentre(screen.getCursorScreenPoint(), buttonWin.getBounds()), hoverRadius()));
+};
+const setHoverMode = (on) => {
+    settings.hoverMode = !!on;
+    saveSettings();
+    hoverTick();
+    buildTrayMenu();
+};
+
 const buildTrayMenu = () => {
     if (!tray) return;
     const hk = settings.hotkey || DEFAULT_HOTKEY;
     tray.setContextMenu(Menu.buildFromTemplate([
         { label: `New note (${hk.replace('CommandOrControl', 'Ctrl')})`, click: () => openBox() },
         { label: 'Floating button', type: 'checkbox', checked: settings.buttonVisible !== false, click: (m) => showButton(m.checked) },
+        { label: 'Show button only when the mouse is near', type: 'checkbox', checked: !!settings.hoverMode, click: (m) => setHoverMode(m.checked) },
+        { label: 'How near', submenu: [150, 300, 500].map((r) => ({
+            label: r === 150 ? 'Near (150 px)' : r === 300 ? 'Large (300 px)' : 'Very large (500 px)',
+            type: 'radio', checked: hoverRadius() === r, click: () => { settings.hoverRadius = r; saveSettings(); buildTrayMenu(); }
+        })) },
         { label: 'Start with Windows', type: 'checkbox', checked: app.getLoginItemSettings().openAtLogin, click: (m) => app.setLoginItemSettings({ openAtLogin: m.checked }) },
         { type: 'separator' },
         { label: 'Change connection (URL, key, Sync ID)', click: () => { settings.syncId = ''; saveSettings(); makeCloud(); openBox(); } },
@@ -240,6 +274,7 @@ handle('button-menu', async () => {
     if (!buttonWin) return {};
     Menu.buildFromTemplate([
         { label: 'New note', click: () => openBox() },
+        { label: 'Show only when the mouse is near', type: 'checkbox', checked: !!settings.hoverMode, click: (m) => setHoverMode(m.checked) },
         { label: 'Hide this button', click: () => showButton(false) },
         { type: 'separator' },
         { label: 'Quit fast note', click: () => app.quit() }
@@ -268,6 +303,7 @@ app.whenReady().then(() => {
     if (settings.buttonVisible !== false) makeButton();
     makeBox();
     setInterval(pollActive, 800);
+    setInterval(hoverTick, 80);
     setInterval(() => { flush(); }, 20000);
     setInterval(() => { if (boxWin && boxWin.isVisible()) refreshTargets(); }, 60000);
     refreshTargets();
