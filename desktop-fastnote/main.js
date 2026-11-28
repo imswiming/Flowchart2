@@ -235,7 +235,6 @@ handle('button-move', async ({ dx, dy }) => {
     buttonWin.setPosition(b.x + Math.round(dx), b.y + Math.round(dy));
     return {};
 });
-handle('button-hide', async () => { showButton(false); return {}; });
 handle('button-menu', async () => {
     // Right-click on the floating button: close it (or the whole app).
     if (!buttonWin) return {};
