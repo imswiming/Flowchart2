@@ -1,7 +1,7 @@
 // Run: node test/cloud.test.js   (no network - a small in-memory Supabase stands in)
 'use strict';
 const assert = require('assert');
-const { Cloud, AuthError } = require('../lib/cloud');
+const { Cloud, AuthError, checkProjectUrl } = require('../lib/cloud');
 
 const rows = new Map();
 let casConflictOnce = false;
@@ -68,5 +68,10 @@ const mock = async (url, opts = {}) => {
     // no session
     const d = new Cloud({ url: 'https://x', key: 'K', fetchImpl: mock });
     await assert.rejects(() => d.getTargets(), AuthError);
+    // the Project URL must be the Supabase one, not the website's address
+    assert.strictEqual(checkProjectUrl(' https://abcd1234.supabase.co/ '), 'https://abcd1234.supabase.co');
+    assert.strictEqual(checkProjectUrl('https://abcd1234.supabase.co/rest/v1/'), 'https://abcd1234.supabase.co');
+    assert.throws(() => checkProjectUrl('https://someone.github.io/Flowchart2/'), /not the Project URL/);
+    assert.throws(() => checkProjectUrl(''), /Enter the Project URL/);
     console.log('cloud.js: all checks passed');
 })().catch((e) => { console.error(e); process.exit(1); });

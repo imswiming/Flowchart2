@@ -7,7 +7,7 @@ const { app, BrowserWindow, Tray, Menu, globalShortcut, ipcMain, nativeImage, sc
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const { Cloud, AuthError } = require('./lib/cloud');
+const { Cloud, AuthError, checkProjectUrl } = require('./lib/cloud');
 
 const END = '__end__';
 const DEFAULT_HOTKEY = 'CommandOrControl+Alt+N';
@@ -195,8 +195,9 @@ const handle = (name, fn) => ipcMain.handle(name, async (e, arg) => { try { retu
 handle('state', async () => { const s = state(); return s; });
 handle('refresh-targets', async () => { await refreshTargets(); return state(); });
 handle('save-config', async ({ url, key }) => {
-    settings.url = String(url || '').trim().replace(/\/+$/, '');
+    settings.url = checkProjectUrl(url);
     settings.key = String(key || '').trim();
+    if (!settings.key) throw new Error('Enter the anon / public key too.');
     saveSettings();
     makeCloud();
     return state();

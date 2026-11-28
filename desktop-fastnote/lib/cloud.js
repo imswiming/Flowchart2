@@ -7,6 +7,16 @@ const TABLE = 'flowchart_sync';
 
 class AuthError extends Error {}
 
+// The Project URL is the Supabase one (https://<project>.supabase.co) - not the website's address.
+// Returns the cleaned URL, or throws a message that says what to use instead.
+function checkProjectUrl(raw) {
+    const v = String(raw || '').trim().replace(/\/+$/, '');
+    if (!v) throw new Error('Enter the Project URL first.');
+    const m = /^(https:\/\/[a-z0-9-]+\.supabase\.(?:co|in))(?:\/.*)?$/i.exec(v);
+    if (!m) throw new Error('That is not the Project URL. It looks like https://xxxxxxxx.supabase.co - find it on the website under Cloud Sync > Advanced > Project URL (not the address of the website itself).');
+    return m[1];
+}
+
 class Cloud {
     // session: { access_token, refresh_token, expires_at, user: { id, email } } or null.
     constructor({ url, key, session, onSession, fetchImpl }) {
@@ -24,7 +34,10 @@ class Cloud {
         if (token) headers.Authorization = `Bearer ${token}`;
         const res = await this.fetch(`${this.url}/auth/v1/${path}${query || ''}`, { method: 'POST', headers, body: JSON.stringify(body) });
         const json = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(json.msg || json.error_description || json.message || `Sign-in error ${res.status}`);
+        if (!res.ok) {
+            if (res.status === 404 || res.status === 405) throw new Error(`The server at that Project URL didn't answer like Supabase (error ${res.status}). Check the Project URL.`);
+            throw new Error(json.msg || json.error_description || json.message || `Sign-in error ${res.status}`);
+        }
         return json;
     }
 
@@ -114,4 +127,4 @@ class Cloud {
     }
 }
 
-module.exports = { Cloud, AuthError };
+module.exports = { Cloud, AuthError, checkProjectUrl };

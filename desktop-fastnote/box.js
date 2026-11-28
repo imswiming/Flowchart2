@@ -37,8 +37,10 @@
     $('s-send').addEventListener('click', async () => {
         setupStatus('Sending...');
         let r = await window.fn.saveConfig({ url: $('s-url').value, key: $('s-key').value });
+        if (r.error) { setupStatus(r.error, true); resize(); return; }
+        $('s-url').value = r.url;
         r = await window.fn.sendCode({ email: $('s-email').value });
-        if (r.error) { setupStatus(r.error, true); return; }
+        if (r.error) { setupStatus(r.error, true); resize(); return; }
         $('s-code-row').classList.remove('hidden');
         $('s-verify').classList.remove('hidden');
         $('s-code').focus();
