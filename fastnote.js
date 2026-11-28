@@ -33,6 +33,14 @@
         #fast-note-pop .fn-row { display: flex; gap: 8px; justify-content: flex-end; }
         #fast-note-pop button { padding: 6px 14px; border-radius: 8px; border: 1px solid rgba(127,127,127,0.4); background: transparent;
             color: inherit; cursor: pointer; font: inherit; }
+        #fast-note-pop .fn-favs { display: flex; flex-wrap: wrap; gap: 6px; }
+        #fast-note-pop .fn-fav { display: inline-flex; align-items: center; border: 1px solid rgba(255,204,0,0.7); border-radius: 14px; overflow: hidden; }
+        #fast-note-pop .fn-fav.on { background: rgba(255,204,0,0.25); }
+        #fast-note-pop .fn-fav button { border: none; border-radius: 0; padding: 4px 8px; font-size: 13px; max-width: 220px;
+            overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        #fast-note-pop .fn-fav .fn-fav-del { padding: 4px 8px; opacity: 0.7; }
+        #fast-note-pop .fn-fav-add { padding: 4px 10px; font-size: 13px; border-radius: 14px; }
+        #fast-note-pop .fn-fav-add:disabled { opacity: 0.55; cursor: default; }
         #fast-note-pop button.fn-add { background: #ffcc00; border-color: #ffcc00; color: #1d2430; font-weight: bold; }
     `;
     document.head.append(style);
@@ -49,6 +57,9 @@
         return Array.from(doc.body.children).filter(n => n.tagName === 'H4' || n.tagName === 'H5')
             .map(n => ({ text: clean(n.textContent), level: n.tagName === 'H4' ? 4 : 5 })).filter(h => h.text);
     };
+    const FAV_KEY = 'fast-note-favourites';
+    const readFavs = () => { try { const v = JSON.parse(localStorage.getItem(FAV_KEY) || '[]'); return Array.isArray(v) ? v.filter(f => f && typeof f.tab === 'string') : []; } catch (e) { return []; } };
+    const saveFavs = (list) => { try { localStorage.setItem(FAV_KEY, JSON.stringify(list)); } catch (e) { /* not kept */ } };
     const readLast = () => { try { return JSON.parse(localStorage.getItem(LAST_KEY) || 'null') || {}; } catch (e) { return {}; } };
 
     // Puts the text in the tab, at the end of the heading's part (or the note's end).
@@ -120,7 +131,46 @@
             if (keep && Array.from(headSel.options).some(o => o.value === keep)) headSel.value = keep;
         };
         fillHeads(last.tab === tabSel.value ? last.heading : null);
-        tabSel.addEventListener('change', () => fillHeads(null));
+        // ----- Favourites: a tab and heading kept to pick with one tap -----
+        const favBox = document.createElement('div');
+        favBox.className = 'fn-favs';
+        const tabName = key => { const e = tabs.find(x => `${x.scope}:${x.tab.id}` === key); return e ? (clean(e.tab.name) || 'Note') : null; };
+        const headName = h => (h && h !== END ? h.split('|').slice(1).join('|') : 'top');
+        const drawFavs = () => {
+            favBox.innerHTML = '';
+            const favs = readFavs();
+            const shown = favs.filter(f => tabName(f.tab));
+            shown.forEach((f) => {
+                const on = f.tab === tabSel.value && f.heading === headSel.value;
+                const chip = document.createElement('span');
+                chip.className = 'fn-fav' + (on ? ' on' : '');
+                const pick = document.createElement('button');
+                pick.type = 'button';
+                pick.textContent = `★ ${tabName(f.tab)} › ${headName(f.heading)}`;
+                pick.title = 'Put the note here';
+                pick.addEventListener('click', () => { tabSel.value = f.tab; fillHeads(f.heading); drawFavs(); });
+                const del = document.createElement('button');
+                del.type = 'button';
+                del.className = 'fn-fav-del';
+                del.textContent = '✕';
+                del.title = 'Delete this favourite';
+                del.addEventListener('click', () => { saveFavs(readFavs().filter(x => !(x.tab === f.tab && x.heading === f.heading))); drawFavs(); });
+                chip.append(pick, del);
+                favBox.append(chip);
+            });
+            const exists = favs.some(x => x.tab === tabSel.value && x.heading === headSel.value);
+            const star = document.createElement('button');
+            star.type = 'button';
+            star.className = 'fn-fav-add';
+            star.textContent = exists ? '★ Favourite' : '☆ Add favourite';
+            star.title = exists ? 'This tab and heading is a favourite' : 'Keep this tab and heading as a favourite';
+            star.disabled = exists;
+            star.addEventListener('click', () => { saveFavs(readFavs().concat({ tab: tabSel.value, heading: headSel.value })); drawFavs(); });
+            favBox.append(star);
+        };
+        tabSel.addEventListener('change', () => { fillHeads(null); drawFavs(); });
+        headSel.addEventListener('change', drawFavs);
+        drawFavs();
         const lab = (text, el) => { const l = document.createElement('label'); l.append(text, el); return l; };
         const add = document.createElement('button');
         add.type = 'button';
@@ -149,7 +199,7 @@
         const row = document.createElement('div');
         row.className = 'fn-row';
         row.append(cancel, add);
-        pop.append(ta, lab('Tab', tabSel), lab('Under heading', headSel), row);
+        pop.append(ta, favBox, lab('Tab', tabSel), lab('Under heading', headSel), row);
         ['mousedown', 'pointerdown', 'touchstart', 'click', 'keydown', 'wheel'].forEach(t => pop.addEventListener(t, e => e.stopPropagation()));
         document.body.append(pop);
         update();
