@@ -21,7 +21,8 @@
         #fast-note-btn.fn-hidden { display: none; }
         /* Phones only. */
         @media (min-width: 601px) { #fast-note-btn, #fast-note-pop { display: none !important; } }
-        #fast-note-pop { position: fixed; left: 14px; bottom: 110px; z-index: ${Z}; width: min(360px, calc(100vw - 28px));
+        #fast-note-pop { position: fixed; top: 8px; left: 50%; transform: translateX(-50%); z-index: ${Z}; width: min(360px, calc(100vw - 16px));
+            max-height: calc(100vh - 16px); overflow-y: auto; box-sizing: border-box;
             padding: 12px; border-radius: 12px; background: var(--panel-bg, #222833); color: var(--text, #e6eef8);
             border: 1px solid rgba(255,255,255,0.14); box-shadow: 0 10px 30px rgba(0,0,0,0.4); font: 14px Arial, sans-serif;
             display: flex; flex-direction: column; gap: 8px; }
@@ -230,11 +231,9 @@
         const place = () => {
             if (!pop.isConnected) { if (vv) { vv.removeEventListener('resize', place); vv.removeEventListener('scroll', place); } return; }
             if (!vv) return;
-            const covered = window.innerHeight - (vv.height + vv.offsetTop);
-            pop.style.bottom = `${Math.max(110, covered + 10)}px`;
-            pop.style.maxHeight = `${Math.max(160, vv.height - 20)}px`;
-            pop.style.overflowY = 'auto';
-            if (covered > 0) { pop.style.top = `${vv.offsetTop + 10}px`; pop.style.bottom = 'auto'; } else pop.style.top = '';
+            // Always at the top of what's visible, centred.
+            pop.style.top = `${vv.offsetTop + 8}px`;
+            pop.style.maxHeight = `${Math.max(160, vv.height - 16)}px`;
         };
         if (vv) { vv.addEventListener('resize', place); vv.addEventListener('scroll', place); }
         place();
