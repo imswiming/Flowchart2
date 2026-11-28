@@ -58,8 +58,29 @@
             .map(n => ({ text: clean(n.textContent), level: n.tagName === 'H4' ? 4 : 5 })).filter(h => h.text);
     };
     const FAV_KEY = 'fast-note-favourites';
-    const readFavs = () => { try { const v = JSON.parse(localStorage.getItem(FAV_KEY) || '[]'); return Array.isArray(v) ? v.filter(f => f && typeof f.tab === 'string') : []; } catch (e) { return []; } };
-    const saveFavs = (list) => { try { localStorage.setItem(FAV_KEY, JSON.stringify(list)); } catch (e) { /* not kept */ } };
+    // Kept with the flowchart (fastNoteFavs in its data), so they sync. Ones kept
+    // on this device before then move there the first time.
+    const favId = () => `fav-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+    const readFavs = () => {
+        const a = app();
+        if (!a) return [];
+        if (!Array.isArray(a.fastNoteFavs)) a.fastNoteFavs = [];
+        try {
+            const old = JSON.parse(localStorage.getItem(FAV_KEY) || '[]');
+            if (Array.isArray(old) && old.length) {
+                old.forEach((f) => { if (f && typeof f.tab === 'string' && !a.fastNoteFavs.some(x => x.tab === f.tab && x.heading === f.heading)) a.fastNoteFavs.push({ id: favId(), tab: f.tab, heading: f.heading || '' }); });
+                localStorage.removeItem(FAV_KEY);
+                if (typeof a.autosave === 'function') a.autosave();
+            }
+        } catch (e) { /* none */ }
+        return a.fastNoteFavs.slice();
+    };
+    const saveFavs = (list) => {
+        const a = app();
+        if (!a) return;
+        a.fastNoteFavs = list.map(f => ({ id: f.id || favId(), tab: f.tab, heading: f.heading || '' }));
+        if (typeof a.autosave === 'function') a.autosave();
+    };
     const readLast = () => { try { return JSON.parse(localStorage.getItem(LAST_KEY) || 'null') || {}; } catch (e) { return {}; } };
 
     // Puts the text in the tab, at the end of the heading's part (or the note's end).

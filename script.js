@@ -1144,6 +1144,7 @@ class FlowchartViewer {
         this.kanban = null;
         this.criteria = [];
         this.criteriaOptions = [];
+        this.fastNoteFavs = [];
         this.events = [];
         if (typeof this.setupGantt === 'function') this.setupGantt();
 
@@ -3144,6 +3145,7 @@ class FlowchartViewer {
                             this.kanban = null;
                             this.criteria = [];
                             this.criteriaOptions = [];
+                            this.fastNoteFavs = [];
                             this.events = [];
                             this.renderFlowchart(this.getSampleData());
                             this.currentSlotIndex = 0;
@@ -3191,6 +3193,7 @@ class FlowchartViewer {
         this.kanban = null;
         this.criteria = [];
         this.criteriaOptions = [];
+        this.fastNoteFavs = [];
         this.events = [];
 
         const defaultData = {
@@ -3324,6 +3327,7 @@ class FlowchartViewer {
                 // ... and its criteria (criteria.js).
                 this.criteria = typeof this.sanitizeCriteria === 'function' ? this.sanitizeCriteria(parsed.criteria) : [];
                 this.criteriaOptions = typeof this.sanitizeCriteriaOptions === 'function' ? this.sanitizeCriteriaOptions(parsed.criteriaOptions) : [];
+                this.fastNoteFavs = (Array.isArray(parsed.fastNoteFavs) ? parsed.fastNoteFavs : []).filter(x => x && typeof x.id === 'string' && typeof x.tab === 'string').map(x => ({ id: x.id, tab: x.tab, heading: typeof x.heading === 'string' ? x.heading : '' }));
                 this.events = typeof this.sanitizeEvents === 'function' ? this.sanitizeEvents(parsed.events) : [];
                 // Legacy saves (from before Notes became a rich-text editor) store a
                 // plain-text bullet/checklist format that never starts with "<" -
@@ -13237,6 +13241,8 @@ class FlowchartViewer {
             criteria: (this.criteria && this.criteria.length) ? this.criteria : undefined,
             // Options added in the global criteria group (criteria.js).
             criteriaOptions: typeof this.leanCriteriaOptions === 'function' ? this.leanCriteriaOptions() : undefined,
+            // Fast-note favourites (fastnote.js): a tab and heading each.
+            fastNoteFavs: (this.fastNoteFavs && this.fastNoteFavs.length) ? this.fastNoteFavs : undefined,
             // Events and their reminders (events.js).
             events: (this.events && this.events.length) ? this.events : undefined
         }, null, 2);
