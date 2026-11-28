@@ -4,7 +4,7 @@ Press **Ctrl+Alt+N** (or the floating button) in any program, type a note, pick 
 
 ## Install
 1. Install Node.js (https://nodejs.org) if you don't have it.
-2. Right-click `install.ps1` > **Run with PowerShell**. It copies the app to `%LOCALAPPDATA%\FlowchartFastNote` (not Google Drive - `node_modules` can't live there), downloads Electron and adds a Start Menu shortcut. Run it again to update.
+2. Double-click **`install.cmd`** (it keeps its window open; if Windows warns about an unknown publisher choose More info > Run anyway). It copies the app to `%LOCALAPPDATA%\FlowchartFastNote` (not Google Drive - `node_modules` can't live there), downloads Electron and adds a Start Menu shortcut. Run it again to update.
 3. Start **Flowchart fast note** from the Start Menu. First run asks for the **Project URL** and **anon key** (website: Cloud Sync > Advanced) and your **email** - it emails a code, the same as the website.
 4. Tray icon (bottom right) > **Start with Windows** to keep it running.
 

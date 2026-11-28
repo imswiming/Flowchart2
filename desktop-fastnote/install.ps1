@@ -1,5 +1,5 @@
 # Installs (or updates) the desktop fast-note app on this PC.
-#   Right-click this file > Run with PowerShell   (or:  powershell -ExecutionPolicy Bypass -File install.ps1)
+#   Easiest: double-click install.cmd (it uses -ExecutionPolicy Bypass and keeps the window open).
 # It copies the app to a local folder (node_modules must not live in Google Drive),
 # downloads what it needs (needs Node.js: https://nodejs.org), and adds a Start Menu
 # shortcut. Run it again any time to update.
