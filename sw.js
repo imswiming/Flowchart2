@@ -14,7 +14,7 @@
 // Only this site's own files are touched - cloud sync calls and anything else
 // go straight to the network.
 
-const CACHE_NAME = 'flowchart-v85';
+const CACHE_NAME = 'flowchart-v86';
 
 const IMMUTABLE = [
     'd3.v7.min.js',
@@ -41,6 +41,7 @@ const REFRESHED = [
     'themes.css',
     'docexport.js',
     'version.js',
+    'fastnote.js',
 ];
 
 const notifyClients = async (message, navigate) => {
