@@ -14,6 +14,14 @@
   textarea, input, select { width: 100%; box-sizing: border-box; padding: 7px 8px; border-radius: 8px; border: 1px solid rgba(127,127,127,0.45);
     background: transparent; color: inherit; font: inherit; }
   select option { background: #222833; color: #e6eef8; }
+  /* Pick lists drawn inside the box (a system drop-down can run off the bottom of the screen). */
+  .picker { position: relative; }
+  .picker-btn { width: 100%; box-sizing: border-box; padding: 7px 28px 7px 8px; border-radius: 8px; border: 1px solid rgba(127,127,127,0.45); background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .picker-btn::after { content: '\25BE'; position: absolute; right: 10px; top: 50%; transform: translateY(-50%); opacity: 0.7; }
+  .picker-list { margin-top: 4px; max-height: 220px; overflow-y: auto; border: 1px solid rgba(127,127,127,0.45); border-radius: 8px; background: #1b212b; }
+  .picker-item { padding: 6px 8px; cursor: pointer; white-space: pre; overflow: hidden; text-overflow: ellipsis; }
+  .picker-item.sel { color: #ffcc00; }
+  .picker-item.hi { background: rgba(255,204,0,0.2); }
   textarea { min-height: 96px; resize: none; }
   label { display: flex; flex-direction: column; gap: 3px; font-size: 12px; opacity: 0.9; }
   button { padding: 6px 14px; border-radius: 8px; border: 1px solid rgba(127,127,127,0.45); background: transparent; color: inherit; font: inherit; cursor: pointer; }

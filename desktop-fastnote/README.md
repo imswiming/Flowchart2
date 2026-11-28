@@ -13,6 +13,9 @@ Press **Ctrl+Alt+N** (or the floating button) in any program, type a note, pick 
 - The website publishes your note tabs and headings (of the flowchart that is open, plus Global notes) for the app to choose from - so open the website once, on that Sync ID, before the first note.
 - A note for a tab of a flowchart that isn't open waits in the inbox until that flowchart is open somewhere.
 
+## Choosing the tab and heading
+The two pick lists open **inside the box** (not as a system drop-down), so they can never run off the bottom of the screen: the box grows to fit and is kept on the screen, and a long list scrolls. Click an entry, or use the arrow keys and Enter; typing letters jumps to the first entry that starts with them; Esc closes the list (a second Esc closes the box).
+
 ## Favourites per program
 The app notes which program was in front when you pressed the hotkey (shown at the top: "Note for Visual Studio Code - file.js"). **Add favourite for <program>** keeps the current tab + heading for that program; next time you press the hotkey from it, its favourites are shown first and the last tab/heading you used *for that program* is preselected. Favourites from the website show too (dashed).
 

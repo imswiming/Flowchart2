@@ -420,6 +420,10 @@ handle('resize', async ({ height }) => {
         let y = b.y;
         // In a corner the box grows upwards: its bottom edge stays put.
         if (corner.state === 'active' && corner.active) { const wa = corner.active.display.workArea; y = wa.y + wa.height - h - 8; }
+        // Wherever it is, it never runs off the bottom (or top) of the screen it is on.
+        const wa2 = screen.getDisplayMatching(b).workArea;
+        if (y + h > wa2.y + wa2.height - 8) y = wa2.y + wa2.height - h - 8;
+        if (y < wa2.y) y = wa2.y;
         boxWin.setBounds({ x: b.x, y, width: b.width, height: h });
     }
     return {};
@@ -563,6 +567,22 @@ app.whenReady().then(() => {
                 await wait(1500);
                 const pasted = await boxWin.webContents.executeJavaScript("JSON.stringify({ thumbs: document.querySelectorAll('#pics img').length, status: document.getElementById('status').textContent, loaded: Array.from(document.querySelectorAll('#pics img')).map(i => i.naturalWidth + 'x' + i.naturalHeight) })");
                 console.log('pastetest', pasted);
+                // However tall the box is asked to grow, it stays on the screen: from the top-middle spot,
+                // from a spot near the bottom of the screen, and from the bottom corner.
+                const waNow = screen.getDisplayMatching(boxWin.getBounds()).workArea;
+                const fits = () => { const b = boxWin.getBounds(); return b.y >= waNow.y && b.y + b.height <= waNow.y + waNow.height; };
+                const clamp = {};
+                await boxWin.webContents.executeJavaScript('window.fn.resize({ height: 640 })');
+                clamp.top = fits();
+                boxWin.setPosition(boxWin.getBounds().x, waNow.y + waNow.height - 150);
+                await boxWin.webContents.executeJavaScript('window.fn.resize({ height: 640 })');
+                clamp.nearBottom = fits() + ' y=' + boxWin.getBounds().y + ' h=' + boxWin.getBounds().height;
+                endCorner(false);
+                await startCorner(c);
+                await wait(500);
+                await boxWin.webContents.executeJavaScript('window.fn.resize({ height: 640 })');
+                clamp.corner = fits();
+                console.log('clamptest', JSON.stringify(clamp));
                 screen.getCursorScreenPoint = realPoint;
             } catch (e) { console.log('selftest FAILED', e && e.message); }
             app.exit(0);

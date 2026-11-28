@@ -11,6 +11,81 @@
         return e;
     };
     const resize = () => window.fn.resize({ height: $('root').scrollHeight + 2 });
+
+    // ----- Pick lists drawn inside the box -----
+    // The tab and heading choices are shown as a list inside the window (which grows to fit and is kept
+    // on the screen), not as a system drop-down that can run off the bottom of the screen. The real
+    // <select> stays, hidden, as the place the value lives.
+    const pickers = [];
+    const enhance = (sel) => {
+        sel.style.display = 'none';
+        const wrap = el('div', { className: 'picker' });
+        const btn = el('button', { type: 'button', className: 'picker-btn' });
+        const list = el('div', { className: 'picker-list hidden', role: 'listbox' });
+        wrap.append(btn, list);
+        sel.after(wrap);
+        let hi = -1;
+        let typed = '';
+        let typedAt = 0;
+        const isOpen = () => !list.classList.contains('hidden');
+        const label = () => { const o = sel.options[sel.selectedIndex]; btn.textContent = o ? o.textContent.trim() : ''; };
+        const mark = (i) => {
+            hi = i;
+            Array.from(list.children).forEach((c, k) => c.classList.toggle('hi', k === i));
+            const c = list.children[i];
+            if (c && c.scrollIntoView) c.scrollIntoView({ block: 'nearest' });
+        };
+        const build = () => {
+            list.replaceChildren(...Array.from(sel.options).map((o, i) => {
+                const item = el('div', { className: 'picker-item' + (i === sel.selectedIndex ? ' sel' : ''), textContent: o.textContent, role: 'option' });
+                item.addEventListener('mousedown', (e) => { e.preventDefault(); choose(i); });
+                item.addEventListener('mousemove', () => { if (hi !== i) mark(i); });
+                return item;
+            }));
+        };
+        const close = () => { if (!isOpen()) return; list.classList.add('hidden'); resize(); };
+        const open = () => {
+            pickers.forEach(p => { if (p.sel !== sel) p.close(); });
+            build();
+            list.classList.remove('hidden');
+            mark(Math.max(0, sel.selectedIndex));
+            resize();
+        };
+        const choose = (i) => {
+            sel.selectedIndex = i;
+            sel.dispatchEvent(new Event('change', { bubbles: true }));
+            label();
+            close();
+            btn.focus();
+        };
+        btn.addEventListener('click', () => { if (isOpen()) close(); else open(); });
+        btn.addEventListener('keydown', (e) => {
+            const n = sel.options.length;
+            if (e.key === 'Escape' && isOpen()) { e.preventDefault(); e.stopPropagation(); close(); return; }
+            if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                e.preventDefault();
+                if (!isOpen()) { open(); return; }
+                mark(Math.min(n - 1, Math.max(0, hi + (e.key === 'ArrowDown' ? 1 : -1))));
+            } else if ((e.key === 'Enter' || e.key === ' ') && !e.ctrlKey && !e.metaKey) {
+                e.preventDefault();
+                e.stopPropagation();
+                if (isOpen()) choose(Math.max(0, hi)); else open();
+            } else if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+                // typing jumps to the first entry that starts with what was typed
+                const now = Date.now();
+                typed = (now - typedAt > 800 ? '' : typed) + e.key.toLowerCase();
+                typedAt = now;
+                const at = Array.from(sel.options).findIndex(o => o.textContent.trim().replace(/^\u21B3\s*/, '').toLowerCase().startsWith(typed));
+                if (at >= 0) { if (!isOpen()) open(); mark(at); }
+            }
+        });
+        document.addEventListener('mousedown', (e) => { if (isOpen() && !wrap.contains(e.target)) close(); });
+        const sync = () => { label(); if (isOpen()) build(); };
+        new MutationObserver(sync).observe(sel, { childList: true });
+        label();
+        pickers.push({ sel, sync, close });
+    };
+    const refreshPickers = () => pickers.forEach(p => p.sync());
     const tabs = () => (S && S.targets && S.targets.tabs) || [];
     const tabByKey = k => tabs().find(t => t.key === k);
     const headLabel = (t, value) => {
@@ -73,6 +148,7 @@
             else fillHeads(null);
         } else { tabSel.value = prevTab; fillHeads(prevHead); }
         drawFavs();
+        refreshPickers();
         $('add').disabled = !tabs().length;
         if (!tabs().length) setStatus('Open the flowchart website once (with the same Sync ID) so it can publish your note tabs here.', true);
         else if (S.queued) setStatus(`${S.queued} note${S.queued === 1 ? '' : 's'} waiting to send.`, false);
@@ -118,6 +194,7 @@
         const add = el('button', { type: 'button', className: 'addfav', disabled: exists || !cur.tab, textContent: exists ? `★ Favourite for ${S.program.name}` : `☆ Add favourite for ${S.program.name}` });
         add.addEventListener('click', async () => { S = await window.fn.favAdd({ tab: cur.tab, heading: cur.heading }); render(false); });
         box.replaceChildren(...chips.filter(Boolean), add);
+        refreshPickers();
     };
 
     // ----- Pictures pasted into the note -----
@@ -194,6 +271,8 @@
         $(id).addEventListener('change', () => window.fn.cornerHold({ on: false }));
         $(id).addEventListener('blur', () => window.fn.cornerHold({ on: false }));
     });
+
+    ['tab', 'heading'].forEach(id => enhance($(id)));
 
     $('add').addEventListener('click', submit);
     $('cancel').addEventListener('click', () => window.fn.hide());
