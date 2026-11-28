@@ -106,8 +106,8 @@
             const i = kids.findIndex(n => (n.tagName === `H${level}`) && clean(n.textContent) === want);
             if (i >= 0) {
                 at = kids[i + 1] || null;
-                // A blank line straight under the heading is taken by the note.
-                if (at && at.tagName === 'P' && !clean(at.textContent) && !at.querySelector('img')) { const blank = at; at = at.nextElementSibling; blank.remove(); }
+                // The blank line every heading keeps under it stays; the note goes below it.
+                if (at && at.tagName === 'P' && !clean(at.textContent) && !at.querySelector('img')) at = at.nextElementSibling;
             }
         }
         if (at) doc.body.insertBefore(frag.content, at); else doc.body.append(frag.content);
@@ -290,5 +290,100 @@
             .observe(document.body, { childList: true });
         update();
     };
+    // ===== Notes from the desktop app (desktop-fastnote/) =====
+    // The desktop app can't edit the flowcharts itself, so it appends each note to a
+    // small "inbox" row of the account (<id>::inbox). This page takes them out and
+    // puts them in the chosen tab and heading - claiming them first (a compare-and-swap
+    // on the row), so two open copies of the app never add the same note twice. And it
+    // publishes the tabs and headings the desktop app can choose from (<id>::fastnote-targets).
+    const SEEN_KEY = 'fast-note-seen';
+    const connected = (a) => !!(a && a.cloudApiKey && a.cloudProjectUrl && a.cloudSyncId && a.CLOUD_TABLE);
+    const rowUrl = (a, id, select) => `${a.cloudProjectUrl}/rest/v1/${a.CLOUD_TABLE}?id=eq.${encodeURIComponent(id)}${select ? '&select=' + select : ''}`;
+    const readSeen = () => { try { return new Set(JSON.parse(localStorage.getItem(SEEN_KEY) || '[]')); } catch (e) { return new Set(); } };
+    const saveSeen = (set) => { try { localStorage.setItem(SEEN_KEY, JSON.stringify(Array.from(set).slice(-300))); } catch (e) { /* not kept */ } };
+    const chartTitle = (a) => { const it = a.flowchartList && a.flowchartList[a.currentSlotIndex]; return it ? it.title : ''; };
+    let drainBusy = false;
+    const drainInbox = async () => {
+        const a = app();
+        if (drainBusy || !connected(a) || document.hidden) return;
+        drainBusy = true;
+        try {
+            if (typeof a.ensureCloudToken === 'function' && !(await a.ensureCloudToken())) return;
+            const id = `${a.cloudSyncId}::inbox`;
+            const res = await fetch(rowUrl(a, id, 'updated_at,data'), { headers: a.cloudHeaders({ 'Accept': 'application/json' }) });
+            if (!res.ok) return;
+            const row = (await res.json())[0];
+            const items = row && row.data && Array.isArray(row.data.items) ? row.data.items : [];
+            if (!items.length) return;
+            const seen = readSeen();
+            const tabs = tabsInView(a);
+            const title = chartTitle(a);
+            const find = (it) => tabs.find(e => `${e.scope}:${e.tab.id}` === it.tab && (e.scope === 'global' || !it.chart || it.chart === title));
+            const claim = items.filter(it => it && typeof it.id === 'string' && !seen.has(it.id) && typeof it.text === 'string' && find(it));
+            const gone = items.filter(it => !it || typeof it.id !== 'string' || seen.has(it.id));
+            if (!claim.length && !gone.length) return;
+            const drop = new Set(claim.concat(gone));
+            const remaining = items.filter(it => !drop.has(it));
+            const ts = Number(row.updated_at) || 0;
+            const patch = await fetch(`${rowUrl(a, id)}&updated_at=eq.${ts}`, {
+                method: 'PATCH',
+                headers: a.cloudHeaders({ 'Content-Type': 'application/json', 'Prefer': 'return=representation' }),
+                body: JSON.stringify({ updated_at: Math.max(Date.now(), ts + 1), data: { items: remaining } })
+            });
+            if (!patch.ok) return;
+            const written = await patch.json();
+            if (!Array.isArray(written) || !written.length) return; // another copy got there first - try again next time
+            claim.sort((x, y) => (x.at || 0) - (y.at || 0)).forEach((it) => {
+                const e = find(it);
+                if (!e) return;
+                addNote(a, e, it.heading || END, it.text);
+                seen.add(it.id);
+            });
+            saveSeen(seen);
+            if (claim.length && a.showNotification) a.showNotification(`${claim.length} note${claim.length === 1 ? '' : 's'} added from the desktop.`);
+        } catch (err) {
+            console.error('Fast notes from the desktop failed:', err);
+        } finally {
+            drainBusy = false;
+        }
+    };
+
+    let lastTargets = '';
+    const publishTargets = async () => {
+        const a = app();
+        if (!connected(a) || document.hidden) return;
+        try {
+            const tabs = tabsInView(a);
+            if (!tabs.length) return;
+            const title = chartTitle(a);
+            const payload = {
+                chart: title,
+                tabs: tabs.map(e => ({
+                    key: `${e.scope}:${e.tab.id}`,
+                    label: `${e.scope === 'global' ? '🌐 ' : ''}${clean(e.tab.name) || 'Note'}`,
+                    scope: e.scope,
+                    chart: e.scope === 'global' ? null : title,
+                    headings: headingsOf(e.tab).map(h => ({ value: `${h.level}|${h.text}`, label: (h.level === 5 ? '    ↳ ' : '') + h.text }))
+                })),
+                favs: readFavs().map(f => ({ tab: f.tab, heading: f.heading || END }))
+            };
+            const json = JSON.stringify(payload);
+            if (json === lastTargets) return;
+            if (typeof a.ensureCloudToken === 'function' && !(await a.ensureCloudToken())) return;
+            const res = await fetch(`${a.cloudProjectUrl}/rest/v1/${a.CLOUD_TABLE}`, {
+                method: 'POST',
+                headers: a.cloudHeaders({ 'Content-Type': 'application/json', 'Prefer': 'resolution=merge-duplicates,return=minimal' }),
+                body: JSON.stringify([{ id: `${a.cloudSyncId}::fastnote-targets`, updated_at: Date.now(), data: payload }])
+            });
+            if (res.ok) lastTargets = json;
+        } catch (err) {
+            console.error('Publishing the fast-note targets failed:', err);
+        }
+    };
+    setInterval(() => { drainInbox(); }, 10000);
+    setInterval(() => { publishTargets(); }, 30000);
+    setTimeout(() => { drainInbox(); publishTargets(); }, 6000);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) { drainInbox(); setTimeout(publishTargets, 3000); } });
+
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', setup); else setup();
 })();

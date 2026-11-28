@@ -9497,6 +9497,31 @@ class FlowchartViewer {
             afterInit() {
                 const editor = this.editor;
                 editor.model.schema.extend('heading4', { allowAttributes: ['folded'] });
+                // Every Title and Subheading always has a plain line right under it to
+                // type on - added whenever one is missing (a list, a table, another
+                // heading or nothing at all comes next). Not in a Kanban card's own
+                // notes, whose headings are followed straight by their checklist items.
+                const underHeadingSkipped = () => {
+                    const app = editor.notesApp;
+                    const nt = editor.config.get('noteTab');
+                    if (!app || !nt) return true;
+                    const tab = typeof app.getNotesTab === 'function' ? app.getNotesTab(nt.scope, nt.tabId) : null;
+                    if (!tab) return true;
+                    if (typeof app.isHiddenNotesTab === 'function' && app.isHiddenNotesTab(tab)) return true;
+                    return !!(app.kanban && nt.scope === 'chart' && (nt.tabId === app.kanban.cardTabId || nt.tabId === app.kanban.notesTabId));
+                };
+                editor.model.document.registerPostFixer((writer) => {
+                    if (underHeadingSkipped()) return false;
+                    let changed = false;
+                    for (const child of Array.from(editor.model.document.getRoot().getChildren())) {
+                        if (!child.is('element', 'heading4') && !child.is('element', 'heading5')) continue;
+                        const next = child.nextSibling;
+                        if (next && next.is('element', 'paragraph') && !next.hasAttribute('listItemId')) continue;
+                        writer.insertElement('paragraph', child, 'after');
+                        changed = true;
+                    }
+                    return changed;
+                });
                 // A finished Gantt task / ticked checklist item (gantt.js) is
                 // crossed out: a "done" mark on its heading, kept as data-done.
                 ['heading4', 'heading5', 'heading6'].forEach((name) => {
