@@ -88,7 +88,9 @@
         if (typeof a.flushNotesEditors === 'function') { try { a.flushNotesEditors(); } catch (e) { /* as it is */ } }
         const tab = entry.tab;
         const doc = new DOMParser().parseFromString(`<body>${tab.content || ''}</body>`, 'text/html');
-        const html = text.split(/\n/).map(l => `<p>${l.trim() ? esc(l) : '&nbsp;'}</p>`).join('');
+        // Each line a checklist item (the notes' own checklist).
+        const lines = text.split(/\n/).map(l => l.trim()).filter(Boolean);
+        const html = `<ul class="todo-list">${lines.map(l => `<li><label class="todo-list__label"><input type="checkbox" disabled="disabled"><span class="todo-list__label__description">${esc(l)}</span></label></li>`).join('')}</ul>`;
         const frag = doc.createElement('template');
         frag.innerHTML = html;
         const kids = Array.from(doc.body.children);
@@ -223,6 +225,19 @@
         pop.append(ta, favBox, lab('Tab', tabSel), lab('Under heading', headSel), row);
         ['mousedown', 'pointerdown', 'touchstart', 'click', 'keydown', 'wheel'].forEach(t => pop.addEventListener(t, e => e.stopPropagation()));
         document.body.append(pop);
+        // Kept in the part of the screen the keyboard leaves free.
+        const vv = window.visualViewport;
+        const place = () => {
+            if (!pop.isConnected) { if (vv) { vv.removeEventListener('resize', place); vv.removeEventListener('scroll', place); } return; }
+            if (!vv) return;
+            const covered = window.innerHeight - (vv.height + vv.offsetTop);
+            pop.style.bottom = `${Math.max(110, covered + 10)}px`;
+            pop.style.maxHeight = `${Math.max(160, vv.height - 20)}px`;
+            pop.style.overflowY = 'auto';
+            if (covered > 0) { pop.style.top = `${vv.offsetTop + 10}px`; pop.style.bottom = 'auto'; } else pop.style.top = '';
+        };
+        if (vv) { vv.addEventListener('resize', place); vv.addEventListener('scroll', place); }
+        place();
         update();
         setTimeout(() => ta.focus(), 0);
     };
