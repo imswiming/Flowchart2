@@ -3106,7 +3106,7 @@ class FlowchartViewer {
                 // ... and its criteria (criteria.js).
                 this.criteria = typeof this.sanitizeCriteria === 'function' ? this.sanitizeCriteria(parsed.criteria) : [];
                 this.criteriaOptions = typeof this.sanitizeCriteriaOptions === 'function' ? this.sanitizeCriteriaOptions(parsed.criteriaOptions) : [];
-                this.fastNoteFavs = (Array.isArray(parsed.fastNoteFavs) ? parsed.fastNoteFavs : []).filter(x => x && typeof x.id === 'string' && typeof x.tab === 'string').map(x => ({ id: x.id, tab: x.tab, heading: typeof x.heading === 'string' ? x.heading : '' }));
+                this.fastNoteFavs = (Array.isArray(parsed.fastNoteFavs) ? parsed.fastNoteFavs : []).filter(x => x && typeof x.id === 'string' && typeof x.tab === 'string').map(x => (typeof x.view === 'string' && x.view ? { id: x.id, tab: x.tab, heading: typeof x.heading === 'string' ? x.heading : '', view: x.view } : { id: x.id, tab: x.tab, heading: typeof x.heading === 'string' ? x.heading : '' }));
                 this.events = typeof this.sanitizeEvents === 'function' ? this.sanitizeEvents(parsed.events) : [];
                 // Legacy saves (from before Notes became a rich-text editor) store a
                 // plain-text bullet/checklist format that never starts with "<" -

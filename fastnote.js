@@ -4,7 +4,8 @@
 // type a note in, and pickers for which note tab it goes in (only tabs shown in
 // the notes' tab bar) and which heading in it (a Title or Subtitle, or the end).
 // The note goes at the top, straight under that heading. Phones only. The last tab and heading are
-// remembered for the next note.
+// remembered for the next note - for each view (flowchart, Kanban, Gantt, Notes, drawing...) on its
+// own, and favourites can be kept for one view or for all of them.
 (function () {
     if (typeof FlowchartViewer === 'undefined') return;
     const LAST_KEY = 'fast-note-last';
@@ -50,6 +51,21 @@
 
     const app = () => window.__flowchartApp;
 
+    // ----- Views: favourites and the last pick are kept per view -----
+    const VIEW_NAMES = { flowchart: 'Flowchart', notes: 'Notes', questions: 'Questions', pugh: 'Pugh matrix', morph: 'Morph matrix', kanban: 'Kanban', gantt: 'Gantt', drawing: 'Drawing' };
+    // Which view is on screen right now.
+    const currentView = (a) => {
+        const ov = document.getElementById('drawing-overlay');
+        if (ov && getComputedStyle(ov).display !== 'none') return 'drawing';
+        if (document.body.classList.contains('gantt-mode')) return 'gantt';
+        if (document.body.classList.contains('kanban-mode')) return 'kanban';
+        const mode = a && a._leftPanelMode;
+        const open = mode === 'pugh' ? a._pughPanelActive : mode === 'morph' ? a._morphPanelActive : mode === 'notes' ? a._notesTabActive : (a && a._reflectionPanelActive);
+        if (open) return VIEW_NAMES[mode] ? mode : 'questions';
+        return 'flowchart';
+    };
+    const viewName = v => VIEW_NAMES[v] || 'this view';
+
     // The tabs shown in the notes' tab bar (not the hidden card-notes tab).
     const tabsInView = (a) => {
         const list = typeof a.getPinnedNotes === 'function' ? a.getPinnedNotes() : [];
@@ -81,10 +97,26 @@
     const saveFavs = (list) => {
         const a = app();
         if (!a) return;
-        a.fastNoteFavs = list.map(f => ({ id: f.id || favId(), tab: f.tab, heading: f.heading || '' }));
+        a.fastNoteFavs = list.map(f => (f.view ? { id: f.id || favId(), tab: f.tab, heading: f.heading || '', view: f.view } : { id: f.id || favId(), tab: f.tab, heading: f.heading || '' }));
         if (typeof a.autosave === 'function') a.autosave();
     };
-    const readLast = () => { try { return JSON.parse(localStorage.getItem(LAST_KEY) || 'null') || {}; } catch (e) { return {}; } };
+    // The last tab/heading used: for the view asked about if there is one, else the last overall.
+    const VIEWS_LAST_KEY = 'fast-note-last-views';
+    const readLast = (view) => {
+        try {
+            const byView = JSON.parse(localStorage.getItem(VIEWS_LAST_KEY) || 'null') || {};
+            if (view && byView[view]) return byView[view];
+            return JSON.parse(localStorage.getItem(LAST_KEY) || 'null') || {};
+        } catch (e) { return {}; }
+    };
+    const saveLast = (view, pick) => {
+        try {
+            const byView = JSON.parse(localStorage.getItem(VIEWS_LAST_KEY) || 'null') || {};
+            byView[view] = pick;
+            localStorage.setItem(VIEWS_LAST_KEY, JSON.stringify(byView));
+            localStorage.setItem(LAST_KEY, JSON.stringify(pick));
+        } catch (e) { /* not kept */ }
+    };
 
     // Puts the text in the tab, at the end of the heading's part (or the note's end).
     const addNote = (a, entry, heading, text) => {
@@ -127,7 +159,8 @@
         if (document.getElementById('fast-note-pop')) { closePop(); return; }
         const tabs = tabsInView(a);
         if (!tabs.length) { if (a.showNotification) a.showNotification('No note tabs to add to - open one in the notes first.'); return; }
-        const last = readLast();
+        const view = currentView(a);
+        const last = readLast(view);
         const pop = document.createElement('div');
         pop.id = 'fast-note-pop';
         const ta = document.createElement('textarea');
@@ -162,10 +195,13 @@
         favBox.className = 'fn-favs';
         const tabName = key => { const e = tabs.find(x => `${x.scope}:${x.tab.id}` === key); return e ? (clean(e.tab.name) || 'Note') : null; };
         const headName = h => (h && h !== END ? h.split('|').slice(1).join('|') : 'top');
+        const same = (x, f) => x.tab === f.tab && x.heading === f.heading && (x.view || '') === (f.view || '');
         const drawFavs = () => {
             favBox.innerHTML = '';
             const favs = readFavs();
-            const shown = favs.filter(f => tabName(f.tab));
+            // This view's favourites first, then the ones kept for every view; other views' are left out.
+            const shown = favs.filter(f => tabName(f.tab) && (!f.view || f.view === view))
+                .sort((x, y) => (y.view === view ? 1 : 0) - (x.view === view ? 1 : 0));
             shown.forEach((f) => {
                 const on = f.tab === tabSel.value && f.heading === headSel.value;
                 const chip = document.createElement('span');
@@ -173,26 +209,33 @@
                 const pick = document.createElement('button');
                 pick.type = 'button';
                 pick.textContent = `★ ${tabName(f.tab)} › ${headName(f.heading)}`;
-                pick.title = 'Put the note here';
+                pick.title = f.view ? `A favourite for ${viewName(f.view)}` : 'A favourite for every view';
                 pick.addEventListener('click', () => { tabSel.value = f.tab; fillHeads(f.heading); drawFavs(); });
                 const del = document.createElement('button');
                 del.type = 'button';
                 del.className = 'fn-fav-del';
                 del.textContent = '✕';
                 del.title = 'Delete this favourite';
-                del.addEventListener('click', () => { saveFavs(readFavs().filter(x => !(x.tab === f.tab && x.heading === f.heading))); drawFavs(); });
+                del.addEventListener('click', () => { saveFavs(readFavs().filter(x => !same(x, f))); drawFavs(); });
                 chip.append(pick, del);
                 favBox.append(chip);
             });
-            const exists = favs.some(x => x.tab === tabSel.value && x.heading === headSel.value);
-            const star = document.createElement('button');
-            star.type = 'button';
-            star.className = 'fn-fav-add';
-            star.textContent = exists ? '★ Favourite' : '☆ Add favourite';
-            star.title = exists ? 'This tab and heading is a favourite' : 'Keep this tab and heading as a favourite';
-            star.disabled = exists;
-            star.addEventListener('click', () => { saveFavs(readFavs().concat({ tab: tabSel.value, heading: headSel.value })); drawFavs(); });
-            favBox.append(star);
+            // Add: for this view, or for all of them.
+            const addBtn = (label, scope, title) => {
+                const entry = { tab: tabSel.value, heading: headSel.value };
+                if (scope) entry.view = scope;
+                const exists = favs.some(x => same(x, entry));
+                const star = document.createElement('button');
+                star.type = 'button';
+                star.className = 'fn-fav-add';
+                star.textContent = exists ? `★ ${label}` : `☆ ${label}`;
+                star.title = exists ? 'Already a favourite' : title;
+                star.disabled = exists;
+                star.addEventListener('click', () => { saveFavs(readFavs().concat(entry)); drawFavs(); });
+                favBox.append(star);
+            };
+            addBtn(`For ${viewName(view)}`, view, `Keep this tab and heading as a favourite for ${viewName(view)}`);
+            addBtn('For all views', '', 'Keep this tab and heading as a favourite in every view');
         };
         tabSel.addEventListener('change', () => { fillHeads(null); drawFavs(); });
         headSel.addEventListener('change', drawFavs);
@@ -210,7 +253,7 @@
             if (!text.trim()) { ta.focus(); return; }
             const e = tabs.find(x => `${x.scope}:${x.tab.id}` === tabSel.value);
             if (!e) return;
-            try { localStorage.setItem(LAST_KEY, JSON.stringify({ tab: tabSel.value, heading: headSel.value })); } catch (err) { /* not kept */ }
+            saveLast(view, { tab: tabSel.value, heading: headSel.value });
             addNote(a, e, headSel.value, text);
             closePop();
             if (a.showNotification) a.showNotification(`Note added to "${clean(e.tab.name) || 'Note'}".`);
@@ -364,7 +407,7 @@
                     chart: e.scope === 'global' ? null : title,
                     headings: headingsOf(e.tab).map(h => ({ value: `${h.level}|${h.text}`, label: (h.level === 5 ? '    ↳ ' : '') + h.text }))
                 })),
-                favs: readFavs().map(f => ({ tab: f.tab, heading: f.heading || END }))
+                favs: readFavs().filter(f => !f.view).map(f => ({ tab: f.tab, heading: f.heading || END }))
             };
             const json = JSON.stringify(payload);
             if (json === lastTargets) return;
