@@ -119,13 +119,15 @@
     };
 
     // Puts the text in the tab, at the end of the heading's part (or the note's end).
-    const addNote = (a, entry, heading, text) => {
+    const addNote = (a, entry, heading, text, imageIds = []) => {
         if (typeof a.flushNotesEditors === 'function') { try { a.flushNotesEditors(); } catch (e) { /* as it is */ } }
         const tab = entry.tab;
         const doc = new DOMParser().parseFromString(`<body>${tab.content || ''}</body>`, 'text/html');
         // Each line a checklist item (the notes' own checklist).
         const lines = text.split(/\n/).map(l => l.trim()).filter(Boolean);
-        const html = `<ul class="todo-list">${lines.map(l => `<li><label class="todo-list__label"><input type="checkbox" disabled="disabled"><span class="todo-list__label__description">${esc(l)}</span></label></li>`).join('')}</ul>`;
+        const listHtml = !lines.length ? '' : `<ul class="todo-list">${lines.map(l => `<li><label class="todo-list__label"><input type="checkbox" disabled="disabled"><span class="todo-list__label__description">${esc(l)}</span></label></li>`).join('')}</ul>`;
+        // Pictures pasted in the desktop app: each on its own line, as the notes' own picture marker.
+        const html = listHtml + imageIds.map(id => `<p>[[image:${id}]]</p>`).join('');
         const frag = doc.createElement('template');
         frag.innerHTML = html;
         const kids = Array.from(doc.body.children);
@@ -361,7 +363,7 @@
             const tabs = tabsInView(a);
             const title = chartTitle(a);
             const find = (it) => tabs.find(e => `${e.scope}:${e.tab.id}` === it.tab && (e.scope === 'global' || !it.chart || it.chart === title));
-            const claim = items.filter(it => it && typeof it.id === 'string' && !seen.has(it.id) && typeof it.text === 'string' && find(it));
+            const claim = items.filter(it => it && typeof it.id === 'string' && !seen.has(it.id) && typeof it.text === 'string' && (it.text.trim() || (Array.isArray(it.images) && it.images.length)) && find(it));
             const gone = items.filter(it => !it || typeof it.id !== 'string' || seen.has(it.id));
             if (!claim.length && !gone.length) return;
             const drop = new Set(claim.concat(gone));
@@ -375,12 +377,24 @@
             if (!patch.ok) return;
             const written = await patch.json();
             if (!Array.isArray(written) || !written.length) return; // another copy got there first - try again next time
-            claim.sort((x, y) => (x.at || 0) - (y.at || 0)).forEach((it) => {
+            for (const it of claim.sort((x, y) => (x.at || 0) - (y.at || 0))) {
                 const e = find(it);
-                if (!e) return;
-                addNote(a, e, it.heading || END, it.text);
+                if (!e) continue;
+                // Pictures that came with the note go into the notes' picture store of that tab's place.
+                const ids = [];
+                for (const url of (Array.isArray(it.images) ? it.images : []).slice(0, 8)) {
+                    if (typeof url !== 'string' || !/^data:image\//.test(url) || url.length > 8000000) continue;
+                    try {
+                        const small = typeof a.compressImageDataUrl === 'function' ? await a.compressImageDataUrl(url) : url;
+                        const id = 'i' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+                        a.getNotesMediaMap('image', e.scope)[id] = { dataUrl: small };
+                        ids.push(id);
+                    } catch (err) { console.error('A picture from the desktop could not be added:', err); }
+                }
+                if (ids.length && e.scope === 'global' && typeof a.saveGlobalNotesMedia === 'function') a.saveGlobalNotesMedia();
+                addNote(a, e, it.heading || END, it.text, ids);
                 seen.add(it.id);
-            });
+            }
             saveSeen(seen);
             if (claim.length && a.showNotification) a.showNotification(`${claim.length} note${claim.length === 1 ? '' : 's'} added from the desktop.`);
         } catch (err) {

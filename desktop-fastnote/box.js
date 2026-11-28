@@ -120,14 +120,69 @@
         box.replaceChildren(...chips.filter(Boolean), add);
     };
 
+    // ----- Pictures pasted into the note -----
+    const pictures = [];
+    const MAX_SIDE = 1600;
+    const tellDraft = () => window.fn.draft({ has: !!($('text').value.trim() || pictures.length) });
+    const drawPics = () => {
+        const box = $('pics');
+        box.replaceChildren(...pictures.map((url, i) => {
+            const wrap = el('div', { className: 'pic' });
+            const img = el('img', { src: url, alt: 'pasted picture' });
+            const x = el('button', { type: 'button', textContent: '\u2715', title: 'Remove this picture' });
+            x.addEventListener('click', () => { pictures.splice(i, 1); drawPics(); tellDraft(); resize(); });
+            wrap.append(img, x);
+            return wrap;
+        }));
+        resize();
+    };
+    // A pasted picture is shrunk first (longest side 1600 px, JPEG) so the note stays small.
+    const shrink = (blob) => new Promise((resolve, reject) => {
+        const url = URL.createObjectURL(blob);
+        const img = new Image();
+        img.onload = () => {
+            const k = Math.min(1, MAX_SIDE / Math.max(img.naturalWidth, img.naturalHeight));
+            const c = document.createElement('canvas');
+            c.width = Math.max(1, Math.round(img.naturalWidth * k));
+            c.height = Math.max(1, Math.round(img.naturalHeight * k));
+            const g = c.getContext('2d');
+            g.fillStyle = '#ffffff';            // transparent parts become white in a JPEG
+            g.fillRect(0, 0, c.width, c.height);
+            g.drawImage(img, 0, 0, c.width, c.height);
+            URL.revokeObjectURL(url);
+            resolve(c.toDataURL('image/jpeg', 0.85));
+        };
+        img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('That picture could not be read.')); };
+        img.src = url;
+    });
+    $('text').addEventListener('paste', async (e) => {
+        const items = Array.from((e.clipboardData && e.clipboardData.items) || []).filter(i => i.kind === 'file' && /^image\//.test(i.type));
+        if (!items.length) return; // plain text pastes as usual
+        e.preventDefault();
+        for (const it of items) {
+            const blob = it.getAsFile();
+            if (!blob) continue;
+            try {
+                if (pictures.length >= 8) { setStatus('That is the most pictures one note can hold (8).', true); break; }
+                pictures.push(await shrink(blob));
+            } catch (err) { setStatus(err.message, true); }
+        }
+        drawPics();
+        tellDraft();
+    });
+    $('text').addEventListener('input', tellDraft);
+
     const submit = async () => {
         const text = $('text').value;
-        if (!text.trim()) { $('text').focus(); return; }
+        if (!text.trim() && !pictures.length) { $('text').focus(); return; }
         $('add').disabled = true;
-        const r = await window.fn.send({ text, tab: $('tab').value, heading: $('heading').value });
+        const r = await window.fn.send({ text, tab: $('tab').value, heading: $('heading').value, images: pictures.slice() });
         $('add').disabled = false;
         if (r.error) { setStatus(r.error, true); return; }
         $('text').value = '';
+        pictures.length = 0;
+        drawPics();
+        tellDraft();
         await window.fn.hide();
     };
 
@@ -149,24 +204,17 @@
     });
     $('heading').addEventListener('change', drawFavs);
     document.addEventListener('keydown', (e) => {
-        if (e.key === 'Escape') { e.preventDefault(); window.fn.hide(); }
+        if (e.key === 'Escape') { e.preventDefault(); window.fn.hide(); return; }
+        // Enter adds the note; Shift+Enter is a new line (each line becomes a checklist item).
+        if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.target && e.target.id === 'text') { e.preventDefault(); submit(); return; }
         if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); submit(); }
     });
-
-    // Opened from a screen corner: the mouse leaving the corner adds what was typed.
-    window.fn.onCornerEnd(async () => {
-        $('hint').classList.add('hidden');
-        if (!$('text').value.trim()) { window.fn.hide(); return; }
-        await submit();
-        // Couldn't be added (e.g. no tabs known yet): the box stays, with what was typed.
-        if ($('text').value.trim()) window.fn.keepOpen({ on: true });
-    });
-
     window.fn.onOpen(async ({ fresh, corner }) => {
         $('hint').classList.toggle('hidden', !corner);
         S = await window.fn.state();
         $('ver').textContent = `Fast note v${S.version || '?'} - ${S.where || ''}`;
-        if (fresh) $('text').value = '';
+        if (fresh) { $('text').value = ''; pictures.length = 0; drawPics(); }
+        tellDraft();
         render(!!fresh);
         if (S.configured) {
             $('text').focus();

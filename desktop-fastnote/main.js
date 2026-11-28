@@ -216,15 +216,15 @@ const setHoverMode = (on) => {
 
 // ----- Bottom corner mode -----
 // Rest the mouse in the bottom-right corner of the right-hand monitor (or the bottom-left corner of
-// the left-hand one) and the note box opens with the cursor in the text. Type; when the mouse
-// moves away from the corner, whatever was typed is added as a note (nothing typed: the box just
-// closes). The tab and heading are the ones last used for the program in front.
+// the left-hand one) and the note box opens with the cursor in the text. Type and press Enter to add
+// the note (Esc cancels). Moving the mouse away only closes the box if nothing has been typed or
+// pasted into it. The tab and heading are the ones last used for the program in front.
 const CORNER_SIZE = 6;        // px: the hot square at the very corner
 const CORNER_DWELL_MS = 250;  // how long the pointer rests there
 const CORNER_LEAVE_PX = 90;   // how far away counts as "moved away"
 const CORNER_LEAVE_MS = 200;
-const corner = { state: 'idle', since: 0, leaveSince: 0, active: null, needLeave: false, holdUntil: 0 };
-const endCorner = (submit) => {
+const corner = { state: 'idle', since: 0, leaveSince: 0, active: null, needLeave: false, holdUntil: 0, draft: false };
+const endCorner = (close) => {
     const was = corner.active;
     corner.state = 'idle';
     corner.since = 0;
@@ -232,13 +232,15 @@ const endCorner = (submit) => {
     corner.active = null;
     corner.holdUntil = 0;
     if (boxWin) boxWin.__keepOpen = false;
-    if (submit && boxWin && boxWin.isVisible()) boxWin.webContents.send('corner-end');
+    corner.draft = false;
+    if (close && boxWin && boxWin.isVisible()) boxWin.hide();
     return was;
 };
 const startCorner = async (c) => {
     corner.state = 'active';
     corner.active = c;
     corner.leaveSince = 0;
+    corner.draft = false;
     await openBox(true, c);
 };
 const startCornerForTest = (c) => startCorner(c);
@@ -258,7 +260,7 @@ const cornerTick = () => {
         const away = distance(pt, cornerPoint(corner.active)) > CORNER_LEAVE_PX && !overRect(pt, boxWin.getBounds(), 4) && now >= corner.holdUntil;
         if (away) {
             if (!corner.leaveSince) corner.leaveSince = now;
-            else if (now - corner.leaveSince >= CORNER_LEAVE_MS) endCorner(true);
+            else if (now - corner.leaveSince >= CORNER_LEAVE_MS && !corner.draft) endCorner(true); // nothing typed: just close
         } else corner.leaveSince = 0;
         return;
     }
@@ -375,15 +377,18 @@ handle('save-config', async ({ url, key, syncId }) => {
     flush();
     return state();
 });
-handle('send', async ({ text, tab, heading }) => {
+handle('send', async ({ text, tab, heading, images }) => {
     const t = String(text || '').replace(/\s+$/, '');
-    if (!t.trim()) throw new Error('Type a note first.');
+    const pics = (Array.isArray(images) ? images : []).filter(u => typeof u === 'string' && /^data:image\//.test(u)).slice(0, 8);
+    if (!t.trim() && !pics.length) throw new Error('Type a note or paste a picture first.');
+    if (pics.reduce((n, u) => n + u.length, 0) > 12000000) throw new Error('The pictures are too big - paste fewer or smaller ones.');
     const target = settings.targets && settings.targets.tabs.find(x => x.key === tab);
     if (!target) throw new Error('Pick a tab first.');
     const item = {
         id: crypto.randomUUID(), at: Date.now(), text: t, tab, heading: heading || END,
         chart: target.chart || null, from: boxProgram.name || ''
     };
+    if (pics.length) item.images = pics;
     queue.push(item);
     saveQueue();
     const pick = { tab, heading: heading || END };
@@ -420,6 +425,8 @@ handle('resize', async ({ height }) => {
     return {};
 });
 // A tab/heading list being open (it's drawn outside the box): hold the corner session for a few seconds.
+// What the box tells us about its contents: text typed or a picture pasted in.
+handle('draft', async ({ has }) => { corner.draft = !!has; return {}; });
 handle('corner-hold', async ({ on }) => { corner.holdUntil = on ? Date.now() + 8000 : 0; return {}; });
 handle('keep-open', async ({ on }) => { if (boxWin) boxWin.__keepOpen = !!on; return {}; });
 handle('hide', async () => { if (boxWin) boxWin.hide(); return {}; });
@@ -531,6 +538,15 @@ app.whenReady().then(() => {
                 await wait(900);
                 stages.away = corner.state + '/' + boxWin.isVisible();
                 console.log('cornertest stages', JSON.stringify(stages));
+                // The same again with something typed: moving away must leave the box open.
+                fake = { x: cp.x - 1, y: cp.y - 1 };
+                corner.needLeave = false;
+                await startCorner(c);
+                await wait(300);
+                corner.draft = true;
+                fake = { x: bb.x - 300, y: bb.y - 300 };
+                await wait(900);
+                console.log('cornertest typed, mouse away:', corner.state + '/' + boxWin.isVisible());
                 screen.getCursorScreenPoint = realPoint;
             } catch (e) { console.log('selftest FAILED', e && e.message); }
             app.exit(0);
