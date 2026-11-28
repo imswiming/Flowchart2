@@ -15,12 +15,11 @@
 
     const style = document.createElement('style');
     style.textContent = `
-        /* Looks like the app's other icon buttons (.zoom-btn). */
-        #fast-note-btn { position: fixed; left: 14px; bottom: 56px; z-index: ${Z}; width: 36px; height: 36px; border-radius: 3px;
-            border: 1px solid var(--border, #26313a); background: var(--control-bg, #111827); color: var(--text, #e6eef8); font-size: 18px; cursor: pointer;
+        /* The same look as the node edit buttons (#node-tools-strip .nts-btn). */
+        #fast-note-btn { position: fixed; left: 14px; bottom: 56px; z-index: ${Z}; width: 40px; height: 40px; border-radius: 10px;
+            border: 1px solid rgba(255,255,255,0.12); background: rgba(255,255,255,0.06); color: #e6eef8; font-size: 18px; cursor: pointer;
             box-shadow: none; display: flex; align-items: center; justify-content: center; padding: 0; user-select: none; }
-        #fast-note-btn:hover { background: var(--control-hover, #1b2433); }
-        html.theme-paper #fast-note-btn { background: #64788a; border-color: #56697a; color: #fff; }
+        html.theme-paper #fast-note-btn { border-color: #cfc4a9; background: rgba(0,0,0,0.05); color: #2b2b27; }
         #fast-note-btn.fn-hidden { display: none; }
         /* Phones only. */
         @media (min-width: 601px) { #fast-note-btn, #fast-note-pop { display: none !important; } }
