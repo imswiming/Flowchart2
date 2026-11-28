@@ -169,7 +169,8 @@ const state = () => ({
     programFavs: programData().favs,
     last: programData().last || settings.lastAny || null,
     queued: queue.length,
-    hotkey: settings.hotkey || DEFAULT_HOTKEY
+    hotkey: settings.hotkey || DEFAULT_HOTKEY,
+    version: app.getVersion(), where: __dirname
 });
 
 const handle = (name, fn) => ipcMain.handle(name, async (e, arg) => { try { return await fn(arg || {}); } catch (err) { return { error: err.message || String(err) }; } });
@@ -260,7 +261,7 @@ app.whenReady().then(() => {
     queue = readJson('queue.json', []);
     makeCloud();
     tray = new Tray(icon());
-    tray.setToolTip('Flowchart fast note');
+    tray.setToolTip('Flowchart fast note v' + app.getVersion());
     tray.on('click', () => openBox());
     buildTrayMenu();
     const hk = settings.hotkey || DEFAULT_HOTKEY;

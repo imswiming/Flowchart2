@@ -17,6 +17,13 @@ try {
         throw 'stop'
     }
 
+    # An older copy still running would keep showing the old version (and a new start
+    # just hands over to it) - stop it first.
+    Get-CimInstance Win32_Process -Filter "Name='electron.exe'" -ErrorAction SilentlyContinue |
+        Where-Object { $_.ExecutablePath -and $_.ExecutablePath -like "$dest*" } |
+        ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+    Start-Sleep -Milliseconds 800
+
     New-Item -ItemType Directory -Force -Path $dest | Out-Null
     foreach ($f in 'main.js', 'preload.js', 'box.html', 'box.js', 'button.html', 'package.json') { Copy-Item (Join-Path $src $f) $dest -Force }
     Copy-Item (Join-Path $src 'lib') $dest -Recurse -Force
@@ -41,9 +48,12 @@ try {
         $link.Save()
     }
 
+    # Start the new version now.
+    Start-Process -FilePath $exe -ArgumentList '.' -WorkingDirectory $dest
+
     Write-Host ''
     Write-Host 'Installed. Start "Flowchart fast note" from the Start Menu.' -ForegroundColor Green
-    Write-Host 'First run: it asks for your Project URL, key and Sync ID (copy them from the website's Cloud Sync menu).'
+    Write-Host 'First run: it asks for your Project URL, key and Sync ID (copy them from the Cloud Sync menu on the website).'
     Write-Host 'Then: Ctrl+Alt+N, or the floating button, from any program. Tray icon > Start with Windows to keep it running.'
 } catch {
     $failed = $true

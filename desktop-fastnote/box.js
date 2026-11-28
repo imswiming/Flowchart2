@@ -146,6 +146,7 @@
 
     window.fn.onOpen(async ({ fresh }) => {
         S = await window.fn.state();
+        $('ver').textContent = `Fast note v${S.version || '?'} - ${S.where || ''}`;
         if (fresh) $('text').value = '';
         render(!!fresh);
         if (S.configured) {
