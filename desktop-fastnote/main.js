@@ -547,6 +547,22 @@ app.whenReady().then(() => {
                 fake = { x: bb.x - 300, y: bb.y - 300 };
                 await wait(900);
                 console.log('cornertest typed, mouse away:', corner.state + '/' + boxWin.isVisible());
+                // A real paste of a picture (a screenshot on the system clipboard) into the box.
+                endCorner(false);
+                await openBox(true);
+                await wait(800);
+                await boxWin.webContents.executeJavaScript("document.getElementById('setup').classList.add('hidden'); document.getElementById('note').classList.remove('hidden'); document.getElementById('text').focus();");
+                // A picture on the system clipboard (put there from the page, as a screenshot tool would).
+                await boxWin.webContents.executeJavaScript(`(async () => {
+                    const c = document.createElement('canvas'); c.width = 300; c.height = 160;
+                    const g = c.getContext('2d'); g.fillStyle = '#c85028'; g.fillRect(0, 0, 300, 160);
+                    const blob = await new Promise(r => c.toBlob(r, 'image/png'));
+                    await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+                })()`, true);
+                boxWin.webContents.paste();
+                await wait(1500);
+                const pasted = await boxWin.webContents.executeJavaScript("JSON.stringify({ thumbs: document.querySelectorAll('#pics img').length, status: document.getElementById('status').textContent, loaded: Array.from(document.querySelectorAll('#pics img')).map(i => i.naturalWidth + 'x' + i.naturalHeight) })");
+                console.log('pastetest', pasted);
                 screen.getCursorScreenPoint = realPoint;
             } catch (e) { console.log('selftest FAILED', e && e.message); }
             app.exit(0);
