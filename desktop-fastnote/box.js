@@ -44,7 +44,7 @@
         $('s-code-row').classList.remove('hidden');
         $('s-verify').classList.remove('hidden');
         $('s-code').focus();
-        setupStatus('Email sent - type the code from it.');
+        setupStatus('Email sent - type its code, or paste its link.');
         resize();
     });
     const verify = async () => {

@@ -46,9 +46,43 @@ class Cloud {
         await this.auth('otp', { email: String(email).trim().toLowerCase(), create_user: false });
     }
 
+    // `code` is the code from the email - or, when the email only has a link, that link
+    // pasted in (copied with "Copy link address", not clicked: a link works once).
     async verify(email, code) {
-        const s = await this.auth('verify', { type: 'email', email: String(email).trim().toLowerCase(), token: String(code).replace(/\s+/g, '') });
+        const text = String(code || '').trim();
+        if (/^https?:\/\//i.test(text)) { await this.verifyLink(text); return; }
+        const s = await this.auth('verify', { type: 'email', email: String(email).trim().toLowerCase(), token: text.replace(/\s+/g, '') });
         this.setSession(s);
+    }
+
+    // The email's link goes to Supabase, which answers with a redirect to the website carrying
+    // the sign-in in its #fragment. Follow it by hand and take the sign-in from there. (A link
+    // already opened in the browser, or the website's address with #access_token, works too.)
+    async verifyLink(link) {
+        let target = link;
+        if (!/[#&?]access_token=/.test(link)) {
+            let u;
+            try { u = new URL(link); } catch (e) { throw new Error('That does not look like the link from the email.'); }
+            if (!/\.supabase\.(co|in)$/i.test(u.hostname) || !/\/auth\/v1\/verify/.test(u.pathname)) throw new Error('That is not the sign-in link from the email (it should start with your Project URL).');
+            const res = await this.fetch(link, { method: 'GET', redirect: 'manual' });
+            const loc = res.headers && res.headers.get && res.headers.get('location');
+            if (!loc) throw new Error('The link did not work - it may already have been used or has expired. Send a new email.');
+            target = loc;
+        }
+        const frag = (target.split('#')[1] || target.split('?')[1] || '');
+        const p = new URLSearchParams(frag);
+        const err = p.get('error_description') || p.get('error');
+        if (err) throw new Error(err.replace(/\+/g, ' ') + ' - send a new email and use the newest link.');
+        const access = p.get('access_token');
+        const refresh = p.get('refresh_token');
+        if (!access || !refresh) throw new Error('The link did not contain a sign-in - it may already have been used. Send a new email.');
+        const res = await this.fetch(`${this.url}/auth/v1/user`, { headers: { apikey: this.key, Authorization: `Bearer ${access}` } });
+        const user = await res.json().catch(() => ({}));
+        if (!res.ok || !user.id) throw new Error('Signing in with that link failed. Send a new email.');
+        this.setSession({
+            access_token: access, refresh_token: refresh, user,
+            expires_at: Number(p.get('expires_at')) || (Math.floor(Date.now() / 1000) + (Number(p.get('expires_in')) || 3600))
+        });
     }
 
     setSession(s) {

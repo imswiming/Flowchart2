@@ -68,6 +68,26 @@ const mock = async (url, opts = {}) => {
     // no session
     const d = new Cloud({ url: 'https://x', key: 'K', fetchImpl: mock });
     await assert.rejects(() => d.getTargets(), AuthError);
+    // sign in by pasting the email's link: Supabase answers with a redirect carrying the session
+    const linkMock = async (url, opts = {}) => {
+        const u = new URL(url);
+        if (u.pathname === '/auth/v1/verify') {
+            const good = u.searchParams.get('token') === 'GOOD';
+            return { ok: false, status: 302, headers: { get: () => (good ? 'https://site.example/app/#access_token=LA&refresh_token=LR&expires_in=3600&token_type=bearer' : 'https://site.example/app/#error=access_denied&error_description=Email+link+is+invalid+or+has+expired') }, json: async () => ({}) };
+        }
+        if (u.pathname === '/auth/v1/user') return { ok: true, status: 200, json: async () => ({ id: 'acct', email: 'a@b.c' }) };
+        return { ok: false, status: 404, json: async () => ({}) };
+    };
+    const e = new Cloud({ url: 'https://x.supabase.co', key: 'K', fetchImpl: linkMock });
+    await e.verify('a@b.c', 'https://x.supabase.co/auth/v1/verify?token=GOOD&type=magiclink&redirect_to=https://site.example/app/');
+    assert.strictEqual(e.session.access_token, 'LA');
+    assert.strictEqual(e.session.user.id, 'acct');
+    const f = new Cloud({ url: 'https://x.supabase.co', key: 'K', fetchImpl: linkMock });
+    await assert.rejects(() => f.verify('a@b.c', 'https://x.supabase.co/auth/v1/verify?token=OLD&type=magiclink'), /invalid or has expired/);
+    await assert.rejects(() => f.verify('a@b.c', 'https://evil.example/auth/v1/verify?token=GOOD'), /not the sign-in link/);
+    await f.verify('a@b.c', 'https://site.example/app/#access_token=PA&refresh_token=PR&expires_in=3600');
+    assert.strictEqual(f.session.access_token, 'PA');
+
     // the Project URL must be the Supabase one, not the website's address
     assert.strictEqual(checkProjectUrl(' https://abcd1234.supabase.co/ '), 'https://abcd1234.supabase.co');
     assert.strictEqual(checkProjectUrl('https://abcd1234.supabase.co/rest/v1/'), 'https://abcd1234.supabase.co');

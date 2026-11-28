@@ -20,3 +20,6 @@ The app notes which program was in front when you pressed the hotkey (shown at t
 - The floating button never steals focus, so the program stays in front; drag it to move it. Hide it from the tray menu.
 - If Ctrl+Alt+N is taken by another program, change `hotkey` in `%APPDATA%\flowchart-fast-note\settings.json`.
 - `npm test` (in this folder, after install) checks the sign-in and inbox code against a pretend server.
+
+## Sign-in: code or link
+The email may have a link and no code. In the app's "Code from the email" box you can paste that link instead: right-click it in the email, choose **Copy link address** and paste (don't click it - a link works once, and a new email makes older ones stop working). To get a code in the email as well, in Supabase open **Authentication > Emails > Magic Link** and add the line `Your code: {{ .Token }}` to the template (the website's setup notes in `supabase-setup.sql` mention it).

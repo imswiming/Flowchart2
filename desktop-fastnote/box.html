@@ -43,7 +43,8 @@
     <label>Project URL<input id="s-url" placeholder="https://xxxxxxxx.supabase.co"></label>
     <label>Anon / public key<input id="s-key" placeholder="eyJhbGciOi..."></label>
     <label>Email<input id="s-email" type="email" placeholder="you@example.com"></label>
-    <div id="s-code-row" class="hidden"><label>Code from the email<input id="s-code" inputmode="numeric" placeholder="123456"></label></div>
+    <div id="s-code-row" class="hidden"><label>Code from the email, or the pasted link<input id="s-code" placeholder="123456  - or paste the link"></label>
+      <div class="note" style="margin-top:4px;">If the email only has a link: right-click it, choose <b>Copy link address</b> and paste it here. Don't click it - a link works once.</div></div>
     <div class="row" style="margin-top:6px;">
       <button id="s-send" class="add">Send email</button>
       <button id="s-verify" class="add hidden">Sign in</button>
