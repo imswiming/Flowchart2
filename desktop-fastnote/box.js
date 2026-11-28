@@ -26,42 +26,30 @@
         window.fn.keepOpen({ on: true });
         $('s-url').value = S.url || '';
         $('s-key').value = S.key || '';
-        $('s-email').value = S.email || '';
+        $('s-id').value = S.syncId || '';
         const st = $('s-status');
         st.textContent = msg || '';
         st.classList.toggle('err', !!err);
         resize();
     };
-    const setupStatus = (t, err) => { $('s-status').textContent = t; $('s-status').classList.toggle('err', !!err); };
+    const setupStatus = (t, err) => { $('s-status').textContent = t; $('s-status').classList.toggle('err', !!err); resize(); };
 
-    $('s-send').addEventListener('click', async () => {
-        setupStatus('Sending...');
-        let r = await window.fn.saveConfig({ url: $('s-url').value, key: $('s-key').value });
-        if (r.error) { setupStatus(r.error, true); resize(); return; }
-        $('s-url').value = r.url;
-        r = await window.fn.sendCode({ email: $('s-email').value });
-        if (r.error) { setupStatus(r.error, true); resize(); return; }
-        $('s-code-row').classList.remove('hidden');
-        $('s-verify').classList.remove('hidden');
-        $('s-code').focus();
-        setupStatus('Email sent - type its code, or paste its link.');
-        resize();
-    });
-    const verify = async () => {
+    const connect = async () => {
         setupStatus('Checking...');
-        const r = await window.fn.verify({ code: $('s-code').value });
+        const r = await window.fn.saveConfig({ url: $('s-url').value, key: $('s-key').value, syncId: $('s-id').value });
         if (r.error) { setupStatus(r.error, true); return; }
         S = r;
         $('setup').classList.add('hidden');
         window.fn.keepOpen({ on: false });
         render(true);
+        $('text').focus();
     };
-    $('s-verify').addEventListener('click', verify);
-    $('s-code').addEventListener('keydown', (e) => { if (e.key === 'Enter') verify(); });
+    $('s-save').addEventListener('click', connect);
+    ['s-url', 's-key', 's-id'].forEach(id => $(id).addEventListener('keydown', (e) => { if (e.key === 'Enter') connect(); }));
 
     // ----- The note box -----
     const render = (fresh) => {
-        if (!S.configured || !S.signedIn) { showSetup(S.configured ? 'Sign in again.' : '', false); return; }
+        if (!S.configured) { showSetup('', false); return; }
         $('setup').classList.add('hidden');
         $('note').classList.remove('hidden');
         window.fn.keepOpen({ on: false });
@@ -86,7 +74,7 @@
         } else { tabSel.value = prevTab; fillHeads(prevHead); }
         drawFavs();
         $('add').disabled = !tabs().length;
-        if (!tabs().length) setStatus('Open the flowchart website once, signed in with this email, so it can publish your note tabs here.', true);
+        if (!tabs().length) setStatus('Open the flowchart website once (with the same Sync ID) so it can publish your note tabs here.', true);
         else if (S.queued) setStatus(`${S.queued} note${S.queued === 1 ? '' : 's'} waiting to send.`, false);
         else setStatus('', false);
         resize();
@@ -139,7 +127,6 @@
         const r = await window.fn.send({ text, tab: $('tab').value, heading: $('heading').value });
         $('add').disabled = false;
         if (r.error) { setStatus(r.error, true); return; }
-        if (r.auth) { S = await window.fn.state(); render(false); return; }
         $('text').value = '';
         await window.fn.hide();
     };
@@ -161,10 +148,10 @@
         S = await window.fn.state();
         if (fresh) $('text').value = '';
         render(!!fresh);
-        if (S.configured && S.signedIn) {
+        if (S.configured) {
             $('text').focus();
             window.fn.refreshTargets().then((s2) => { if (s2 && !s2.error) { S = s2; render(false); } });
-        } else $('s-email').focus();
+        } else $('s-url').focus();
     });
     window.fn.state().then((s) => { S = s; });
 })();

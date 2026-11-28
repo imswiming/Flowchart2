@@ -587,29 +587,20 @@
     <div id="cloud-sync-popup" class="cs-popup" style="display:none;">
       <div class="cs-title">&#9729; Cloud Sync</div>
 
-      <div id="cloud-auth-signedout">
-        <p class="cs-text">Sign in with your email to keep your flowcharts and notes in sync on all your devices. We email you a confirmation link and a code - no passwords or keys to copy around.</p>
-        <div id="cloud-legacy-note" class="cs-note" style="display:none;">This device is connected the old way (project key + Sync ID). Sign in with email to switch; nothing on this device is lost.</div>
-        <label class="cs-label" for="cloud-email-input">Email</label>
-        <div class="cs-row">
-          <input id="cloud-email-input" class="cs-input" type="email" inputmode="email" autocomplete="email" autocapitalize="off" placeholder="you@example.com">
-          <button id="cloud-send-code-btn" class="cs-btn cs-primary" type="button">Send email</button>
-        </div>
-        <div id="cloud-code-step" style="display:none;">
-          <p class="cs-text">Open the email on this device and tap its link, or type the code from it here.</p>
-          <div class="cs-row">
-            <input id="cloud-code-input" class="cs-input" type="text" inputmode="numeric" autocomplete="one-time-code" placeholder="Code from the email">
-            <button id="cloud-verify-btn" class="cs-btn cs-primary" type="button">Sign in</button>
-          </div>
-        </div>
+      <p class="cs-text">Enter the same Project URL, key and Sync ID on every device to keep them in sync. Press "Create New Sync" for a new Sync ID.</p>
+      <label class="cs-label">Project URL</label>
+      <input id="cloud-sync-url-input" class="cs-input" type="text" placeholder="https://xxxxxxxx.supabase.co">
+      <label class="cs-label">Anon/Public API Key</label>
+      <input id="cloud-sync-key-input" class="cs-input" type="text" placeholder="eyJhbGciOi...">
+      <label class="cs-label">Sync ID</label>
+      <div class="cs-row">
+        <input id="cloud-sync-bin-input" class="cs-input" type="text" placeholder="Leave blank, then Create New Sync">
+        <button id="cloud-sync-create-bin-btn" class="cs-btn cs-small-btn" type="button">Create New Sync</button>
       </div>
-
-      <div id="cloud-auth-signedin" style="display:none;">
-        <p class="cs-text">Signed in as <b id="cloud-signed-in-email"></b></p>
-        <div class="cs-row">
-          <button id="cloud-sync-now-btn" class="cs-btn cs-primary" type="button">Sync now</button>
-          <button id="cloud-sign-out-btn" class="cs-btn cs-danger" type="button">Sign out</button>
-        </div>
+      <div class="cs-row" style="margin-top:8px;">
+        <button id="cloud-sync-save-btn" class="cs-btn cs-primary" type="button">Save &amp; Sync Now</button>
+        <button id="cloud-sync-now-btn" class="cs-btn" type="button">Sync now</button>
+        <button id="cloud-sync-disconnect-btn" class="cs-btn cs-danger" type="button">Disconnect</button>
       </div>
 
       <div id="cloud-sync-popup-status" class="cs-status"></div>
@@ -634,7 +625,7 @@ language sql
 security definer
 set search_path = ''
 as $$ select pg_database_size(current_database()) $$;
-grant execute on function get_db_size() to authenticated;</pre>
+grant execute on function get_db_size() to anon;</pre>
             <button id="cloud-usage-copy-btn" type="button" class="cs-btn cs-small-btn">Copy SQL</button>
           </div>
         </details>
@@ -649,24 +640,10 @@ grant execute on function get_db_size() to authenticated;</pre>
         </div>
       </details>
 
-      <details id="cloud-advanced" class="cs-details">
-        <summary>Advanced - project connection and setup</summary>
+      <details id="cloud-setup" class="cs-details">
+        <summary>Server setup (once per project)</summary>
         <div class="cs-text">
-          <p>Only needed once per project, or on a device that has never been connected. The Project URL and anon key are in Supabase under <b>Project Settings &gt; API</b> (or fill in <code>cloud-config.js</code> once and skip this).</p>
-          <label class="cs-label">Project URL</label>
-          <input id="cloud-sync-url-input" class="cs-input" type="text" placeholder="https://xxxxxxxx.supabase.co">
-          <label class="cs-label">Anon/Public API Key</label>
-          <input id="cloud-sync-key-input" class="cs-input" type="text" placeholder="eyJhbGciOi...">
-          <label class="cs-label">Sync ID (old method)</label>
-          <div class="cs-row">
-            <input id="cloud-sync-bin-input" class="cs-input" type="text" placeholder="Not needed with email sign-in">
-            <button id="cloud-sync-create-bin-btn" class="cs-btn cs-small-btn" type="button">Create New Sync</button>
-          </div>
-          <div class="cs-row" style="margin-top:8px;">
-            <button id="cloud-sync-save-btn" class="cs-btn cs-primary" type="button">Save &amp; Sync Now</button>
-            <button id="cloud-sync-disconnect-btn" class="cs-btn cs-danger" type="button">Disconnect</button>
-          </div>
-          <p>One-time server setup for email sign-in: open <b>supabase-setup.sql</b> (in the app's folder), paste it into the Supabase <b>SQL Editor</b> and Run it. It also lists the three email settings to switch on.</p>
+          <p>In Supabase open the <b>SQL Editor</b>, paste the contents of <b>supabase-setup.sql</b> (in the app's folder; the first part) and Run it. The Project URL and anon key are under <b>Project Settings &gt; API</b>.</p>
         </div>
       </details>
 

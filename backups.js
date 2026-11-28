@@ -209,7 +209,6 @@
             box.textContent = 'Loading backups...';
             let rows;
             try {
-                await this.ensureCloudToken();
                 rows = await this.listServerBackups();
             } catch (err) {
                 box.textContent = 'Could not load the backups: ' + err.message;
@@ -273,7 +272,6 @@
         // brings back the open flowchart as it was.
         async previewServerBackup(id) {
             try {
-                await this.ensureCloudToken();
                 this.setCloudPopupStatus('Reading the backup...');
                 const snap = await this.readServerBackup(id);
                 const charts = snap.list.filter(i => i && typeof i.title === 'string');
@@ -344,7 +342,6 @@
         async restoreServerBackup(id, mode) {
             const status = (t, err) => { this.setCloudPopupStatus(t, !!err); };
             try {
-                await this.ensureCloudToken();
                 status('Reading the backup...');
                 const snap = await this.readServerBackup(id);
                 const label = this.backupLabel(snap.meta.at || Date.now());

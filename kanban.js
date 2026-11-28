@@ -425,7 +425,6 @@
                 const conn = item && item.share && typeof this.shareConnOf === 'function' ? this.shareConnOf(item) : null;
                 email = (conn && conn.email) || '';
             } catch (e) { /* not signed in */ }
-            if (!email && this._cloudAuth && this._cloudAuth.user) email = this._cloudAuth.user.email || '';
             const local = email.split('@')[0] || '';
             if (local) return local.replace(/[._-]+/g, ' ').replace(/(^|\s)\w/g, ch => ch.toUpperCase());
             // Sharing without an email or a name: still somebody, so what they

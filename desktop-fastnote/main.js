@@ -3,18 +3,18 @@
 // flowchart app's notes. Favourites can be kept per program (whichever window was
 // in front when the box was opened).
 'use strict';
-const { app, BrowserWindow, Tray, Menu, globalShortcut, ipcMain, nativeImage, screen, safeStorage } = require('electron');
+const { app, BrowserWindow, Tray, Menu, globalShortcut, ipcMain, nativeImage, screen } = require('electron');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const { Cloud, AuthError, checkProjectUrl } = require('./lib/cloud');
+const { Cloud, checkProjectUrl } = require('./lib/cloud');
 
 const END = '__end__';
 const DEFAULT_HOTKEY = 'CommandOrControl+Alt+N';
 
 if (!app.requestSingleInstanceLock()) { app.quit(); return; }
 
-// ----- Saved settings (not secret) and the sign-in (encrypted) -----
+// ----- Saved settings -----
 const dir = () => app.getPath('userData');
 const file = n => path.join(dir(), n);
 const readJson = (n, dflt) => { try { return JSON.parse(fs.readFileSync(file(n), 'utf8')); } catch (e) { return dflt; } };
@@ -23,25 +23,9 @@ let settings = {};
 let queue = [];
 const saveSettings = () => writeJson('settings.json', settings);
 const saveQueue = () => writeJson('queue.json', queue);
-const loadSession = () => {
-    try {
-        const raw = fs.readFileSync(file('session.bin'));
-        const text = safeStorage.isEncryptionAvailable() ? safeStorage.decryptString(raw) : raw.toString('utf8');
-        return JSON.parse(text);
-    } catch (e) { return null; }
-};
-const saveSession = (s) => {
-    try {
-        fs.mkdirSync(dir(), { recursive: true });
-        if (!s) { fs.rmSync(file('session.bin'), { force: true }); return; }
-        const text = JSON.stringify(s);
-        fs.writeFileSync(file('session.bin'), safeStorage.isEncryptionAvailable() ? safeStorage.encryptString(text) : Buffer.from(text));
-    } catch (e) { console.error('Could not save the sign-in', e); }
-};
-
 let cloud = null;
 const makeCloud = () => {
-    cloud = new Cloud({ url: settings.url, key: settings.key, session: loadSession(), onSession: saveSession });
+    cloud = new Cloud({ url: settings.url, key: settings.key, syncId: settings.syncId });
 };
 
 // ----- Which program is in front -----
@@ -138,7 +122,7 @@ const buildTrayMenu = () => {
         { label: 'Floating button', type: 'checkbox', checked: settings.buttonVisible !== false, click: (m) => showButton(m.checked) },
         { label: 'Start with Windows', type: 'checkbox', checked: app.getLoginItemSettings().openAtLogin, click: (m) => app.setLoginItemSettings({ openAtLogin: m.checked }) },
         { type: 'separator' },
-        { label: 'Sign out / change account', click: () => { if (cloud) cloud.setSession(null); openBox(); } },
+        { label: 'Change connection (URL, key, Sync ID)', click: () => { settings.syncId = ''; saveSettings(); makeCloud(); openBox(); } },
         { type: 'separator' },
         { label: 'Quit', click: () => app.quit() }
     ]));
@@ -147,7 +131,7 @@ const buildTrayMenu = () => {
 // ----- Sending (with a queue for when there's no connection) -----
 let flushing = false;
 const flush = async () => {
-    if (flushing || !queue.length || !cloud || !cloud.signedIn) return { ok: queue.length === 0 };
+    if (flushing || !queue.length || !cloud || !cloud.ready) return { ok: queue.length === 0 };
     flushing = true;
     let err = null;
     try {
@@ -157,12 +141,12 @@ const flush = async () => {
             saveQueue();
         }
     } catch (e) { err = e; } finally { flushing = false; }
-    return { ok: !err, error: err && err.message, auth: err instanceof AuthError };
+    return { ok: !err, error: err && err.message };
 };
 
 const refreshTargets = async () => {
     try {
-        if (!cloud || !cloud.signedIn) return null;
+        if (!cloud || !cloud.ready) return null;
         const t = await cloud.getTargets();
         if (t) { settings.targets = t; saveSettings(); }
         return t;
@@ -178,10 +162,8 @@ const programData = () => {
 };
 
 const state = () => ({
-    configured: !!(settings.url && settings.key),
-    signedIn: !!(cloud && cloud.signedIn),
-    email: (cloud && cloud.session && cloud.session.user && cloud.session.user.email) || settings.email || '',
-    url: settings.url || '', key: settings.key || '',
+    configured: !!(settings.url && settings.key && settings.syncId),
+    url: settings.url || '', key: settings.key || '', syncId: settings.syncId || '',
     program: boxProgram,
     targets: settings.targets || null,
     programFavs: programData().favs,
@@ -194,24 +176,17 @@ const handle = (name, fn) => ipcMain.handle(name, async (e, arg) => { try { retu
 
 handle('state', async () => { const s = state(); return s; });
 handle('refresh-targets', async () => { await refreshTargets(); return state(); });
-handle('save-config', async ({ url, key }) => {
-    settings.url = checkProjectUrl(url);
-    settings.key = String(key || '').trim();
-    if (!settings.key) throw new Error('Enter the anon / public key too.');
+handle('save-config', async ({ url, key, syncId }) => {
+    const u = checkProjectUrl(url);
+    const k = String(key || '').trim();
+    const id = String(syncId || '').trim();
+    if (!k) throw new Error('Enter the anon / public key too.');
+    if (!id) throw new Error('Enter the Sync ID too.');
+    const probe = new Cloud({ url: u, key: k, syncId: id });
+    await probe.check(); // the key works and the Sync ID is one the website uses
+    settings.url = u; settings.key = k; settings.syncId = id;
     saveSettings();
     makeCloud();
-    return state();
-});
-handle('send-code', async ({ email }) => {
-    if (!settings.url || !settings.key) throw new Error('Enter the project URL and key first.');
-    settings.email = String(email || '').trim().toLowerCase();
-    saveSettings();
-    makeCloud();
-    await cloud.sendCode(settings.email);
-    return { ok: true };
-});
-handle('verify', async ({ code }) => {
-    await cloud.verify(settings.email, code);
     await refreshTargets();
     flush();
     return state();
@@ -232,7 +207,7 @@ handle('send', async ({ text, tab, heading }) => {
     settings.lastAny = pick;
     saveSettings();
     const r = await flush();
-    return { ok: true, sent: r.ok, queued: queue.length, error: r.error, auth: r.auth };
+    return { ok: true, sent: r.ok, queued: queue.length, error: r.error };
 });
 handle('fav-add', async ({ tab, heading }) => {
     const p = programData();

@@ -308,7 +308,6 @@
         if (drainBusy || !connected(a) || document.hidden) return;
         drainBusy = true;
         try {
-            if (typeof a.ensureCloudToken === 'function' && !(await a.ensureCloudToken())) return;
             const id = `${a.cloudSyncId}::inbox`;
             const res = await fetch(rowUrl(a, id, 'updated_at,data'), { headers: a.cloudHeaders({ 'Accept': 'application/json' }) });
             if (!res.ok) return;
@@ -369,7 +368,6 @@
             };
             const json = JSON.stringify(payload);
             if (json === lastTargets) return;
-            if (typeof a.ensureCloudToken === 'function' && !(await a.ensureCloudToken())) return;
             const res = await fetch(`${a.cloudProjectUrl}/rest/v1/${a.CLOUD_TABLE}`, {
                 method: 'POST',
                 headers: a.cloudHeaders({ 'Content-Type': 'application/json', 'Prefer': 'resolution=merge-duplicates,return=minimal' }),

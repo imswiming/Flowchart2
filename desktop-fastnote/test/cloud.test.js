@@ -1,22 +1,16 @@
 // Run: node test/cloud.test.js   (no network - a small in-memory Supabase stands in)
 'use strict';
 const assert = require('assert');
-const { Cloud, AuthError, checkProjectUrl } = require('../lib/cloud');
+const { Cloud, checkProjectUrl } = require('../lib/cloud');
 
 const rows = new Map();
 let casConflictOnce = false;
-const calls = [];
+let lastHeaders = null;
 const mock = async (url, opts = {}) => {
     const u = new URL(url);
     const method = opts.method || 'GET';
+    lastHeaders = opts.headers;
     const json = (b, s = 200) => ({ ok: s < 300, status: s, json: async () => b });
-    calls.push(`${method} ${u.pathname.replace('/rest/v1/', '').replace('/auth/v1/', 'auth:')}`);
-    if (u.pathname.startsWith('/auth/v1/')) {
-        const body = JSON.parse(opts.body);
-        if (u.pathname.endsWith('/otp')) return json({}, body.email === 'bad' ? 400 : 200);
-        if (u.pathname.endsWith('/verify')) return body.token === '123456' ? json({ access_token: 'A1', refresh_token: 'R1', expires_in: 3600, user: { id: 'acct', email: body.email } }) : json({ msg: 'Token has expired or is invalid' }, 403);
-        if (u.pathname.endsWith('/token')) return json({ access_token: 'A2', refresh_token: 'R2', expires_in: 3600, user: { id: 'acct', email: 'a@b.c' } });
-    }
     const idq = u.searchParams.get('id');
     if (method === 'GET') { const r = rows.get(idq.slice(3)); return json(r ? [r] : []); }
     if (method === 'POST') {
@@ -34,13 +28,16 @@ const mock = async (url, opts = {}) => {
 };
 
 (async () => {
-    let saved = null;
-    const c = new Cloud({ url: 'https://x.supabase.co/', key: 'K', fetchImpl: mock, onSession: s => { saved = s; } });
-    assert.strictEqual(c.signedIn, false);
-    await assert.rejects(() => c.verify('a@b.c', '000000'), /invalid/);
-    await c.verify('A@B.c', '123 456');
-    assert.strictEqual(c.signedIn, true);
-    assert.strictEqual(saved.user.id, 'acct');
+    const c = new Cloud({ url: 'https://x.supabase.co/', key: 'ANON', syncId: ' acct ', fetchImpl: mock });
+    assert.strictEqual(c.ready, true);
+    assert.strictEqual(c.syncId, 'acct');
+
+    // the Sync ID must be one the website has used
+    await assert.rejects(() => c.check(), /No flowcharts were found/);
+    rows.set('acct', { id: 'acct', updated_at: 1, data: { flowchartList: [] } });
+    assert.strictEqual(await c.check(), true);
+    assert.strictEqual(lastHeaders.apikey, 'ANON');
+    assert.strictEqual(lastHeaders.Authorization, 'Bearer ANON');
 
     // first note creates the row
     await c.addToInbox({ id: 'n1', text: 'one', tab: 'global:t1', heading: '__end__', at: 1 });
@@ -59,34 +56,9 @@ const mock = async (url, opts = {}) => {
     rows.set('acct::fastnote-targets', { id: 'acct::fastnote-targets', updated_at: 1, data: { tabs: [{ key: 'global:t1', label: 'G' }] } });
     assert.strictEqual((await c.getTargets()).tabs[0].key, 'global:t1');
 
-    // an expired token is refreshed before use
-    c.session.expires_at = Math.floor(Date.now() / 1000) - 10;
-    await c.getTargets();
-    assert.ok(calls.includes('POST auth:token'));
-    assert.strictEqual(c.session.access_token, 'A2');
-
-    // no session
-    const d = new Cloud({ url: 'https://x', key: 'K', fetchImpl: mock });
-    await assert.rejects(() => d.getTargets(), AuthError);
-    // sign in by pasting the email's link: Supabase answers with a redirect carrying the session
-    const linkMock = async (url, opts = {}) => {
-        const u = new URL(url);
-        if (u.pathname === '/auth/v1/verify') {
-            const good = u.searchParams.get('token') === 'GOOD';
-            return { ok: false, status: 302, headers: { get: () => (good ? 'https://site.example/app/#access_token=LA&refresh_token=LR&expires_in=3600&token_type=bearer' : 'https://site.example/app/#error=access_denied&error_description=Email+link+is+invalid+or+has+expired') }, json: async () => ({}) };
-        }
-        if (u.pathname === '/auth/v1/user') return { ok: true, status: 200, json: async () => ({ id: 'acct', email: 'a@b.c' }) };
-        return { ok: false, status: 404, json: async () => ({}) };
-    };
-    const e = new Cloud({ url: 'https://x.supabase.co', key: 'K', fetchImpl: linkMock });
-    await e.verify('a@b.c', 'https://x.supabase.co/auth/v1/verify?token=GOOD&type=magiclink&redirect_to=https://site.example/app/');
-    assert.strictEqual(e.session.access_token, 'LA');
-    assert.strictEqual(e.session.user.id, 'acct');
-    const f = new Cloud({ url: 'https://x.supabase.co', key: 'K', fetchImpl: linkMock });
-    await assert.rejects(() => f.verify('a@b.c', 'https://x.supabase.co/auth/v1/verify?token=OLD&type=magiclink'), /invalid or has expired/);
-    await assert.rejects(() => f.verify('a@b.c', 'https://evil.example/auth/v1/verify?token=GOOD'), /not the sign-in link/);
-    await f.verify('a@b.c', 'https://site.example/app/#access_token=PA&refresh_token=PR&expires_in=3600');
-    assert.strictEqual(f.session.access_token, 'PA');
+    // a refused key is explained
+    const denied = new Cloud({ url: 'https://x.supabase.co', key: 'BAD', syncId: 'acct', fetchImpl: async () => ({ ok: false, status: 401, json: async () => ({}) }) });
+    await assert.rejects(() => denied.check(), /refused the key/);
 
     // the Project URL must be the Supabase one, not the website's address
     assert.strictEqual(checkProjectUrl(' https://abcd1234.supabase.co/ '), 'https://abcd1234.supabase.co');

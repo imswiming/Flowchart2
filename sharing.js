@@ -12,9 +12,7 @@
 // - Owner: "Manage access" makes one-use codes (label + view/edit). The code
 //   goes in by hand or rides inside the link. Claiming it (flowchart_claim_invite)
 //   adds that person and uses up the code in one statement.
-// - A guest can add their email; signing in with it on another device brings the
-//   flowchart along without a new code. Each person is listed by name with every
-//   device they've used.
+// - Each person is listed by name with every device they've used.
 // - Guests only ever get this one row: never the owner's global notes or other
 //   flowcharts. While a flowchart shared with you is open, global notes are hidden.
 (function () {
@@ -25,7 +23,6 @@
     const DEVICE_ID_KEY = 'flowchart-device-id';
     const DEVICE_SEEN_KEY = 'flowchart-device-seen';   // { 'url|userId': ms }
     const GUEST_NAME_KEY = 'flowchart-guest-name';
-    const EMAIL_PENDING_KEY = 'flowchart-guest-email-pending';
     const POLL_MS = 8000;
     const DISCOVER_MS = 30000;
 
@@ -223,17 +220,10 @@
             };
         },
 
-        // How this device talks to one project for sharing: through the main
-        // email sign-in when it's the same project, otherwise its guest sign-in.
+        // How this device talks to one project for sharing: through its own
+        // (anonymous) sign-in there.
         shareConn(url) {
             url = normUrl(url);
-            if (this._cloudAuth && normUrl(this.cloudProjectUrl) === url) {
-                return {
-                    url, key: this.cloudApiKey, kind: 'main', userId: this._cloudAuth.user.id,
-                    email: this._cloudAuth.user.email || '', isAnon: false,
-                    token: async () => ((await this.ensureCloudToken()) && this._cloudAuth ? this._cloudAuth.access_token : null)
-                };
-            }
             const g = this.loadGuestAuths()[url];
             if (!g || !g.auth || !g.auth.user || !g.auth.user.id) return null;
             return {
@@ -268,7 +258,6 @@
 
         allShareConns() {
             const urls = new Set(Object.keys(this.loadGuestAuths()));
-            if (this._cloudAuth && this.cloudProjectUrl) urls.add(normUrl(this.cloudProjectUrl));
             this.sharedItems().forEach(i => urls.add(normUrl(i.share.url)));
             const out = [];
             urls.forEach((u) => {
@@ -278,30 +267,6 @@
                 if (guest && (!main || guest.userId !== main.userId)) out.push(guest);
             });
             return out;
-        },
-
-        // Signed in with an email on a device that shared (or joined) flowcharts
-        // before that, without one: the ones it owns are handed to the email
-        // account too, so every device signed in with it gets them. Ones it
-        // joined as a guest stay with the guest sign-in.
-        async linkGuestShares(main) {
-            const guest = this.guestConn(main.url);
-            if (!guest || main.kind !== 'main' || guest.userId === main.userId) return;
-            const list = c => this.sbRest(c, `flowchart_members?user_id=eq.${enc(c.userId)}&select=share_id,role`);
-            const [theirs, mine] = [await list(guest), await list(main)];
-            const have = new Map((mine || []).map(r => [r.share_id, r.role]));
-            for (const r of (theirs || [])) {
-                const item = this.findSharedItem(r.share_id);
-                if (r.role === 'owner' && have.get(r.share_id) !== 'owner') {
-                    const code = await this.rpc(guest, 'flowchart_create_invite', { p_share: r.share_id, p_role: 'owner', p_label: 'My email account' });
-                    await this.rpc(main, 'flowchart_claim_invite', {
-                        p_code: code, p_name: (typeof this.kbMyName === 'function' && this.kbMyName()) || main.email, p_device_id: this.deviceId(), p_device_name: this.deviceName()
-                    });
-                    have.set(r.share_id, 'owner');
-                }
-                if (item) item.share.uid = have.has(r.share_id) ? main.userId : guest.userId;
-            }
-            this.saveFlowchartList();
         },
 
         async guestToken(url) {
@@ -423,7 +388,7 @@
                 if (forceDiscover || Date.now() - this._shareLastDiscover > DISCOVER_MS) {
                     this._shareLastDiscover = Date.now();
                     for (const conn of conns) {
-                        try { await this.linkGuestShares(conn); await this.discoverShares(conn); } catch (err) { console.error('Checking shared flowcharts failed:', err); }
+                        try { await this.discoverShares(conn); } catch (err) { console.error('Checking shared flowcharts failed:', err); }
                     }
                 }
                 for (const conn of conns) {
@@ -529,25 +494,6 @@
                 changed = true;
             });
             return changed;
-        },
-
-        // Before the account's flowchart list is merged: pick up the flowcharts the
-        // account shares (so a plain copy that was turned into a shared one elsewhere
-        // is replaced by it now, rather than being merged back in and pushed to every
-        // other device as a duplicate that doesn't share).
-        async syncSharesBeforeMerge() {
-            if (!this._cloudAuth || !this.cloudProjectUrl) return;
-            const conn = this.shareConn(this.cloudProjectUrl);
-            if (!conn || conn.kind !== 'main') return;
-            try {
-                await this.discoverShares(conn);
-                if (this.dropOwnedShareTwins()) {
-                    this.tidySharedTitles();
-                    this.saveFlowchartList();
-                }
-            } catch (err) {
-                console.error('Checking shared flowcharts before a sync failed:', err);
-            }
         },
 
         // A shared flowchart shown as "X (shared)" because the name was taken goes
@@ -701,11 +647,9 @@
         },
 
         // ----- Owner actions -----
-        // Who shares: the email sign-in if there is one, otherwise this device
-        // signs in anonymously in the connected project (no email needed). The
-        // owner's other devices then join with a "Can manage" invite.
+        // Who shares: this device, signed in anonymously in the connected project.
+        // The owner's other devices then join with a "Can manage" invite.
         async ownerConnForSharing() {
-            if (this._cloudAuth) return this.shareConn(this.cloudProjectUrl);
             const { url, key } = this.getCloudConfig();
             if (!url || !key) throw new Error('Connect the app to your Supabase project first (Cloud Sync > Advanced: Project URL and key).');
             const have = this.shareConn(url);
@@ -836,9 +780,9 @@
             if (!item.share) {
                 pop.append(el('div', { class: 'cs-title', text: `👥 Share "${item.title}"` }));
                 const cfg = this.getCloudConfig();
-                if (!this._cloudAuth && !(cfg.url && cfg.key)) {
+                if (!(cfg.url && cfg.key)) {
                     pop.append(
-                        el('p', { class: 'cs-text', text: 'Sharing uses your Supabase project: connect it first in Cloud Sync (Advanced: Project URL and key) - no email sign-in needed. The people you invite don\'t need an account or a Supabase of their own - they just enter a code.' }),
+                        el('p', { class: 'cs-text', text: 'Sharing uses your Supabase project: connect it first in Cloud Sync (Project URL and key). The people you invite don\'t need an account or a Supabase of their own - they just enter a code.' }),
                         el('div', { class: 'cs-row' }, el('button', { class: 'cs-btn cs-primary', type: 'button', text: 'Open Cloud Sync',
                             onclick: () => { this.closeSharePanel(); this.showCloudSyncPopup(); } })),
                         closeRow);
@@ -861,13 +805,8 @@
                         btn.disabled = false;
                     }
                 });
-                if (!this._cloudAuth) {
-                    pop.append(
-                        el('p', { class: 'cs-note', text: 'You\'re not signed in with your email on this device. Sign in first and this flowchart shows up on all your own devices after you share it; otherwise only this device will have it (your other devices would each need a link).' }),
-                        el('div', { class: 'cs-row' }, el('button', { class: 'cs-btn cs-primary', type: 'button', text: 'Sign in with email first',
-                            onclick: () => { this.closeSharePanel(); this.showCloudSyncPopup(); } })));
-                }
                 pop.append(
+                    el('p', { class: 'cs-text', text: 'Only this device has this flowchart until your other devices join it: make an invite set to "Can manage" and enter that code on each of them.' }),
                     el('p', { class: 'cs-text', text: 'Invite people to this flowchart with a code. They see and work on this flowchart and its own notes only - never your global notes or your other flowcharts.' }),
                     el('label', { class: 'cs-label', text: 'Your name (shown on what you add and change)' }),
                     el('div', { class: 'cs-row' }, myName),
@@ -882,17 +821,7 @@
         renderOwnerPanel(pop, item, status, setStatus, closeRow) {
             const conn = this.shareConnOf(item);
             pop.append(el('div', { class: 'cs-title', text: `👥 Manage access - "${item.title}"` }));
-            if (conn && conn.isAnon) {
-                // Shared without an email, so nothing ties it to the person's other
-                // devices. Signing in with an email on this device fixes that at once:
-                // the flowchart is handed to the email account, and every device signed
-                // in with the same email then shows it by itself.
-                pop.append(
-                    el('p', { class: 'cs-note', text: 'This flowchart was shared from a device that isn\'t signed in with your email, so it only shows up here. Sign in with your email on this device and it appears on every other device you sign in on - no link or code needed.' }),
-                    el('div', { class: 'cs-row' }, el('button', { class: 'cs-btn cs-primary', type: 'button', text: 'Sign in with email',
-                        onclick: () => { this.closeSharePanel(); this.showCloudSyncPopup(); } })),
-                    el('p', { class: 'cs-text cs-small cs-muted', text: 'Or, without an email: make an invite set to "Can manage" below and enter that code on each device.' }));
-            }
+            pop.append(el('p', { class: 'cs-text cs-small cs-muted', text: 'To use this flowchart on your other devices, make an invite set to "Can manage" below and enter that code on each device.' }));
 
             // New invite
             const label = el('input', { class: 'cs-input', type: 'text', placeholder: 'Label, e.g. Sam - work laptop', maxlength: '80' });
@@ -1017,8 +946,6 @@
                         }
                     } }));
                 const facts = [];
-                if (m.email && m.email !== name) facts.push(m.email);
-                else if (m.role !== 'owner') facts.push('no email added - this device only');
                 if (m.invite_label && m.invite_label !== name) facts.push(`invited as "${m.invite_label}"`);
                 if (m.role !== 'owner' && m.joined_at) facts.push(`joined ${timeAgo(m.joined_at)}`);
                 people.append(el('div', { class: 'sh-member' },
@@ -1058,65 +985,7 @@
                 el('div', { class: 'cs-title', text: `👥 "${item.title}"` }),
                 el('p', { class: 'cs-text', text: `This flowchart is shared with you. ${item.share.role === 'edit' ? 'You can edit it; everyone with access sees your changes.' : 'You can view it; changes you make here aren\'t saved.'}` }));
 
-            const emailSection = el('div', { class: 'sh-section' });
-            if (conn && conn.kind === 'guest' && conn.isAnon) {
-                const email = el('input', { class: 'cs-input', type: 'email', inputmode: 'email', autocomplete: 'email', placeholder: 'you@example.com' });
-                const send = el('button', { class: 'cs-btn cs-primary', type: 'button', text: 'Send code' });
-                const code = el('input', { class: 'cs-input', type: 'text', inputmode: 'numeric', autocomplete: 'one-time-code', placeholder: 'Code from the email' });
-                const verify = el('button', { class: 'cs-btn cs-primary', type: 'button', text: 'Confirm' });
-                const step2 = el('div', { style: 'display:none;' }, el('div', { class: 'cs-row' }, code, verify));
-                const pending = this.loadJSONFromStorage(EMAIL_PENDING_KEY, null);
-                if (pending && pending.url === conn.url && Date.now() - pending.at < 86400000) {
-                    email.value = pending.email;
-                    step2.style.display = 'block';
-                }
-                send.addEventListener('click', async () => {
-                    const addr = email.value.trim().toLowerCase();
-                    if (!addr.includes('@')) { setStatus('Enter your email address first.', true); return; }
-                    setStatus('Sending...');
-                    try {
-                        const token = await conn.token();
-                        await this.sbAuth(conn.url, conn.key, 'user', { method: 'PUT', token, body: { email: addr } });
-                        localStorage.setItem(EMAIL_PENDING_KEY, JSON.stringify({ url: conn.url, email: addr, at: Date.now() }));
-                        step2.style.display = 'block';
-                        code.focus();
-                        setStatus('Email sent - type the code from it here (or tap its link on this device).');
-                    } catch (err) {
-                        setStatus(friendlyError(err), true);
-                    }
-                });
-                verify.addEventListener('click', async () => {
-                    const addr = email.value.trim().toLowerCase();
-                    const token = code.value.replace(/\s+/g, '');
-                    if (!addr || !token) { setStatus('Enter the code from the email.', true); return; }
-                    setStatus('Checking...');
-                    try {
-                        let s;
-                        try {
-                            s = await this.sbAuth(conn.url, conn.key, 'verify', { body: { type: 'email_change', email: addr, token } });
-                        } catch (err) {
-                            s = await this.sbAuth(conn.url, conn.key, 'verify', { body: { type: 'email', email: addr, token } });
-                        }
-                        this.saveGuestAuth(conn.url, conn.key, this.toShareAuth(s));
-                        localStorage.removeItem(EMAIL_PENDING_KEY);
-                        this.renderSharePanel();
-                        this.showNotification('Email added - sign in with it on your other devices.');
-                    } catch (err) {
-                        setStatus(friendlyError(err), true);
-                    }
-                });
-                emailSection.append(
-                    el('div', { class: 'cs-label', text: 'Use it on your other devices too' }),
-                    el('p', { class: 'cs-text cs-small', text: 'Right now only this device has access. Add your email, and on another device open the flowchart link, choose "I\'ve joined before" and sign in with it - no new code needed.' }),
-                    el('div', { class: 'cs-row' }, email, send), step2);
-            } else if (conn) {
-                emailSection.append(el('p', { class: 'cs-text cs-small', text: conn.email
-                    ? `Signed in as ${conn.email}. On another device, open the flowchart link and choose "I've joined before" to sign in with this email.`
-                    : 'Signed in.' }));
-            } else {
-                emailSection.append(el('p', { class: 'cs-text cs-small', text: 'This device is signed out of the shared flowchart. Open the invite link again to sign back in.' }));
-            }
-            pop.append(emailSection, status,
+            pop.append(status,
                 el('div', { class: 'cs-row', style: 'margin-top:10px;' },
                     el('button', { class: 'cs-btn cs-danger', type: 'button', text: 'Leave this flowchart', onclick: () => this.deleteSharedFlowchart(this.flowchartList.indexOf(item)).then(() => {
                         if (!this.flowchartList.includes(item)) this.closeSharePanel();
@@ -1191,39 +1060,6 @@
             });
             [code, name].forEach(i => i.addEventListener('keydown', (e) => { if (e.key === 'Enter') join.click(); }));
 
-            // Joined before, on another device, and added an email then.
-            const email = el('input', { class: 'cs-input', type: 'email', inputmode: 'email', autocomplete: 'email', placeholder: 'The email you added' });
-            const send = el('button', { class: 'cs-btn', type: 'button', text: 'Send code' });
-            const otp = el('input', { class: 'cs-input', type: 'text', inputmode: 'numeric', autocomplete: 'one-time-code', placeholder: 'Code from the email' });
-            const verify = el('button', { class: 'cs-btn cs-primary', type: 'button', text: 'Sign in' });
-            const otpRow = el('div', { class: 'cs-row', style: 'display:none;' }, otp, verify);
-            send.addEventListener('click', async () => {
-                const addr = email.value.trim().toLowerCase();
-                if (!addr.includes('@')) { setStatus('Enter your email address first.', true); return; }
-                setStatus('Sending...');
-                try {
-                    await this.sbAuth(j.url, j.key, 'otp', { body: { email: addr, create_user: false } });
-                    otpRow.style.display = 'flex';
-                    otp.focus();
-                    setStatus('Email sent - type the code from it here.');
-                } catch (err) {
-                    setStatus(/signups not allowed|not found|user/i.test(err.message) ? 'No one has added that email to a shared flowchart yet.' : friendlyError(err), true);
-                }
-            });
-            verify.addEventListener('click', async () => {
-                const addr = email.value.trim().toLowerCase();
-                const token = otp.value.replace(/\s+/g, '');
-                if (!addr || !token) { setStatus('Enter the code from the email.', true); return; }
-                setStatus('Signing in...');
-                try {
-                    const s = await this.sbAuth(j.url, j.key, 'verify', { body: { type: 'email', email: addr, token } });
-                    await this.signInAsGuest(j, s);
-                    close();
-                } catch (err) {
-                    setStatus(friendlyError(err), true);
-                }
-            });
-
             pop.append(
                 el('div', { class: 'cs-title', text: '👥 Join a shared flowchart' }),
                 el('p', { class: 'cs-text', text: j.title ? `You've been invited to "${j.title}". Enter the code you were sent.` : 'Enter the code you were sent.' }),
@@ -1232,10 +1068,6 @@
                 el('div', { class: 'cs-row' }, join),
                 status,
                 el('p', { class: 'cs-muted cs-small', text: 'No account needed. Each code works once, on one device.' }),
-                el('details', { class: 'cs-details' },
-                    el('summary', { text: 'I\'ve joined before on another device' }),
-                    el('p', { class: 'cs-text cs-small', text: 'If you added your email there, sign in with it here - no new code needed.' }),
-                    el('div', { class: 'cs-row' }, email, send), otpRow),
                 el('div', { class: 'cs-row', style: 'justify-content:flex-end; margin-top:12px;' },
                     el('button', { class: 'cs-btn', type: 'button', text: 'Cancel', onclick: close })));
             pop.style.display = 'block';
@@ -1260,14 +1092,7 @@
             await this.afterJoin(conn, (r && r.share_id) || j.shareId);
         },
 
-        async signInAsGuest(j, session) {
-            this.saveGuestAuth(j.url, j.key, this.toShareAuth(session));
-            const conn = this.shareConn(j.url);
-            await this.touchDevice(conn, true);
-            await this.afterJoin(conn, j.shareId, true);
-        },
-
-        async afterJoin(conn, shareId, viaEmail) {
+        async afterJoin(conn, shareId) {
             this._joiningShareId = shareId;
             try {
                 // Wait for any sync already running, then look again.
@@ -1286,37 +1111,6 @@
             if (item) {
                 this.openSharedItem(item);
                 this.showNotification(`You've joined "${item.title}".`, 4000);
-            } else if (viaEmail) {
-                const n = this.sharedItems().filter(i => normUrl(i.share.url) === conn.url).length;
-                this.showNotification(n ? 'Signed in - your shared flowcharts are in 📂 Open. You don\'t have access to this one yet: ask for a code.'
-                    : 'Signed in, but this email doesn\'t have access to that flowchart. Ask the owner for a code.', 6000);
-            }
-        },
-
-        // The link in the "confirm your email" mail (a guest adding their email)
-        // lands back here with a sign-in in the address bar. Returns true if it was
-        // that, so the main Cloud Sync sign-in leaves it alone.
-        async takeGuestAuthRedirect(params) {
-            const pending = this.loadJSONFromStorage(EMAIL_PENDING_KEY, null);
-            if (!pending || !pending.url || Date.now() - pending.at > 86400000) return false;
-            const g = this.loadGuestAuths()[pending.url];
-            if (!g) return false;
-            const access = params.get('access_token');
-            const refresh = params.get('refresh_token');
-            if (!access || !refresh) return false;
-            try {
-                const user = await this.sbAuth(pending.url, g.key, 'user', { token: access });
-                if (!user || user.id !== g.auth.user.id) return false;
-                this.saveGuestAuth(pending.url, g.key, this.toShareAuth({
-                    access_token: access, refresh_token: refresh,
-                    expires_at: Number(params.get('expires_at')) || 0,
-                    expires_in: Number(params.get('expires_in')) || 3600, user
-                }));
-                localStorage.removeItem(EMAIL_PENDING_KEY);
-                this.showNotification('Email added - sign in with it on your other devices.', 5000);
-                return true;
-            } catch (err) {
-                return false;
             }
         }
     };
