@@ -234,6 +234,18 @@ handle('button-move', async ({ dx, dy }) => {
     buttonWin.setPosition(b.x + Math.round(dx), b.y + Math.round(dy));
     return {};
 });
+handle('button-hide', async () => { showButton(false); return {}; });
+handle('button-menu', async () => {
+    // Right-click on the floating button: close it (or the whole app).
+    if (!buttonWin) return {};
+    Menu.buildFromTemplate([
+        { label: 'New note', click: () => openBox() },
+        { label: 'Hide this button', click: () => showButton(false) },
+        { type: 'separator' },
+        { label: 'Quit fast note', click: () => app.quit() }
+    ]).popup({ window: buttonWin });
+    return {};
+});
 handle('button-drop', async () => {
     if (buttonWin) { const b = buttonWin.getBounds(); settings.button = { x: b.x, y: b.y }; saveSettings(); }
     return {};
