@@ -43,7 +43,7 @@ try {
 
     Write-Host ''
     Write-Host 'Installed. Start "Flowchart fast note" from the Start Menu.' -ForegroundColor Green
-    Write-Host 'First run: it asks for your Project URL, key and email (the same as the website).'
+    Write-Host 'First run: it asks for your Project URL, key and Sync ID (copy them from the website's Cloud Sync menu).'
     Write-Host 'Then: Ctrl+Alt+N, or the floating button, from any program. Tray icon > Start with Windows to keep it running.'
 } catch {
     $failed = $true
