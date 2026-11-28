@@ -9,6 +9,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { Cloud, checkProjectUrl } = require('./lib/cloud');
 const { hoverOpacity, distanceToCentre } = require('./lib/hover');
+const { mergeFavs, active, mix } = require('./lib/favs');
 
 const END = '__end__';
 const DEFAULT_HOTKEY = 'CommandOrControl+Alt+N';
@@ -108,9 +109,68 @@ const makeButton = () => {
     buttonWin.loadFile('button.html');
     buttonWin.on('closed', () => { buttonWin = null; });
 };
+// ----- Settings kept the same on every PC (see lib/favs.js) -----
+const UI_FIELDS = ['buttonVisible', 'hoverMode', 'hoverRadius', 'lastAny'];
+let syncing = false;
+let syncAgain = false;
+let syncTimer = null;
+const scheduleSync = () => { clearTimeout(syncTimer); syncTimer = setTimeout(() => syncUi(), 1500); };
+// A setting changed here: remember when, then share it.
+const touch = (field) => {
+    settings.stamps = settings.stamps || {};
+    settings.stamps[field] = Date.now();
+    saveSettings();
+    scheduleSync();
+};
+const uiLocal = () => {
+    const out = {};
+    UI_FIELDS.forEach((f) => {
+        const at = (settings.stamps || {})[f];
+        if (at > 0 && settings[f] !== undefined) out[f] = { v: settings[f], at };
+    });
+    return out;
+};
+// Settings that arrived from another PC: taken over, and shown in effect straight away.
+const applyUi = (ui) => {
+    settings.stamps = settings.stamps || {};
+    let changed = false;
+    UI_FIELDS.forEach((f) => {
+        const e = ui[f];
+        if (!e || !(e.at > (settings.stamps[f] || 0))) return;
+        const before = settings[f];
+        settings[f] = e.v;
+        settings.stamps[f] = e.at;
+        changed = true;
+        if (f === 'buttonVisible' && before !== e.v) {
+            if (e.v === false) { if (buttonWin) buttonWin.hide(); } else if (!buttonWin) makeButton(); else buttonWin.show();
+        }
+    });
+    if (changed) { hoverTick(); buildTrayMenu(); }
+};
+const syncUi = async () => {
+    if (!cloud || !cloud.ready) return null;
+    if (syncing) { syncAgain = true; return null; }
+    syncing = true;
+    try {
+        await cloud.syncUi((remote) => {
+            const m = mix(uiLocal(), settings.programs || {}, remote);
+            applyUi(m.ui);
+            settings.programs = m.programs;
+            saveSettings();
+            return { data: m.data, changed: m.changed };
+        });
+    } catch (e) {
+        console.error('Syncing the settings failed:', e && e.message);
+    } finally {
+        syncing = false;
+        if (syncAgain) { syncAgain = false; scheduleSync(); }
+    }
+    return state();
+};
+
 const showButton = (on) => {
     settings.buttonVisible = on;
-    saveSettings();
+    touch('buttonVisible');
     if (on) { if (!buttonWin) makeButton(); else buttonWin.show(); } else if (buttonWin) buttonWin.hide();
     buildTrayMenu();
 };
@@ -138,7 +198,7 @@ const hoverTick = () => {
 };
 const setHoverMode = (on) => {
     settings.hoverMode = !!on;
-    saveSettings();
+    touch('hoverMode');
     hoverTick();
     buildTrayMenu();
 };
@@ -152,7 +212,7 @@ const buildTrayMenu = () => {
         { label: 'Show button only when the mouse is near', type: 'checkbox', checked: !!settings.hoverMode, click: (m) => setHoverMode(m.checked) },
         { label: 'How near', submenu: [150, 300, 500].map((r) => ({
             label: r === 150 ? 'Near (150 px)' : r === 300 ? 'Large (300 px)' : 'Very large (500 px)',
-            type: 'radio', checked: hoverRadius() === r, click: () => { settings.hoverRadius = r; saveSettings(); buildTrayMenu(); }
+            type: 'radio', checked: hoverRadius() === r, click: () => { settings.hoverRadius = r; touch('hoverRadius'); buildTrayMenu(); }
         })) },
         { label: 'Start with Windows', type: 'checkbox', checked: app.getLoginItemSettings().openAtLogin, click: (m) => app.setLoginItemSettings({ openAtLogin: m.checked }) },
         { type: 'separator' },
@@ -192,6 +252,7 @@ const programData = () => {
     const k = boxProgram.key || '*';
     const p = settings.programs[k] = settings.programs[k] || { name: boxProgram.name, favs: [] };
     p.name = boxProgram.name || p.name;
+    p.favs = p.favs || [];
     return p;
 };
 
@@ -200,7 +261,7 @@ const state = () => ({
     url: settings.url || '', key: settings.key || '', syncId: settings.syncId || '',
     program: boxProgram,
     targets: settings.targets || null,
-    programFavs: programData().favs,
+    programFavs: active(programData().favs).map(f => ({ tab: f.tab, heading: f.heading })),
     last: programData().last || settings.lastAny || null,
     queued: queue.length,
     hotkey: settings.hotkey || DEFAULT_HOTKEY,
@@ -210,7 +271,7 @@ const state = () => ({
 const handle = (name, fn) => ipcMain.handle(name, async (e, arg) => { try { return await fn(arg || {}); } catch (err) { return { error: err.message || String(err) }; } });
 
 handle('state', async () => { const s = state(); return s; });
-handle('refresh-targets', async () => { await refreshTargets(); return state(); });
+handle('refresh-targets', async () => { await Promise.all([refreshTargets(), syncUi()]); return state(); });
 handle('save-config', async ({ url, key, syncId }) => {
     const u = checkProjectUrl(url);
     const k = String(key || '').trim();
@@ -223,6 +284,7 @@ handle('save-config', async ({ url, key, syncId }) => {
     saveSettings();
     makeCloud();
     await refreshTargets();
+    syncUi();
     flush();
     return state();
 });
@@ -238,22 +300,25 @@ handle('send', async ({ text, tab, heading }) => {
     queue.push(item);
     saveQueue();
     const pick = { tab, heading: heading || END };
-    programData().last = pick;
+    programData().last = Object.assign({ at: Date.now() }, pick);
     settings.lastAny = pick;
-    saveSettings();
+    touch('lastAny'); // also saves, and shares the program's last pick
     const r = await flush();
     return { ok: true, sent: r.ok, queued: queue.length, error: r.error };
 });
 handle('fav-add', async ({ tab, heading }) => {
     const p = programData();
-    if (!p.favs.some(f => f.tab === tab && f.heading === heading)) p.favs.push({ tab, heading });
+    p.favs = mergeFavs(p.favs, [{ tab, heading: heading || END, at: Date.now() }]);
     saveSettings();
+    scheduleSync();
     return state();
 });
 handle('fav-del', async ({ tab, heading }) => {
     const p = programData();
-    p.favs = p.favs.filter(f => !(f.tab === tab && f.heading === heading));
+    // kept as a deletion mark, so the other PCs drop it too
+    p.favs = mergeFavs(p.favs, [{ tab, heading: heading || END, at: Date.now(), del: true }]);
     saveSettings();
+    scheduleSync();
     return state();
 });
 handle('resize', async ({ height }) => {
@@ -293,6 +358,14 @@ app.on('window-all-closed', (e) => e.preventDefault());
 app.whenReady().then(() => {
     settings = readJson('settings.json', {});
     queue = readJson('queue.json', []);
+    // Settings and favourites saved before they were shared get their first time stamp now.
+    settings.stamps = settings.stamps || {};
+    UI_FIELDS.forEach((f) => { if (settings[f] !== undefined && !settings.stamps[f]) settings.stamps[f] = Date.now(); });
+    Object.keys(settings.programs || {}).forEach((k) => {
+        const pr = settings.programs[k];
+        pr.favs = (pr.favs || []).map(f => (f.at ? f : Object.assign({}, f, { at: Date.now() })));
+        if (pr.last && !pr.last.at) pr.last.at = Date.now();
+    });
     makeCloud();
     tray = new Tray(icon());
     tray.setToolTip('Flowchart fast note v' + app.getVersion());
@@ -307,6 +380,8 @@ app.whenReady().then(() => {
     setInterval(() => { flush(); }, 20000);
     setInterval(() => { if (boxWin && boxWin.isVisible()) refreshTargets(); }, 60000);
     refreshTargets();
+    syncUi();
+    setInterval(() => { syncUi(); }, 45000);
     flush();
     if (process.argv.includes('--selftest')) {
         // Opens the box and the button's page for real and asks the page for its state over IPC.

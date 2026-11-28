@@ -55,6 +55,31 @@ class Cloud {
         return row && row.data && Array.isArray(row.data.tabs) ? row.data : null;
     }
 
+    // Keeps the interface settings and favourites the same on every PC. `mix(remoteData)` merges
+    // them with this PC's copy (applying it here) and returns { data, changed }; if the merged
+    // data differs from what is stored, it is written back - only if the row is still as read
+    // (compare-and-swap), otherwise it goes round again, so two PCs never overwrite each other.
+    async syncUi(mix) {
+        const id = this.rowId('fastnote-ui');
+        for (let attempt = 0; attempt < 6; attempt++) {
+            const row = await this.getRow(id);
+            const { data, changed } = mix(row ? row.data : null);
+            if (!changed) return data;
+            if (!row) {
+                const res = await this.rest('POST', '', [{ id, updated_at: Date.now(), data }], 'return=minimal');
+                if (res.ok) return data;
+                if (res.status === 409) continue;
+                throw new Error(`Server error ${res.status}`);
+            }
+            const ts = Number(row.updated_at) || 0;
+            const res = await this.rest('PATCH', `?id=eq.${encodeURIComponent(id)}&updated_at=eq.${ts}`, { updated_at: Math.max(Date.now(), ts + 1), data }, 'return=representation');
+            if (!res.ok) throw new Error(`Server error ${res.status}`);
+            const written = await res.json();
+            if (Array.isArray(written) && written.length) return data;
+        }
+        throw new Error('The server was busy - will try again.');
+    }
+
     // Adds a note to the inbox without ever replacing what's there: read, then write
     // only if the row is still as read (compare-and-swap), else go round again.
     async addToInbox(item) {
