@@ -31,6 +31,12 @@ function cornerPoint(c) {
 
 const distance = (p, q) => Math.hypot(p.x - q.x, p.y - q.y);
 
+// Is the pointer over a window's bounds ({x, y, width, height}), allowing a little margin?
+function overRect(p, r, margin = 0) {
+    if (!r) return false;
+    return p.x >= r.x - margin && p.x <= r.x + r.width + margin && p.y >= r.y - margin && p.y <= r.y + r.height + margin;
+}
+
 // Is the pointer in the little square at that corner?
 function inCorner(p, c, size) {
     const q = cornerPoint(c);
@@ -39,4 +45,4 @@ function inCorner(p, c, size) {
     return dx >= 0 && dx <= size && dy >= 0 && dy <= size;
 }
 
-module.exports = { hotCorners, cornerPoint, inCorner, distance };
+module.exports = { hotCorners, cornerPoint, inCorner, distance, overRect };

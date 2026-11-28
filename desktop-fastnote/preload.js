@@ -12,6 +12,7 @@ contextBridge.exposeInMainWorld('fn', {
     favDel: call('fav-del'),
     resize: call('resize'),
     keepOpen: call('keep-open'),
+    cornerHold: call('corner-hold'),
     hide: call('hide'),
     openBox: call('open-box'),
     buttonMove: call('button-move'),

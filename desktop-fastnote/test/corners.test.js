@@ -1,6 +1,6 @@
 'use strict';
 const assert = require('assert');
-const { hotCorners, cornerPoint, inCorner, distance } = require('../lib/corners');
+const { hotCorners, cornerPoint, inCorner, distance, overRect } = require('../lib/corners');
 
 const d = (id, x, y, w, h) => ({ id, bounds: { x, y, width: w, height: h } });
 
@@ -53,4 +53,14 @@ assert.ok(inCorner({ x: 5, y: 1075 }, bl, 6));
 assert.ok(!inCorner({ x: 1919, y: 1079 }, bl, 6));   // the left monitor's bottom-right is not hot
 
 assert.strictEqual(distance({ x: 0, y: 0 }, { x: 3, y: 4 }), 5);
+
+// over the note box (bottom-right corner of a 1920x1080 screen: a 420x300 box 8px in)
+const box = { x: 1492, y: 772, width: 420, height: 300 };
+assert.ok(overRect({ x: 1700, y: 900 }, box));          // over it
+assert.ok(overRect({ x: 1492, y: 772 }, box));          // its edge counts
+assert.ok(!overRect({ x: 1400, y: 900 }, box));         // beside it
+assert.ok(!overRect({ x: 1700, y: 700 }, box));         // above it
+assert.ok(overRect({ x: 1489, y: 900 }, box, 4));       // just outside, inside the margin
+assert.ok(!overRect({ x: 1480, y: 900 }, box, 4));
+assert.ok(!overRect({ x: 5, y: 5 }, null));
 console.log('corners.js: all checks passed');

@@ -131,6 +131,15 @@
         await window.fn.hide();
     };
 
+    // A tab/heading list that is open is drawn by the system, outside this window: while one is
+    // open, the pointer being over it doesn't count as leaving the corner.
+    ['tab', 'heading'].forEach((id) => {
+        $(id).addEventListener('mousedown', () => window.fn.cornerHold({ on: true }));
+        $(id).addEventListener('keydown', () => window.fn.cornerHold({ on: true }));
+        $(id).addEventListener('change', () => window.fn.cornerHold({ on: false }));
+        $(id).addEventListener('blur', () => window.fn.cornerHold({ on: false }));
+    });
+
     $('add').addEventListener('click', submit);
     $('cancel').addEventListener('click', () => window.fn.hide());
     $('tab').addEventListener('change', () => {

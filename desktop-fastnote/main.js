@@ -9,7 +9,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { Cloud, checkProjectUrl } = require('./lib/cloud');
 const { hoverOpacity, distanceToCentre } = require('./lib/hover');
-const { hotCorners, cornerPoint, inCorner, distance } = require('./lib/corners');
+const { hotCorners, cornerPoint, inCorner, distance, overRect } = require('./lib/corners');
 const { mergeFavs, active, mix } = require('./lib/favs');
 
 const END = '__end__';
@@ -223,13 +223,14 @@ const CORNER_SIZE = 6;        // px: the hot square at the very corner
 const CORNER_DWELL_MS = 250;  // how long the pointer rests there
 const CORNER_LEAVE_PX = 90;   // how far away counts as "moved away"
 const CORNER_LEAVE_MS = 200;
-const corner = { state: 'idle', since: 0, leaveSince: 0, active: null, needLeave: false };
+const corner = { state: 'idle', since: 0, leaveSince: 0, active: null, needLeave: false, holdUntil: 0 };
 const endCorner = (submit) => {
     const was = corner.active;
     corner.state = 'idle';
     corner.since = 0;
     corner.leaveSince = 0;
     corner.active = null;
+    corner.holdUntil = 0;
     if (boxWin) boxWin.__keepOpen = false;
     if (submit && boxWin && boxWin.isVisible()) boxWin.webContents.send('corner-end');
     return was;
@@ -252,7 +253,10 @@ const cornerTick = () => {
     if (corner.state === 'active') {
         // closed some other way (Esc, Cancel, the hotkey): over, and the corner must be left before it can open again
         if (!boxWin || !boxWin.isVisible()) { endCorner(false); corner.needLeave = true; return; }
-        if (distance(pt, cornerPoint(corner.active)) > CORNER_LEAVE_PX) {
+        // Still "at the corner" while the pointer is near it, or over the box itself (so the notes can
+        // be looked at and the tab or heading picked), or a tab/heading list is open.
+        const away = distance(pt, cornerPoint(corner.active)) > CORNER_LEAVE_PX && !overRect(pt, boxWin.getBounds(), 4) && now >= corner.holdUntil;
+        if (away) {
             if (!corner.leaveSince) corner.leaveSince = now;
             else if (now - corner.leaveSince >= CORNER_LEAVE_MS) endCorner(true);
         } else corner.leaveSince = 0;
@@ -415,6 +419,8 @@ handle('resize', async ({ height }) => {
     }
     return {};
 });
+// A tab/heading list being open (it's drawn outside the box): hold the corner session for a few seconds.
+handle('corner-hold', async ({ on }) => { corner.holdUntil = on ? Date.now() + 8000 : 0; return {}; });
 handle('keep-open', async ({ on }) => { if (boxWin) boxWin.__keepOpen = !!on; return {}; });
 handle('hide', async () => { if (boxWin) boxWin.hide(); return {}; });
 handle('open-box', async () => { openBox(); return {}; });
@@ -504,6 +510,28 @@ app.whenReady().then(() => {
                 endCorner(true);
                 await new Promise(r => setTimeout(r, 800));
                 console.log('cornertest after leaving, box visible:', boxWin.isVisible());
+                // The pointer's position is faked from here (the real mouse is left alone): near the corner,
+                // then over the box, then far away.
+                settings.cornerMode = true;
+                cloud = { ready: true };
+                const realPoint = screen.getCursorScreenPoint;
+                let fake = null;
+                screen.getCursorScreenPoint = () => fake || realPoint.call(screen);
+                const cp = cornerPoint(c);
+                const wait = ms => new Promise(r => setTimeout(r, ms));
+                fake = { x: cp.x - 1, y: cp.y - 1 };
+                await startCorner(c);
+                await wait(700);
+                const stages = { atCorner: corner.state };
+                const bb = boxWin.getBounds();
+                fake = { x: bb.x + 60, y: bb.y + 60 };       // away from the corner, but over the box
+                await wait(900);
+                stages.overBox = corner.state + '/' + boxWin.isVisible();
+                fake = { x: bb.x - 300, y: bb.y - 300 };     // away from both
+                await wait(900);
+                stages.away = corner.state + '/' + boxWin.isVisible();
+                console.log('cornertest stages', JSON.stringify(stages));
+                screen.getCursorScreenPoint = realPoint;
             } catch (e) { console.log('selftest FAILED', e && e.message); }
             app.exit(0);
         }, 2500);
