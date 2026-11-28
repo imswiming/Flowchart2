@@ -15,15 +15,18 @@
 
     const style = document.createElement('style');
     style.textContent = `
-        #fast-note-btn { position: fixed; left: 14px; bottom: 56px; z-index: ${Z}; width: 46px; height: 46px; border-radius: 50%;
-            border: none; background: #ffcc00; color: #1d2430; font-size: 22px; cursor: pointer; box-shadow: 0 4px 14px rgba(0,0,0,0.35);
-            display: flex; align-items: center; justify-content: center; padding: 0; }
+        /* Looks like the app's other icon buttons (.zoom-btn). */
+        #fast-note-btn { position: fixed; left: 14px; bottom: 56px; z-index: ${Z}; width: 36px; height: 36px; border-radius: 3px;
+            border: 1px solid var(--border, #26313a); background: var(--control-bg, #111827); color: var(--text, #e6eef8); font-size: 18px; cursor: pointer;
+            box-shadow: none; display: flex; align-items: center; justify-content: center; padding: 0; user-select: none; }
+        #fast-note-btn:hover { background: var(--control-hover, #1b2433); }
+        html.theme-paper #fast-note-btn { background: #64788a; border-color: #56697a; color: #fff; }
         #fast-note-btn.fn-hidden { display: none; }
         /* Phones only. */
         @media (min-width: 601px) { #fast-note-btn, #fast-note-pop { display: none !important; } }
-        #fast-note-pop { position: fixed; top: 8px; left: 50%; transform: translateX(-50%); z-index: ${Z}; width: min(360px, calc(100vw - 16px));
-            max-height: calc(100vh - 16px); overflow-y: auto; box-sizing: border-box;
-            padding: 12px; border-radius: 12px; background: var(--panel-bg, #222833); color: var(--text, #e6eef8);
+        #fast-note-pop { position: fixed; top: 0; left: 50%; transform: translateX(-50%); z-index: ${Z}; width: min(360px, calc(100vw - 16px));
+            max-height: 100vh; overflow-y: auto; box-sizing: border-box; overscroll-behavior: contain;
+            padding: 8px 12px 12px; padding-top: max(8px, env(safe-area-inset-top)); border-radius: 0 0 12px 12px; background: var(--panel-bg, #222833); color: var(--text, #e6eef8);
             border: 1px solid rgba(255,255,255,0.14); box-shadow: 0 10px 30px rgba(0,0,0,0.4); font: 14px Arial, sans-serif;
             display: flex; flex-direction: column; gap: 8px; }
         html.theme-paper #fast-note-pop { background: #faf7ee; color: #2b2b27; border-color: #d8d2c0; }
@@ -31,7 +34,7 @@
             border: 1px solid rgba(127,127,127,0.4); font: 14px Arial, sans-serif; background: transparent; color: inherit; }
         #fast-note-pop label { display: flex; flex-direction: column; gap: 3px; font-size: 12px; opacity: 0.85; }
         #fast-note-pop select { padding: 6px; border-radius: 6px; font: 14px Arial, sans-serif; }
-        #fast-note-pop .fn-row { display: flex; gap: 8px; justify-content: flex-end; }
+        #fast-note-pop .fn-row { display: flex; gap: 8px; justify-content: flex-end; position: sticky; top: 0; z-index: 1; padding-bottom: 2px; background: inherit; }
         #fast-note-pop button { padding: 6px 14px; border-radius: 8px; border: 1px solid rgba(127,127,127,0.4); background: transparent;
             color: inherit; cursor: pointer; font: inherit; }
         #fast-note-pop .fn-favs { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -223,19 +226,30 @@
         const row = document.createElement('div');
         row.className = 'fn-row';
         row.append(cancel, add);
-        pop.append(ta, favBox, lab('Tab', tabSel), lab('Under heading', headSel), row);
+        // The buttons come first (and stay in view when the box scrolls) so they can never
+        // end up under the keyboard.
+        pop.append(row, ta, favBox, lab('Tab', tabSel), lab('Under heading', headSel));
         ['mousedown', 'pointerdown', 'touchstart', 'click', 'keydown', 'wheel'].forEach(t => pop.addEventListener(t, e => e.stopPropagation()));
         document.body.append(pop);
         // Kept in the part of the screen the keyboard leaves free.
         const vv = window.visualViewport;
+        const vk = navigator.virtualKeyboard;
         const place = () => {
-            if (!pop.isConnected) { if (vv) { vv.removeEventListener('resize', place); vv.removeEventListener('scroll', place); } return; }
-            if (!vv) return;
-            // Always at the top of what's visible, centred.
-            pop.style.top = `${vv.offsetTop + 8}px`;
-            pop.style.maxHeight = `${Math.max(160, vv.height - 16)}px`;
+            if (!pop.isConnected) {
+                if (vv) { vv.removeEventListener('resize', place); vv.removeEventListener('scroll', place); }
+                if (vk) vk.removeEventListener('geometrychange', place);
+                return;
+            }
+            // Hard against the top of what's visible, centred, and never taller than
+            // what the keyboard leaves free (the rest scrolls inside the box).
+            const inset = typeof a.getKeyboardInset === 'function' ? a.getKeyboardInset() : 0;
+            const top = vv ? vv.offsetTop : 0;
+            pop.style.top = `${top}px`;
+            pop.style.maxHeight = `${Math.max(140, window.innerHeight - inset - top)}px`;
+            ta.style.minHeight = inset > 0 ? '56px' : '90px';
         };
         if (vv) { vv.addEventListener('resize', place); vv.addEventListener('scroll', place); }
+        if (vk) vk.addEventListener('geometrychange', place);
         place();
         update();
         setTimeout(() => ta.focus(), 0);
