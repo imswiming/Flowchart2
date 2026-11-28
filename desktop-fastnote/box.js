@@ -144,7 +144,17 @@
         if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); submit(); }
     });
 
-    window.fn.onOpen(async ({ fresh }) => {
+    // Opened from a screen corner: the mouse leaving the corner adds what was typed.
+    window.fn.onCornerEnd(async () => {
+        $('hint').classList.add('hidden');
+        if (!$('text').value.trim()) { window.fn.hide(); return; }
+        await submit();
+        // Couldn't be added (e.g. no tabs known yet): the box stays, with what was typed.
+        if ($('text').value.trim()) window.fn.keepOpen({ on: true });
+    });
+
+    window.fn.onOpen(async ({ fresh, corner }) => {
+        $('hint').classList.toggle('hidden', !corner);
         S = await window.fn.state();
         $('ver').textContent = `Fast note v${S.version || '?'} - ${S.where || ''}`;
         if (fresh) $('text').value = '';

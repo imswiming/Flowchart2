@@ -9,6 +9,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { Cloud, checkProjectUrl } = require('./lib/cloud');
 const { hoverOpacity, distanceToCentre } = require('./lib/hover');
+const { hotCorners, cornerPoint, inCorner, distance } = require('./lib/corners');
 const { mergeFavs, active, mix } = require('./lib/favs');
 
 const END = '__end__';
@@ -80,21 +81,31 @@ const makeBox = () => {
     boxWin.on('closed', () => { boxWin = null; });
 };
 
-const placeBox = () => {
-    const d = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+// Where the box goes: top middle of the screen the pointer is on, or - when it was opened
+// by resting the mouse in a bottom corner - in that corner, above the taskbar.
+const placeBox = (corner) => {
     const b = boxWin.getBounds();
+    if (corner) {
+        const wa = corner.display.workArea;
+        boxWin.setPosition(corner.side === 'right' ? wa.x + wa.width - b.width - 8 : wa.x + 8, wa.y + wa.height - b.height - 8);
+        return;
+    }
+    const d = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
     boxWin.setPosition(Math.round(d.workArea.x + (d.workArea.width - b.width) / 2), d.workArea.y + 8);
 };
 
-const openBox = async (fresh) => {
+const openBox = async (fresh, corner) => {
     // Which program was in front: asked for right now (the hotkey leaves it in front), else the last one seen.
     const w = (await pollActive()) || lastExternal;
     boxProgram = programOf(own(w) ? lastExternal : (w || lastExternal));
     if (!boxWin) makeBox();
-    placeBox();
-    boxWin.webContents.send('open', { fresh: fresh !== false });
+    placeBox(corner);
+    // Opened from a corner it stays until the mouse leaves the corner, whatever else gets focus.
+    boxWin.__keepOpen = !!corner;
+    boxWin.webContents.send('open', { fresh: fresh !== false, corner: !!corner });
     boxWin.show();
     boxWin.focus();
+    boxWin.webContents.focus();
 };
 const toggleBox = () => { if (boxWin && boxWin.isVisible()) boxWin.hide(); else openBox(); };
 
@@ -110,7 +121,7 @@ const makeButton = () => {
     buttonWin.on('closed', () => { buttonWin = null; });
 };
 // ----- Settings kept the same on every PC (see lib/favs.js) -----
-const UI_FIELDS = ['buttonVisible', 'hoverMode', 'hoverRadius', 'lastAny'];
+const UI_FIELDS = ['buttonVisible', 'hoverMode', 'hoverRadius', 'lastAny', 'cornerMode', 'cornerSide'];
 let syncing = false;
 let syncAgain = false;
 let syncTimer = null;
@@ -203,6 +214,74 @@ const setHoverMode = (on) => {
     buildTrayMenu();
 };
 
+// ----- Bottom corner mode -----
+// Rest the mouse in the bottom-right corner of the right-hand monitor (or the bottom-left corner of
+// the left-hand one) and the note box opens with the cursor in the text. Type; when the mouse
+// moves away from the corner, whatever was typed is added as a note (nothing typed: the box just
+// closes). The tab and heading are the ones last used for the program in front.
+const CORNER_SIZE = 6;        // px: the hot square at the very corner
+const CORNER_DWELL_MS = 250;  // how long the pointer rests there
+const CORNER_LEAVE_PX = 90;   // how far away counts as "moved away"
+const CORNER_LEAVE_MS = 200;
+const corner = { state: 'idle', since: 0, leaveSince: 0, active: null, needLeave: false };
+const endCorner = (submit) => {
+    const was = corner.active;
+    corner.state = 'idle';
+    corner.since = 0;
+    corner.leaveSince = 0;
+    corner.active = null;
+    if (boxWin) boxWin.__keepOpen = false;
+    if (submit && boxWin && boxWin.isVisible()) boxWin.webContents.send('corner-end');
+    return was;
+};
+const startCorner = async (c) => {
+    corner.state = 'active';
+    corner.active = c;
+    corner.leaveSince = 0;
+    await openBox(true, c);
+};
+const startCornerForTest = (c) => startCorner(c);
+const cornerTick = () => {
+    if (!settings.cornerMode || !cloud || !cloud.ready) {
+        if (corner.state === 'active') endCorner(false);
+        corner.since = 0;
+        return;
+    }
+    const pt = screen.getCursorScreenPoint();
+    const now = Date.now();
+    if (corner.state === 'active') {
+        // closed some other way (Esc, Cancel, the hotkey): over, and the corner must be left before it can open again
+        if (!boxWin || !boxWin.isVisible()) { endCorner(false); corner.needLeave = true; return; }
+        if (distance(pt, cornerPoint(corner.active)) > CORNER_LEAVE_PX) {
+            if (!corner.leaveSince) corner.leaveSince = now;
+            else if (now - corner.leaveSince >= CORNER_LEAVE_MS) endCorner(true);
+        } else corner.leaveSince = 0;
+        return;
+    }
+    const corners = hotCorners(screen.getAllDisplays(), settings.cornerSide);
+    if (corner.needLeave) {
+        if (!corners.some(c => distance(pt, cornerPoint(c)) <= CORNER_LEAVE_PX)) corner.needLeave = false;
+        return;
+    }
+    const c = corners.find(x => inCorner(pt, x, CORNER_SIZE));
+    if (!c || (boxWin && boxWin.isVisible())) { corner.since = 0; return; }
+    if (!corner.since) corner.since = now;
+    else if (now - corner.since >= CORNER_DWELL_MS) { corner.since = 0; startCorner(c); }
+};
+const setCornerSide = (side) => {
+    settings.cornerSide = side;
+    touch('cornerSide');
+    corner.needLeave = true;
+    if (corner.state === 'active') endCorner(false);
+    buildTrayMenu();
+};
+const setCornerMode = (on) => {
+    settings.cornerMode = !!on;
+    touch('cornerMode');
+    if (!on && corner.state === 'active') endCorner(false);
+    buildTrayMenu();
+};
+
 const buildTrayMenu = () => {
     if (!tray) return;
     const hk = settings.hotkey || DEFAULT_HOTKEY;
@@ -210,6 +289,10 @@ const buildTrayMenu = () => {
         { label: `New note (${hk.replace('CommandOrControl', 'Ctrl')})`, click: () => openBox() },
         { label: 'Floating button', type: 'checkbox', checked: settings.buttonVisible !== false, click: (m) => showButton(m.checked) },
         { label: 'Show button only when the mouse is near', type: 'checkbox', checked: !!settings.hoverMode, click: (m) => setHoverMode(m.checked) },
+        { label: 'Bottom corner mode (rest the mouse in a bottom corner)', type: 'checkbox', checked: !!settings.cornerMode, click: (m) => setCornerMode(m.checked) },
+        { label: 'Corner when there is one monitor', submenu: [['right', 'Bottom right'], ['left', 'Bottom left'], ['both', 'Both bottom corners']].map(([v, label]) => ({
+            label, type: 'radio', checked: (settings.cornerSide || 'right') === v, click: () => setCornerSide(v)
+        })) },
         { label: 'How near', submenu: [150, 300, 500].map((r) => ({
             label: r === 150 ? 'Near (150 px)' : r === 300 ? 'Large (300 px)' : 'Very large (500 px)',
             type: 'radio', checked: hoverRadius() === r, click: () => { settings.hoverRadius = r; touch('hoverRadius'); buildTrayMenu(); }
@@ -322,7 +405,14 @@ handle('fav-del', async ({ tab, heading }) => {
     return state();
 });
 handle('resize', async ({ height }) => {
-    if (boxWin && height) { const b = boxWin.getBounds(); boxWin.setBounds({ x: b.x, y: b.y, width: b.width, height: Math.min(Math.max(120, Math.round(height)), 700) }); }
+    if (boxWin && height) {
+        const b = boxWin.getBounds();
+        const h = Math.min(Math.max(120, Math.round(height)), 700);
+        let y = b.y;
+        // In a corner the box grows upwards: its bottom edge stays put.
+        if (corner.state === 'active' && corner.active) { const wa = corner.active.display.workArea; y = wa.y + wa.height - h - 8; }
+        boxWin.setBounds({ x: b.x, y, width: b.width, height: h });
+    }
     return {};
 });
 handle('keep-open', async ({ on }) => { if (boxWin) boxWin.__keepOpen = !!on; return {}; });
@@ -340,6 +430,7 @@ handle('button-menu', async () => {
     Menu.buildFromTemplate([
         { label: 'New note', click: () => openBox() },
         { label: 'Show only when the mouse is near', type: 'checkbox', checked: !!settings.hoverMode, click: (m) => setHoverMode(m.checked) },
+        { label: 'Bottom corner mode', type: 'checkbox', checked: !!settings.cornerMode, click: (m) => setCornerMode(m.checked) },
         { label: 'Hide this button', click: () => showButton(false) },
         { type: 'separator' },
         { label: 'Quit fast note', click: () => app.quit() }
@@ -377,6 +468,7 @@ app.whenReady().then(() => {
     makeBox();
     setInterval(pollActive, 800);
     setInterval(hoverTick, 80);
+    setInterval(cornerTick, 60);
     setInterval(() => { flush(); }, 20000);
     setInterval(() => { if (boxWin && boxWin.isVisible()) refreshTargets(); }, 60000);
     refreshTargets();
@@ -393,6 +485,25 @@ app.whenReady().then(() => {
                 const shown = await boxWin.webContents.executeJavaScript('document.getElementById("setup").classList.contains("hidden") ? "note" : "setup"');
                 const btn = buttonWin ? await buttonWin.webContents.executeJavaScript('typeof window.fn.openBox') : 'no button';
                 console.log('selftest ok', JSON.stringify({ program: programOf(await pollActive()), hotkey: hk, state: JSON.parse(st), view: shown, button: btn }));
+                // Opened the way the corner mode does, with no key press or click from the person:
+                // does the box come up in the corner with the cursor in a text field?
+                boxWin.hide();
+                await new Promise(r => setTimeout(r, 300));
+                const c = hotCorners(screen.getAllDisplays(), settings.cornerSide)[0];
+                await startCornerForTest(c);
+                await new Promise(r => setTimeout(r, 1200));
+                const info = {
+                    focused: boxWin.isFocused(),
+                    docFocus: await boxWin.webContents.executeJavaScript('document.hasFocus()'),
+                    active: await boxWin.webContents.executeJavaScript('(document.activeElement && (document.activeElement.id || document.activeElement.tagName))'),
+                    hint: await boxWin.webContents.executeJavaScript('!document.getElementById("hint").classList.contains("hidden")'),
+                    box: boxWin.getBounds(), workArea: c.display.workArea, side: c.side
+                };
+                console.log('cornertest', JSON.stringify(info));
+                // The mouse "leaves": nothing typed, so the box just closes.
+                endCorner(true);
+                await new Promise(r => setTimeout(r, 800));
+                console.log('cornertest after leaving, box visible:', boxWin.isVisible());
             } catch (e) { console.log('selftest FAILED', e && e.message); }
             app.exit(0);
         }, 2500);

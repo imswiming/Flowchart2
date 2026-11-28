@@ -1,11 +1,11 @@
 {
   "name": "flowchart-fast-note",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "description": "Desktop quick-note box for the flowchart app: press a hotkey or the floating button, type a note, and it lands in your notes.",
   "main": "main.js",
   "scripts": {
     "start": "electron .",
-    "test": "node test/cloud.test.js && node test/favs.test.js && node test/sync.test.js && node test/hover.test.js"
+    "test": "node test/cloud.test.js && node test/favs.test.js && node test/sync.test.js && node test/hover.test.js && node test/corners.test.js"
   },
   "license": "UNLICENSED",
   "private": true,

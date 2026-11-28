@@ -17,5 +17,6 @@ contextBridge.exposeInMainWorld('fn', {
     buttonMove: call('button-move'),
     buttonDrop: call('button-drop'),
     buttonMenu: call('button-menu'),
-    onOpen: (cb) => ipcRenderer.on('open', (e, d) => cb(d))
+    onOpen: (cb) => ipcRenderer.on('open', (e, d) => cb(d)),
+    onCornerEnd: (cb) => ipcRenderer.on('corner-end', () => cb())
 });
