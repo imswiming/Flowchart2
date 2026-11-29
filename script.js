@@ -14746,6 +14746,63 @@ class FlowchartViewer {
                 if (!critLock.keep.includes(deleteRowBtns[i].label)) deleteRowBtns.splice(i, 1);
             }
         }
+        // Several nodes picked (Shift + click, criteria.js) with this one among them:
+        // delete, delete keeping children, and highlight act on all of them.
+        const picks = self._critPicks && self._critPicks.size > 1 && self._critPicks.has(targetDatum.data) ? Array.from(self._critPicks) : null;
+        if (picks) {
+            const done = () => {
+                if (self._critPicks) self._critPicks.clear();
+                if (typeof self.deselectNode === 'function') self.deselectNode();
+                self.renderFlowchart(self.rootData);
+                self.updateUndoRedoButtons();
+                if (self.resyncMorphRows()) self.renderMorphPanel();
+                self.autosave();
+            };
+            // Each node's parent list (children, or the ones put aside by criteria mode).
+            const parentList = (data) => {
+                let hit = null;
+                const walk = (n) => {
+                    if (!n || hit) return;
+                    ['children', '_critSaved', '_kbColSaved'].forEach((f) => { if (!hit && Array.isArray(n[f]) && n[f].includes(data)) hit = n[f]; });
+                    (n.children || []).concat(n._critSaved || [], n._kbColSaved || []).forEach(walk);
+                };
+                walk(self.rootData);
+                return hit;
+            };
+            const multi = {
+                '✕': async () => {
+                    if (!(await self.showConfirmDialog(`Delete the ${picks.length} picked nodes and everything under them?`))) return;
+                    self.pushUndo();
+                    picks.forEach((p) => { const list = parentList(p); if (list) list.splice(list.indexOf(p), 1); });
+                    self.customConnections = self.customConnections.filter(c => !picks.includes(c.source) && !picks.includes(c.target));
+                    done();
+                },
+                P: () => {
+                    self.pushUndo();
+                    picks.forEach((p) => {
+                        const list = parentList(p);
+                        if (!list) return;
+                        const kids = (p.children || []).filter(c => c && !self.isPlaceholderNodeData(c));
+                        list.splice(list.indexOf(p), 1, ...kids);
+                    });
+                    self.customConnections = self.customConnections.filter(c => !picks.includes(c.source) && !picks.includes(c.target));
+                    done();
+                },
+                H: () => {
+                    self.pushUndo();
+                    const on = !targetDatum.data._hl;
+                    picks.forEach((p) => { if (on) p._hl = true; else delete p._hl; });
+                    self.renderFlowchart(self.rootData);
+                    self.autosave();
+                    self.refreshRadialButtons();
+                }
+            };
+            deleteRowBtns.forEach((b) => {
+                if (!multi[b.label]) return;
+                b.activate = multi[b.label];
+                b.title = `${(NODE_BTN_ICONS[b.label] && NODE_BTN_ICONS[b.label].title) || b.label} - all ${picks.length} picked nodes`;
+            });
+        }
         // ----- Drawn as rounded "pill" groups of icon buttons -----
         // A row above the node - [+ before, ←] [tools] [→, + after] - with + above it
         // for a new parent and + under the node (below its fold button) for a child.
