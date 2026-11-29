@@ -196,6 +196,8 @@
         add.addEventListener('click', async () => { S = await window.fn.favAdd({ tab: cur.tab, heading: cur.heading }); render(false); });
         box.replaceChildren(...chips.filter(Boolean), add);
         refreshPickers();
+        // The panel follows the tab and heading chosen.
+        if (previewFor !== $('tab').value) loadPreview(false); else drawPreview();
     };
 
     // ----- Pictures pasted into the note -----
@@ -212,6 +214,7 @@
             wrap.append(img, x);
             return wrap;
         }));
+        if (previewFor === $('tab').value) drawPreview();
         resize();
     };
     // A pasted picture is shrunk first (longest side 1600 px, JPEG) so the note stays small.
@@ -249,6 +252,99 @@
         tellDraft();
     });
     $('text').addEventListener('input', tellDraft);
+
+    // ----- The panel: the chosen tab's note, and where this note will go -----
+    const ALLOWED = new Set(['P', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'UL', 'OL', 'LI', 'B', 'STRONG', 'I', 'EM', 'U', 'S', 'MARK', 'SPAN', 'BR', 'BLOCKQUOTE', 'CODE', 'PRE', 'TABLE', 'TBODY', 'THEAD', 'TR', 'TD', 'TH', 'LABEL', 'INPUT', 'FIGURE']);
+    const DROP = new Set(['SCRIPT', 'STYLE', 'IFRAME', 'OBJECT', 'EMBED', 'LINK', 'META', 'BASE', 'FORM', 'BUTTON', 'TEXTAREA', 'SELECT', 'SVG', 'MATH', 'IMG', 'VIDEO', 'AUDIO']);
+    const MARKS = /[⁠-⁤​]/g;
+    // The note as plain formatting only: no scripts, links, styles or other attributes.
+    const tidy = (root) => {
+        Array.from(root.childNodes).forEach((n) => {
+            if (n.nodeType === 3) { n.textContent = n.textContent.replace(MARKS, ''); return; }
+            if (n.nodeType !== 1) { n.remove(); return; }
+            if (DROP.has(n.tagName)) { n.remove(); return; }
+            tidy(n);
+            if (!ALLOWED.has(n.tagName)) { n.replaceWith(...Array.from(n.childNodes)); return; }
+            const keep = {};
+            if (n.tagName === 'INPUT') { if (n.getAttribute('type') !== 'checkbox') { n.remove(); return; } keep.type = 'checkbox'; keep.disabled = ''; if (n.hasAttribute('checked')) keep.checked = ''; }
+            if (n.tagName === 'UL' && /\btodo-list\b/.test(n.getAttribute('class') || '')) keep.class = 'todo-list';
+            Array.from(n.attributes).forEach(at => n.removeAttribute(at.name));
+            Object.entries(keep).forEach(([k, v]) => n.setAttribute(k, v));
+        });
+    };
+    // Its picture markers as the small copies the website sent.
+    const showPictures = (root, media) => {
+        const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+        const hits = [];
+        while (walk.nextNode()) if (/\[\[(image|drawing):[A-Za-z0-9_-]+\]\]/.test(walk.currentNode.textContent)) hits.push(walk.currentNode);
+        hits.forEach((t) => {
+            const frag = document.createDocumentFragment();
+            t.textContent.split(/(\[\[(?:image|drawing):[A-Za-z0-9_-]+\]\])/).forEach((part) => {
+                const m = /^\[\[(image|drawing):([A-Za-z0-9_-]+)\]\]$/.exec(part);
+                if (!m) { if (part) frag.append(part); return; }
+                const src = media[`${m[1]}:${m[2]}`];
+                if (src && /^data:image\//.test(src)) frag.append(el('img', { src, alt: m[1] }));
+                else frag.append(m[1] === 'drawing' ? '🎨' : '🖼');
+            });
+            t.replaceWith(frag);
+        });
+    };
+    let lastPreview = null;
+    const headingOf = (h) => `${h.tagName === 'H4' ? 4 : 5}|${h.textContent.replace(MARKS, '').replace(/\s+/g, ' ').trim()}`;
+    const drawPreview = () => {
+        const box = $('preview');
+        const p = lastPreview;
+        if (!p || (p.html === null && !(p.waiting || []).length)) { box.classList.add('hidden'); resize(); return; }
+        box.classList.remove('hidden');
+        const keepScroll = box.scrollTop;
+        const doc = new DOMParser().parseFromString(`<body>${p.html || ''}</body>`, 'text/html');
+        tidy(doc.body);
+        box.replaceChildren(...Array.from(doc.body.childNodes));
+        showPictures(box, p.media || {});
+        if (!box.textContent.trim() && !box.querySelector('img')) box.append(el('div', { className: 'empty', textContent: p.html === null ? 'This note hasn\'t been shared by the website yet - open the website once.' : '(empty note)' }));
+        // Headings: click one to put the note under it; the chosen one is marked.
+        const want = $('heading').value;
+        let target = null;
+        box.querySelectorAll('h4, h5').forEach((h) => {
+            const v = headingOf(h);
+            if (v === want) { h.classList.add('target'); target = h; }
+            h.title = 'Put the note under this heading';
+            h.addEventListener('click', () => {
+                const sel = $('heading');
+                if (!Array.from(sel.options).some(o => o.value === v)) return;
+                sel.value = v;
+                sel.dispatchEvent(new Event('change'));
+            });
+        });
+        // Where it will go: notes sent but not in yet, then what's being typed / pasted.
+        const block = (text, images, tag) => {
+            const d = el('div', { className: 'pending' });
+            d.append(el('div', { className: 'tag', textContent: tag }));
+            String(text || '').split(/\n/).map(l => l.trim()).filter(Boolean).forEach(l => d.append(el('div', { textContent: `☐ ${l}` })));
+            (images || []).forEach(src => d.append(el('img', { src, alt: 'picture' })));
+            return d;
+        };
+        const blocks = [];
+        (p.waiting || []).filter(w => (w.heading || END) === want).forEach(w => blocks.push(block(w.text, w.images, 'Sent - waiting for the website to add it')));
+        if ($('text').value.trim() || pictures.length) blocks.push(block($('text').value, pictures, 'This note goes here'));
+        if (target) target.after(...blocks); else box.prepend(...blocks);
+        box.scrollTop = keepScroll;
+        if (blocks.length && blocks[blocks.length - 1].offsetTop > box.scrollTop + box.clientHeight) blocks[blocks.length - 1].scrollIntoView({ block: 'nearest' });
+        resize();
+    };
+    let previewFor = '';
+    const loadPreview = async (force) => {
+        const tab = $('tab').value;
+        if (!tab) { lastPreview = null; drawPreview(); return; }
+        const r = await window.fn.preview({ tab, force: !!force });
+        if (!r || r.error || $('tab').value !== tab) return;
+        lastPreview = r;
+        previewFor = tab;
+        drawPreview();
+    };
+    // While the box is open the panel keeps up with the note.
+    setInterval(() => { if (document.visibilityState === 'visible' && !$('note').classList.contains('hidden')) loadPreview(false); }, 5000);
+    $('text').addEventListener('input', () => { if (previewFor === $('tab').value) drawPreview(); });
 
     const submit = async () => {
         const text = $('text').value;
@@ -298,6 +394,7 @@
         tellDraft();
         render(!!fresh);
         if (S.configured) {
+            loadPreview(true);
             $('text').focus();
             window.fn.refreshTargets().then((s2) => { if (s2 && !s2.error) { S = s2; render(false); } });
         } else $('s-url').focus();

@@ -16,6 +16,9 @@ Press **Ctrl+Alt+N** (or the floating button) in any program, type a note, pick 
 ## Choosing the tab and heading
 The two pick lists open **inside the box** (not as a system drop-down), so they can never run off the bottom of the screen: the box grows to fit and is kept on the screen, and a long list scrolls. Click an entry, or use the arrow keys and Enter; typing letters jumps to the first entry that starts with them; Esc closes the list (a second Esc closes the box).
 
+## The note above the box
+Above the text box the box shows the chosen tab's note as it is on the website (with small copies of its pictures), so you can see where the note goes. Click a heading in it to put the note under that heading. What you type and the pictures you paste show in it, at the spot they will go; a note you've sent shows as waiting until the website has added it (a few seconds, while the website is open somewhere). The website shares the notes for this every time one changes.
+
 ## Favourites per program
 The app notes which program was in front when you opened the box (shown at the top: "Note for Visual Studio Code - file.js"). Every program has **its own** favourites and **its own** remembered choice - nothing is shared between programs.
 - **Add favourite for <program>** keeps the current tab + heading for that program; its favourites show as chips (x deletes one). Favourites made on the phone are not shown here.

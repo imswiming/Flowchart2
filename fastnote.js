@@ -576,10 +576,74 @@
             console.error('Publishing the fast-note targets failed:', err);
         }
     };
-    setInterval(() => { drainInbox(); }, 10000);
+    // ----- What each tab's note looks like, for the desktop box's panel -----
+    // <id>::fastnote-preview: every tab the desktop app can choose, its note (the
+    // notes' own text, pictures as their [[image:id]] markers) and a small copy of
+    // each picture in it. Kept apart from the targets so that row stays small, and
+    // only written when a note changed.
+    const thumbs = new Map(); // "type:id" -> small data URL
+    const thumbOf = async (a, type, id) => {
+        const key = `${type}:${id}`;
+        if (thumbs.has(key)) return thumbs.get(key);
+        const m = typeof a.findNotesMedia === 'function' ? a.findNotesMedia(type, id) : null;
+        const src = m && m.dataUrl;
+        let small = null;
+        if (typeof src === 'string' && src.startsWith('data:image/')) {
+            try { small = await a.compressImageDataUrl(src, { maxDim: 360, quality: 0.6 }); } catch (e) { small = null; }
+            // (A picture that couldn't be shrunk comes back whole: not sent.)
+            if (small && small.length > 200000) small = null;
+        }
+        thumbs.set(key, small);
+        return small;
+    };
+    let lastPreview = '';
+    let previewBusy = false;
+    const publishPreview = async () => {
+        const a = app();
+        if (previewBusy || !connected(a) || document.hidden) return;
+        previewBusy = true;
+        try {
+            const tabs = tabsInView(a);
+            if (!tabs.length) return;
+            const sig = tabs.map(e => `${e.scope}:${e.tab.id}:${(e.tab.content || '').length}:${e.tab.content || ''}`).join('\u0001');
+            if (sig === lastPreview) return;
+            const out = {};
+            let size = 0;
+            for (const e of tabs) {
+                const html = String(e.tab.content || '');
+                const media = {};
+                const re = /\[\[(image|drawing):([A-Za-z0-9_-]+)\]\]/g;
+                let m;
+                while ((m = re.exec(html))) {
+                    const k = `${m[1]}:${m[2]}`;
+                    if (k in media) continue;
+                    const t = await thumbOf(a, m[1], m[2]);
+                    if (t) { media[k] = t; size += t.length; }
+                }
+                size += html.length;
+                out[`${e.scope}:${e.tab.id}`] = { html, media };
+            }
+            // (A row the size of a few megabytes is too much to send every time.)
+            if (size > 3000000) return;
+            const res = await fetch(`${a.cloudProjectUrl}/rest/v1/${a.CLOUD_TABLE}`, {
+                method: 'POST',
+                headers: a.cloudHeaders({ 'Content-Type': 'application/json', 'Prefer': 'resolution=merge-duplicates,return=minimal' }),
+                body: JSON.stringify([{ id: `${a.cloudSyncId}::fastnote-preview`, updated_at: Date.now(), data: { chart: chartTitle(a), at: Date.now(), tabs: out } }])
+            });
+            if (res.ok) lastPreview = sig;
+        } catch (err) {
+            console.error('Publishing the fast-note preview failed:', err);
+        } finally {
+            previewBusy = false;
+        }
+    };
+    // Notes taken in from the desktop show in its panel straight away.
+    const drainThenPreview = async () => { await drainInbox(); publishPreview(); };
+
+    setInterval(() => { drainThenPreview(); }, 10000);
     setInterval(() => { publishTargets(); }, 30000);
-    setTimeout(() => { drainInbox(); publishTargets(); }, 6000);
-    document.addEventListener('visibilitychange', () => { if (!document.hidden) { drainInbox(); setTimeout(publishTargets, 3000); } });
+    setTimeout(() => { drainThenPreview(); publishTargets(); }, 6000);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) { drainThenPreview(); setTimeout(publishTargets, 3000); } });
 
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', setup); else setup();
 })();

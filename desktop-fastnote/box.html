@@ -44,6 +44,20 @@
   .status { font-size: 12px; min-height: 16px; color: #4cd9a8; }
   .status.err { color: #ff8a80; }
   .note { font-size: 12px; opacity: 0.8; line-height: 1.4; }
+  .preview { max-height: 260px; overflow-y: auto; padding: 6px 10px; border-radius: 8px; border: 1px solid rgba(127,127,127,0.45);
+    background: #1b212b; font-size: 13px; line-height: 1.4; }
+  .preview h4, .preview h5, .preview h6 { margin: 8px 0 3px; cursor: pointer; }
+  .preview h4 { font-size: 15px; } .preview h5 { font-size: 13.5px; opacity: 0.9; } .preview h6 { font-size: 13px; font-weight: 600; }
+  .preview h4:hover, .preview h5:hover { color: #ffcc00; }
+  .preview h4.target, .preview h5.target { color: #ffcc00; }
+  .preview p { margin: 2px 0; }
+  .preview ul, .preview ol { margin: 2px 0; padding-left: 20px; }
+  .preview ul.todo-list { list-style: none; padding-left: 4px; }
+  .preview img { max-width: 160px; max-height: 120px; border-radius: 4px; vertical-align: middle; margin: 2px 0; }
+  .preview mark { background: #ffe066; color: #1d2430; }
+  .preview .pending { margin: 4px 0; padding: 4px 8px; border: 1px dashed #ffcc00; border-radius: 6px; background: rgba(255,204,0,0.08); }
+  .preview .pending .tag { font-size: 11px; opacity: 0.7; }
+  .preview .empty { opacity: 0.6; font-style: italic; }
   .hidden { display: none !important; }
 </style>
 </head>
@@ -70,6 +84,8 @@
       <button id="add" class="add">Add note</button>
     </div>
     <div class="note hidden" id="hint">Corner mode: Enter adds the note, Esc cancels. Moving the mouse away closes the box only while it is empty.</div>
+    <!-- The chosen tab's note (from the website), with where this note will go -->
+    <div id="preview" class="preview hidden"></div>
     <textarea id="text" placeholder="Note... Enter adds it, Shift+Enter for a new line. Paste a picture with Ctrl+V."></textarea>
     <div id="pics" class="pics"></div>
     <div class="favs" id="favs"></div>

@@ -55,6 +55,13 @@ class Cloud {
         return row && row.data && Array.isArray(row.data.tabs) ? row.data : null;
     }
 
+    // What each tab's note looks like (the website publishes it for the box's panel):
+    // { chart, at, tabs: { key: { html, media: { 'image:id': dataUrl } } } }, or null.
+    async getPreview() {
+        const row = await this.getRow(this.rowId('fastnote-preview'));
+        return row && row.data && row.data.tabs && typeof row.data.tabs === 'object' ? row.data : null;
+    }
+
     // Keeps the interface settings and favourites the same on every PC. `mix(remoteData)` merges
     // them with this PC's copy (applying it here) and returns { data, changed }; if the merged
     // data differs from what is stored, it is written back - only if the row is still as read

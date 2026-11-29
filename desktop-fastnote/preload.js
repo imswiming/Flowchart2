@@ -4,6 +4,7 @@ const call = (name) => (arg) => ipcRenderer.invoke(name, arg);
 contextBridge.exposeInMainWorld('fn', {
     state: call('state'),
     refreshTargets: call('refresh-targets'),
+    preview: call('preview'),
     saveConfig: call('save-config'),
     sendCode: call('send-code'),
     verify: call('verify'),

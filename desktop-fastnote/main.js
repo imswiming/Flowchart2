@@ -312,6 +312,7 @@ const buildTrayMenu = () => {
 };
 
 // ----- Sending (with a queue for when there's no connection) -----
+const sentWaiting = []; // sent, not yet seen in the website's preview of the note
 let flushing = false;
 const flush = async () => {
     if (flushing || !queue.length || !cloud || !cloud.ready) return { ok: queue.length === 0 };
@@ -320,6 +321,9 @@ const flush = async () => {
     try {
         while (queue.length) {
             await cloud.addToInbox(queue[0]);
+            // Shown in the panel as waiting until the website has put it in the note.
+            sentWaiting.push(queue[0]);
+            if (sentWaiting.length > 20) sentWaiting.shift();
             queue.shift();
             saveQueue();
         }
@@ -372,6 +376,27 @@ const state = () => ({
 const handle = (name, fn) => ipcMain.handle(name, async (e, arg) => { try { return await fn(arg || {}); } catch (err) { return { error: err.message || String(err) }; } });
 
 handle('state', async () => { const s = state(); return s; });
+// The chosen tab's note for the box's panel, plus the notes sent to it that the website
+// hasn't taken in yet (shown as waiting). Fetched at most every few seconds.
+let previewCache = null;
+let previewAt = 0;
+handle('preview', async ({ tab, force }) => {
+    if (cloud && cloud.ready && (force || !previewCache || Date.now() - previewAt > 4000)) {
+        try { previewCache = await cloud.getPreview(); previewAt = Date.now(); } catch (e) { /* the last one */ }
+    }
+    const t = previewCache && previewCache.tabs && previewCache.tabs[tab];
+    // A sent note is in the note once a preview made after it has its first line.
+    const plain = s => String(s || '').replace(/<[^>]*>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&').replace(/\s+/g, ' ');
+    const inNote = (i) => {
+        const p = previewCache && previewCache.tabs && previewCache.tabs[i.tab];
+        if (!p || !(previewCache.at > i.at)) return false;
+        const first = String(i.text || '').split(/\n/).map(x => x.trim()).filter(Boolean)[0];
+        return first ? plain(p.html).includes(first.replace(/\s+/g, ' ')) : true;
+    };
+    for (let n = sentWaiting.length - 1; n >= 0; n--) if (inNote(sentWaiting[n])) sentWaiting.splice(n, 1);
+    const waiting = queue.concat(sentWaiting).filter(i => i && i.tab === tab).map(i => ({ text: i.text, heading: i.heading, images: i.images || [] }));
+    return { html: t ? t.html : null, media: t ? t.media || {} : {}, at: previewCache ? previewCache.at : 0, waiting };
+});
 handle('refresh-targets', async () => { await Promise.all([refreshTargets(), syncUi()]); return state(); });
 handle('save-config', async ({ url, key, syncId }) => {
     const u = checkProjectUrl(url);
