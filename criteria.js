@@ -230,6 +230,17 @@
                 return cn;
             });
             if (!G.group) G.group = { name: '', color: this.getPlaceholderColor(), _critG: 'g', _skipAutoPlaceholder: true };
+            // A new criterion still being named stays where it was put.
+            const pending = [];
+            let after = null;
+            (G.group.children || []).forEach((x) => {
+                if (x && x._critG === 'c') after = x._critId;
+                else if (x && !x._critG && !this.isPlaceholderNodeData(x)) pending.push({ x, after });
+            });
+            pending.forEach(({ x, after: a }) => {
+                const i = a ? critNodes.findIndex(n => n._critId === a) + 1 : 0;
+                critNodes.splice(i < 0 ? critNodes.length : i, 0, x);
+            });
             G.group.children = critNodes;
             // The top row keeps its "+" (before the group).
             const last = rest[rest.length - 1];
@@ -245,6 +256,35 @@
             const seen = new Set();
             const done = new Set();
             const spread = new Set();
+            // A node added beside the criteria (+ left / right of one) is a new
+            // criterion once it has a name, in that place in the list.
+            let prevId = null;
+            (G.group.children || []).forEach((cn) => {
+                if (!cn) return;
+                if (cn._critG === 'c') { prevId = cn._critId; return; }
+                if (cn._critG || this.isPlaceholderNodeData(cn)) return;
+                const name = plainName(cn.name).trim();
+                if (!name) return;
+                const c = Object.assign({ id: uid(), name }, String(cn.color || '').toLowerCase() === ASSUMP ? { color: ASSUMP } : {});
+                if (!Array.isArray(this.criteria)) this.criteria = [];
+                const at = prevId ? this.criteria.findIndex(x => x.id === prevId) + 1 : 0;
+                this.criteria.splice(at, 0, c);
+                cn._critG = 'c';
+                cn._critId = c.id;
+                cn.color = this.critColorOf(c);
+                G.crits.set(c.id, cn);
+                prevId = c.id;
+                try { this.syncPughCriteria(); } catch (e) { /* synced next time */ }
+            });
+            // Criteria moved left / right among themselves: the list follows.
+            const order = (G.group.children || []).filter(x => x && x._critG === 'c').map(x => x._critId);
+            const listed = (this.criteria || []).filter(c => order.includes(c.id));
+            if (listed.some((c, i) => c.id !== order[i])) {
+                const byId = new Map(this.criteria.map(c => [c.id, c]));
+                const rest = this.criteria.filter(c => !order.includes(c.id));
+                this.criteria = order.map(id => byId.get(id)).filter(Boolean).concat(rest);
+                try { this.syncPughCriteria(); } catch (e) { /* synced next time */ }
+            }
             (G.group.children || []).forEach((cn) => {
                 if (!cn || cn._critG !== 'c') return;
                 const crit = (this.criteria || []).find(x => x.id === cn._critId);
@@ -380,12 +420,38 @@
             }
             const data = d && d.data;
             const c = String((data && data.color) || '').toLowerCase();
-            b.style.display = data && (data._critId || c === YELLOW || c === ASSUMP) ? '' : 'none';
+            // Offered on any node (on an ordinary one it makes it a criterion).
+            b.style.display = data && !this.isPlaceholderNodeData(data) ? '' : 'none';
+            void c;
         },
 
         applyAssumptionCriterion() {
             const cur = this.nodeBeingEdited;
             if (!cur || !cur.data) return;
+            // An ordinary node: it becomes a global criterion (an assumption), moving
+            // into the criteria group; anything under it stays where it was.
+            const data = cur.data;
+            let inside = false;
+            for (let a = cur; a; a = a.parent) if (a.data && (a.data._critG || a.data._critId || a.data._critHost !== undefined || a.data._critTop)) inside = true;
+            if (!inside && cur.parent && !this._critView) {
+                const name = plainName(this.getNodeNameFromInput(ASSUMP)).trim();
+                if (!name || name === 'Assumption:') { this.showNotification('Name the node first.'); return; }
+                this.pushUndo();
+                const parent = cur.parent.data;
+                const field = parent._critOn ? '_critSaved' : parent._kbColView ? '_kbColSaved' : 'children';
+                const kids = Array.isArray(parent[field]) ? parent[field] : [];
+                const at = kids.indexOf(data);
+                const under = (data.children || []).filter(c => c && !this.isPlaceholderNodeData(c));
+                if (at >= 0) kids.splice(at, 1, ...under);
+                if (!Array.isArray(this.criteria)) this.criteria = [];
+                this.criteria.push({ id: uid(), name, color: ASSUMP });
+                try { this.syncPughCriteria(); } catch (e) { /* synced next time */ }
+                this.hideNodeEditPopup(false);
+                this.renderFlowchart(this.rootData);
+                this.autosave();
+                this.showNotification(`"${name}" is now a criterion (with the others, at the right).`);
+                return;
+            }
             this._suppressPopupHide = true;
             this.pushUndo();
             if (this.isPlaceholderNodeData(cur.data)) this.markNodeAsReal(cur.data);
@@ -533,7 +599,9 @@
             // criterion takes a child (a new option); a node's copy under it
             // takes children and siblings (new options) and can be deleted.
             if (data._critG === 'g') return { keep: ['⊟', '⊞'], addChild: false };
-            if (data._critG === 'c') return { keep: ['F', '⊟', '⊞'], addChild: true };
+            if (data._critG === 'c') return { keep: ['F', '⊟', '⊞'], addChild: true, sides: true };
+            // A new criterion being named, beside the others.
+            if (d.parent && d.parent.data && d.parent.data._critG === 'g') return { keep: ['⊟', '⊞'], addChild: false };
             if (data._critG === 'm') return { keep: ['F', '⊟', '⊞', '✕'], addChild: true, sides: true };
             if (data._critPivot) return { keep, addChild: false };
             // Column history (kanban.js): the column nodes take children, nothing else.
