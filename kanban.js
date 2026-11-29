@@ -4529,7 +4529,8 @@
                     editor = this.getActiveNotesTarget().editor;
                     const sel = editor && editor.model.document.selection;
                     if (sel && !sel.isCollapsed) {
-                        wasOn = sel.hasAttribute('highlight');
+                        // (Taking a highlight off adds nothing.)
+                        wasOn = editor.commands.get('highlight').value === 'yellowMarker';
                         for (const r of sel.getRanges()) for (const it of r.getItems()) if (it.is('$textProxy') || it.is('$text')) text += it.data;
                     }
                 }
