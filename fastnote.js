@@ -51,6 +51,10 @@
 
     const app = () => window.__flowchartApp;
 
+    // The menu's "Hide / Show quick note button" (phone menu only): kept on this device.
+    const HIDE_KEY = 'fast-note-button-hidden';
+    const buttonHidden = () => { try { return localStorage.getItem(HIDE_KEY) === '1'; } catch (e) { return false; } };
+
     // ----- Views: favourites and the last pick are kept per view -----
     const VIEW_NAMES = { flowchart: 'Flowchart', notes: 'Notes', questions: 'Questions', pugh: 'Pugh matrix', morph: 'Morph matrix', kanban: 'Kanban', gantt: 'Gantt', drawing: 'Drawing' };
     // Which view is on screen right now.
@@ -255,10 +259,20 @@
             if (!text.trim()) { ta.focus(); return; }
             const e = tabs.find(x => `${x.scope}:${x.tab.id}` === tabSel.value);
             if (!e) return;
+            try {
+                addNote(a, e, headSel.value, text);
+                // Make sure it really is in the note now (the note's text is what was typed, line by line).
+                const first = text.split(/\n/).map(l => l.trim()).filter(Boolean)[0] || '';
+                if (first && !String(e.tab.content || '').includes(esc(first))) throw new Error('the note did not end up in the tab');
+            } catch (err) {
+                console.error('Quick note failed:', err);
+                if (a.showNotification) a.showNotification(`The note could not be added: ${err.message}. Your text is still in the box.`, 6000);
+                return;
+            }
             saveLast(view, { tab: tabSel.value, heading: headSel.value });
-            addNote(a, e, headSel.value, text);
             closePop();
-            if (a.showNotification) a.showNotification(`Note added to "${clean(e.tab.name) || 'Note'}".`);
+            const where = headSel.value && headSel.value !== END ? ` under "${headSel.value.split('|').slice(1).join('|')}"` : '';
+            if (a.showNotification) a.showNotification(`Note added to "${clean(e.tab.name) || 'Note'}"${where}.`);
         };
         add.addEventListener('click', submit);
         cancel.addEventListener('click', closePop);
@@ -315,7 +329,7 @@
     function update() {
         if (!btn) return;
         const pop = document.getElementById('fast-note-pop');
-        btn.classList.toggle('fn-hidden', !!pop || typing() || keyboardUp());
+        btn.classList.toggle('fn-hidden', buttonHidden() || !!pop || typing() || keyboardUp());
     }
     const setup = () => {
         if (document.getElementById('fast-note-btn')) return;
@@ -327,6 +341,22 @@
         btn.addEventListener('mousedown', e => e.preventDefault());
         btn.addEventListener('click', (e) => { e.stopPropagation(); openPop(); });
         document.body.append(btn);
+        // The phone menu's item that shows or hides the button.
+        const mi = document.getElementById('hamburger-fast-note');
+        if (mi) {
+            const label = () => { mi.textContent = buttonHidden() ? '🗒 Show quick note button' : '🗒 Hide quick note button'; };
+            label();
+            mi.addEventListener('click', (e) => {
+                e.stopPropagation();
+                try { localStorage.setItem(HIDE_KEY, buttonHidden() ? '0' : '1'); } catch (err) { /* not kept */ }
+                label();
+                update();
+                const hb = document.getElementById('hamburger-menu');
+                const dd = document.getElementById('hamburger-dropdown');
+                if (hb) hb.classList.remove('active');
+                if (dd) dd.classList.remove('open');
+            });
+        }
         document.addEventListener('focusin', () => setTimeout(update, 0));
         document.addEventListener('focusout', () => setTimeout(update, 0));
         if (window.visualViewport) window.visualViewport.addEventListener('resize', update);
