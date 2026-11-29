@@ -59,17 +59,27 @@
 
     // ----- Views: favourites and the last pick are kept per view -----
     const VIEW_NAMES = { flowchart: 'Flowchart', notes: 'Notes', questions: 'Questions', pugh: 'Pugh matrix', morph: 'Morph matrix', kanban: 'Kanban', gantt: 'Gantt', drawing: 'Drawing' };
+    // Where the last click (or tap) was: in the left panel, or anywhere else. (A click on the quick note itself
+    // doesn't count.)
+    let lastClick = 'chart';
+    document.addEventListener('pointerdown', (e) => {
+        const t = e.target;
+        if (!t || !t.closest || t.closest('#fast-note-btn, #fast-note-pop')) return;
+        lastClick = t.closest('#reflection-panel, #notes-panel-body, #notes-resize-handle') ? 'panel' : 'chart';
+    }, true);
     // Which view is on screen right now.
     const currentView = (a) => {
         const ov = document.getElementById('drawing-overlay');
         if (ov && getComputedStyle(ov).display !== 'none') return 'drawing';
         if (document.body.classList.contains('gantt-mode')) return 'gantt';
         if (document.body.classList.contains('kanban-mode')) return 'kanban';
-        // On a wide screen the Notes / Pugh / Morph / Questions panel sits beside the flowchart, which is still the
-        // view - only a phone shows them as views of their own.
-        if (!isPhone()) return 'flowchart';
+        const full = document.getElementById('notes-fullscreen-overlay');
+        if (full && getComputedStyle(full).display !== 'none') return 'notes';
         const mode = a && a._leftPanelMode;
         const open = mode === 'pugh' ? a._pughPanelActive : mode === 'morph' ? a._morphPanelActive : mode === 'notes' ? a._notesTabActive : (a && a._reflectionPanelActive);
+        // On a wide screen that panel (Notes / Pugh / Morph / Questions) sits beside the flowchart: which one you are
+        // in is wherever you last clicked. A phone shows them one at a time, as views of their own.
+        if (!isPhone() && lastClick !== 'panel') return 'flowchart';
         if (open) return VIEW_NAMES[mode] ? mode : 'questions';
         return 'flowchart';
     };
