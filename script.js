@@ -8743,13 +8743,17 @@ class FlowchartViewer {
             }
         };
         let t = null;
+        // A search marks every match in the note, which is slow on a phone: there it
+        // waits until typing pauses, and for two letters at least.
+        const phone = window.matchMedia('(max-width: 600px), (pointer: coarse)').matches;
         input.addEventListener('input', () => {
             clearTimeout(t);
             t = setTimeout(() => {
-                if (input.value) editor.execute('find', input.value, { matchCase: false, wholeWords: false });
+                const q = input.value;
+                if (q && (!phone || q.trim().length >= 2)) editor.execute('find', q, { matchCase: false, wholeWords: false });
                 else { const st = state(); if (st) st.clear(editor.model); }
                 show();
-            }, 150);
+            }, phone ? 600 : 150);
         });
         const step = (dir) => { if (!input.value) return; editor.execute(dir > 0 ? 'findNext' : 'findPrevious'); show(); };
         const close = () => { const st = state(); if (st) st.clear(editor.model); bar.remove(); };
