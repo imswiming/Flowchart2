@@ -2042,7 +2042,12 @@
                 const cb = el('input', { type: 'checkbox', checked: item.done, title: item.done ? 'Done - untick' : 'Tick off' });
                 cb.addEventListener('change', () => { item.done = cb.checked; commit(); });
                 // An assumption item (its node made Pink) reads red, as in the notes.
-                const tx = el('input', { class: 'kb-cl-text' + (item.done ? ' done' : ''), type: 'text', value: item.text, style: /^Assumption: /.test(item.text) ? 'color:#d42a2a;' : null });
+                // A box that wraps long text (growing to fit) rather than one line.
+                const tx = el('textarea', { class: 'kb-cl-text kb-cl-wrap' + (item.done ? ' done' : ''), rows: '1', style: /^Assumption: /.test(item.text) ? 'color:#d42a2a;' : null });
+                tx.value = item.text;
+                const fit = () => { tx.style.height = 'auto'; tx.style.height = `${tx.scrollHeight}px`; };
+                tx.addEventListener('input', fit);
+                requestAnimationFrame(fit);
                 tx.addEventListener('keydown', (e) => {
                     if (e.key === 'Enter') { e.preventDefault(); tx.blur(); }
                     if (e.key === 'Escape') { tx.value = item.text; tx.blur(); }
