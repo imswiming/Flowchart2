@@ -409,6 +409,11 @@ const NODE_BTN_ICONS = {
     '↩': { title: 'Back to the flowchart', tone: 'yellow', text: '↩️' }
 };
 
+// The flowchart icon (as the notes' Flowchart button draws it), for buttons and
+// labels that say "flowchart" (gantt.js, kanban.js).
+window.FLOW_ICON_SVG = '<svg viewBox="0 0 24 24" width="1.05em" height="1.05em" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-0.15em" aria-hidden="true"><rect x="9" y="3" width="6" height="5" rx="1"/><rect x="3" y="16" width="6" height="5" rx="1"/><rect x="15" y="16" width="6" height="5" rx="1"/><path d="M12 8v4M6 16v-2h12v2"/></svg>';
+window.flowIconLabel = (elm, text) => { elm.innerHTML = window.FLOW_ICON_SVG + (text ? ' ' : ''); if (text) elm.append(text); return elm; };
+
 const FlowchartMerge = (() => {
     const isObj = v => v !== null && typeof v === 'object' && !Array.isArray(v);
     const clone = v => (v === undefined ? undefined : JSON.parse(JSON.stringify(v)));

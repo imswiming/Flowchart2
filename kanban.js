@@ -1088,9 +1088,9 @@
             const chart = document.getElementById('flowchart');
             if (view) view.style.display = want ? 'flex' : 'none';
             if (chart) chart.style.display = want ? 'none' : '';
-            document.querySelectorAll('#kanban-btn, #hamburger-kanban').forEach((b) => { b.textContent = want ? '🔀 Flowchart' : '📋 Kanban'; });
+            document.querySelectorAll('#kanban-btn, #hamburger-kanban').forEach((b) => { if (want) window.flowIconLabel(b, 'Flowchart'); else b.textContent = '📋 Kanban'; });
             const top = document.getElementById('top-kanban-btn');
-            if (top) { top.textContent = want ? '🔀' : '📋'; top.title = want ? 'Back to the flowchart' : 'Kanban board'; }
+            if (top) { if (want) window.flowIconLabel(top, ''); else top.textContent = '📋'; top.title = want ? 'Back to the flowchart' : 'Kanban board'; }
             if (want) {
                 // The card to show: the selected flowchart node's card, or the card
                 // whose heading the cursor is under in the Kanban notes.
@@ -1186,7 +1186,7 @@
                     this.kanban ? btn('🖼', 'Photos: the selected card\'s, or every photo by label', () => this.kbTogglePhotos(), 'kb-photos-btn') : null,
                     this.kanban ? btn('🌳', 'Open the Kanban branch of the flowchart', () => this.showKanbanCardInFlowchart(null)) : null,
                     this.kanban ? btn('⋯', 'Board: templates, add cards from the Gantt chart or flowchart', () => this.openKanbanBoardMenu()) : null,
-                    btn('🔀 Flowchart', 'Back to the flowchart', () => this.toggleKanbanMode(false))));
+                    window.flowIconLabel(btn('', 'Back to the flowchart', () => this.toggleKanbanMode(false)), 'Flowchart')));
         },
 
         buildKanbanEmpty() {
@@ -1204,7 +1204,7 @@
                     el('b', { text: '📅 From the Gantt chart' }), el('span', { text: 'A card for each task, finished ones already in Done.' })));
             }
             grid.append(el('button', { class: 'kb-template', type: 'button', onclick: () => this.importKanbanFromFlowchart() },
-                el('b', { text: '🔀 From the flowchart' }), el('span', { text: 'A card for each end node, labelled with its branch.' })));
+                window.flowIconLabel(el('b'), 'From the flowchart'), el('span', { text: 'A card for each end node, labelled with its branch.' })));
             box.append(grid);
             return box;
         },
@@ -4148,7 +4148,7 @@
                     el('b', { text: '📅 From the Gantt chart' }), el('span', { text: 'A card for each task.' })));
             }
             p.body.append(el('button', { class: 'kb-template wide', type: 'button', onclick: () => { p.close(); this.importKanbanFromFlowchart(); } },
-                el('b', { text: '🔀 From the flowchart' }), el('span', { text: 'A card for each end node not already on the board.' })));
+                window.flowIconLabel(el('b'), 'From the flowchart'), el('span', { text: 'A card for each end node not already on the board.' })));
             p.body.append(el('label', { class: 'cs-label', text: 'Start over from a template (replaces the board)' }));
             Object.entries(TEMPLATES).forEach(([key, tpl]) => {
                 p.body.append(el('button', { class: 'kb-template wide', type: 'button', onclick: async () => { if (await this.applyKanbanTemplate(key)) p.close(); } },

@@ -498,10 +498,10 @@
             if (view) view.style.display = want ? 'flex' : 'none';
             if (chart) chart.style.display = want ? 'none' : '';
             document.querySelectorAll('#gantt-btn, #hamburger-gantt').forEach((b) => {
-                b.textContent = want ? '🔀 Flowchart' : '📅 Gantt';
+                if (want) window.flowIconLabel(b, 'Flowchart'); else b.textContent = '📅 Gantt';
             });
             const top = document.getElementById('top-gantt-btn');
-            if (top) { top.textContent = want ? '🔀' : '📅'; top.title = want ? 'Back to the flowchart' : 'Gantt chart'; }
+            if (top) { if (want) window.flowIconLabel(top, ''); else top.textContent = '📅'; top.title = want ? 'Back to the flowchart' : 'Gantt chart'; }
             if (want) {
                 // A flowchart node left selected must not be deleted by keys
                 // pressed in the Gantt view.
@@ -786,7 +786,7 @@
             const item = this.flowchartList && this.flowchartList[this.currentSlotIndex];
             const bar = el('div', { class: 'gantt-toolbar' },
                 el('div', { class: 'gantt-title', text: `📅 ${item ? item.title : 'Gantt chart'}` }),
-                btn('🔀 Flowchart', 'Back to the flowchart', () => this.toggleGanttMode(false)),
+                window.flowIconLabel(btn('', 'Back to the flowchart', () => this.toggleGanttMode(false)), 'Flowchart'),
                 btn('↩', 'Undo (Ctrl+Z)', () => this.undoGantt(), (this._ganttUndo && this._ganttUndo.length) ? '' : 'disabled'),
                 btn('↪', 'Redo (Ctrl+Shift+Z)', () => this.redoGantt(), (this._ganttRedo && this._ganttRedo.length) ? '' : 'disabled'),
                 btn('+ Task', 'Add a main task', () => this.newGanttTask('task', null), 'primary'),
