@@ -10134,29 +10134,63 @@ class FlowchartViewer {
         if (root) {
             const remember = (e) => {
                 // Runs after CKEditor's own copy/cut handler, which has by now put
-                // the formatted version on the clipboard.
+                // the formatted version on the clipboard. Kept: the note's own form
+                // of what was copied (pictures and drawings as they are stored) and
+                // each line's indent, so a paste comes out exactly as it was copied.
                 const dt = e.clipboardData;
                 if (!dt) return;
-                const html = dt.getData('text/html');
                 const plain = norm(dt.getData('text/plain'));
-                if (html && plain.length >= 6) this._notesClip = { html, plain, at: Date.now() };
+                let html = dt.getData('text/html');
+                let blocks = null;
+                try {
+                    const sel = editor.model.document.selection;
+                    html = editor.data.stringify(editor.model.getSelectedContent(sel)) || html;
+                    blocks = Array.from(sel.getSelectedBlocks()).map(b => ({
+                        list: b.hasAttribute('listItemId'),
+                        indent: b.getAttribute('listIndent') || 0,
+                        extra: b.getAttribute('noteExtraIndent') || 0
+                    }));
+                } catch (err) { /* the clipboard's version */ }
+                if (html && (plain.length || /\[\[(image|drawing):/.test(html))) this._notesClip = { html, plain, blocks, at: Date.now() };
             };
             root.addEventListener('copy', remember);
             root.addEventListener('cut', remember);
         }
-        const insertRemembered = (plainText) => {
+        const insertRemembered = (plainText, minLen = 6) => {
             const clip = this._notesClip;
-            if (!clip || norm(plainText).length < 6 || norm(plainText) !== clip.plain) return false;
+            if (!clip || norm(plainText) !== clip.plain) return false;
+            // (Only pictures / drawings copied: no text to match, so it must be recent.)
+            const picsOnly = clip.plain === '' && /\[\[(image|drawing):/.test(clip.html) && Date.now() - clip.at < 10 * 60000;
+            if (norm(plainText).length < minLen && !picsOnly) return false;
             const view = editor.data.processor.toView(clip.html);
             const model = editor.data.toModel(view);
-            editor.model.change(() => editor.model.insertContent(model));
+            editor.model.change((writer) => {
+                const range = editor.model.insertContent(model);
+                // Each line back at the indent it was copied at (not shifted to
+                // where it was pasted) - when the lines line up one to one.
+                const want = clip.blocks;
+                if (!want || !range) return;
+                const got = [];
+                for (const item of range.getItems({ shallow: false })) {
+                    if (item.is('element') && editor.model.schema.isBlock(item) && !got.includes(item)) got.push(item);
+                }
+                if (got.length !== want.length) return;
+                got.forEach((b, i) => {
+                    const w = want[i];
+                    if (w.list && b.hasAttribute('listItemId')) writer.setAttribute('listIndent', w.indent, b);
+                    if (w.extra) writer.setAttribute('noteExtraIndent', w.extra, b);
+                    else if (b.hasAttribute('noteExtraIndent')) writer.removeAttribute('noteExtraIndent', b);
+                });
+            });
             return true;
         };
-        // A paste event that carries no formatting.
+        // A paste of what was copied here (with or without formatting): exactly as copied.
         editor.editing.view.document.on('clipboardInput', (evt, data) => {
             const dt = data.dataTransfer;
-            if (!dt || dt.getData('text/html')) return;
-            if (insertRemembered(dt.getData('text/plain'))) {
+            if (!dt) return;
+            // (Pictures pasted from outside go through handleNotesPaste.)
+            if (dt.files && dt.files.length) return;
+            if (insertRemembered(dt.getData('text/plain'), 1)) {
                 evt.stop();
                 if (data.preventDefault) data.preventDefault();
             }
