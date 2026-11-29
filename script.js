@@ -11899,6 +11899,12 @@ class FlowchartViewer {
                 // aspect ratio (letterboxed/centered) rather than stretching it to
                 // exactly fill the canvas - matters for drawings saved before this
                 // fixed-resolution canvas existed, which may have any aspect ratio.
+                // A drawing made bigger (the + on the edges) opens at its own size.
+                if (img.width > DRAWING_CANVAS_W || img.height > DRAWING_CANVAS_H) {
+                    this.resizeDrawingCanvas(Math.min(4000, Math.max(DRAWING_CANVAS_W, img.width)), Math.min(4000, Math.max(DRAWING_CANVAS_H, img.height)), 0, 0, true);
+                    ctx.fillStyle = '#ffffff';
+                    ctx.fillRect(0, 0, canvas.width, canvas.height);
+                }
                 const loadFitScale = Math.min(canvas.width / img.width, canvas.height / img.height);
                 const drawW = img.width * loadFitScale;
                 const drawH = img.height * loadFitScale;
@@ -11908,6 +11914,66 @@ class FlowchartViewer {
             };
             img.src = existingSrc;
         }
+        this.ensureDrawingExtendButtons();
+    }
+
+    // The canvas a new size (w x h), what's drawn moved by (dx, dy) - kept unless
+    // `blank` - and shown fitted to the screen again.
+    resizeDrawingCanvas(w, h, dx, dy, blank) {
+        const canvas = this.drawingCanvas;
+        const ctx = this._drawingCtx;
+        const state = this._drawingState;
+        const old = blank ? null : ctx.getImageData(0, 0, canvas.width, canvas.height);
+        canvas.width = w;
+        canvas.height = h;
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, w, h);
+        if (old) ctx.putImageData(old, dx, dy);
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        const fitScale = Math.max(0.05, Math.min((window.innerWidth - 24) / w, (window.innerHeight - 140) / h));
+        canvas.style.width = Math.round(w * fitScale) + 'px';
+        canvas.style.height = Math.round(h * fitScale) + 'px';
+        state.fitScale = fitScale;
+        // Earlier steps were the old size: undo starts again from here.
+        state.undoStack = [];
+        state.redoStack = [];
+        if (this._drawingHelpers && this._drawingHelpers.updateSizeIndicator) this._drawingHelpers.updateSizeIndicator();
+    }
+
+    // A + on each edge of the drawing screen: the canvas grows that way.
+    extendDrawingCanvas(side) {
+        const canvas = this.drawingCanvas;
+        const STEP = 400;
+        const MAX = 4000;
+        const w = canvas.width;
+        const h = canvas.height;
+        const grow = side === 'left' || side === 'right' ? [Math.min(MAX, w + STEP), h] : [w, Math.min(MAX, h + STEP)];
+        if (grow[0] === w && grow[1] === h) { this.showNotification('The drawing is as big as it can be.'); return; }
+        this.resizeDrawingCanvas(grow[0], grow[1], side === 'left' ? grow[0] - w : 0, side === 'top' ? grow[1] - h : 0);
+    }
+
+    ensureDrawingExtendButtons() {
+        if (!this.drawingOverlay || this.drawingOverlay.querySelector('.drawing-extend-btn')) return;
+        const spots = {
+            left: 'left:6px; top:50%; transform:translateY(-50%);',
+            right: 'right:6px; top:50%; transform:translateY(-50%);',
+            top: 'top:70px; left:50%; transform:translateX(-50%);',
+            bottom: 'bottom:78px; left:50%; transform:translateX(-50%);'
+        };
+        Object.entries(spots).forEach(([side, pos]) => {
+            const b = document.createElement('button');
+            b.type = 'button';
+            b.className = 'drawing-extend-btn';
+            b.textContent = '+';
+            b.title = `Make the drawing bigger to the ${side}`;
+            b.style.cssText = `position:absolute; ${pos} z-index:20; width:34px; height:34px; border-radius:50%; border:1px solid rgba(0,0,0,0.25); background:rgba(255,255,255,0.92); color:#1d2430; font:bold 20px Arial,sans-serif; cursor:pointer; box-shadow:0 2px 8px rgba(0,0,0,0.25); padding:0;`;
+            ['pointerdown', 'mousedown', 'touchstart'].forEach(t => b.addEventListener(t, e => e.stopPropagation()));
+            b.addEventListener('click', (e) => { e.stopPropagation(); this.extendDrawingCanvas(side); });
+            this.drawingOverlay.appendChild(b);
+        });
     }
 
     async closeDrawingOverlay(save) {
@@ -11915,7 +11981,8 @@ class FlowchartViewer {
         const state = this._drawingState;
 
         if (save) {
-            const dataUrl = await this.compressImageDataUrl(this.drawingCanvas.toDataURL('image/png'));
+            // (Up to the biggest a drawing can be made, so an enlarged one keeps its size.)
+            const dataUrl = await this.compressImageDataUrl(this.drawingCanvas.toDataURL('image/png'), { maxDim: 4000 });
 
             if (state.nodeTarget) {
                 const target = state.nodeTarget;
