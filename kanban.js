@@ -4300,7 +4300,8 @@
             const ab = el('button', { class: 'notes-toolbar-btn nt-assumption', type: 'button', text: 'A!', title: 'Assumption - in a card\'s notes: an assumption checklist item (and node in the flowchart); elsewhere an "Assumption:" bullet', style: 'color:#e75480; font-weight:bold;' });
             ab.addEventListener('mousedown', e => e.preventDefault());
             ab.addEventListener('click', () => this.kbNotesAssumption());
-            row.appendChild(ab);
+            // Before the undo / redo group, which stays last.
+            row.insertBefore(ab, row.querySelector('.notes-toolbar-tail'));
             return row;
         };
     }

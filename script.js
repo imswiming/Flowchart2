@@ -7552,7 +7552,8 @@ class FlowchartViewer {
                 if (this._ganttMode && typeof this.toggleGanttMode === 'function') this.toggleGanttMode(false);
             }
         };
-        tail.appendChild(makeBtn('card', 'Kanban board', 'notes-mobile-only', () => toView(true)));
+        // (Its own icon: the card icon is the "line to a card" button's.)
+        tail.appendChild(makeBtn('📋', 'Kanban board', 'notes-mobile-only', () => toView(true)));
         tail.appendChild(makeBtn('flowchart', 'Flowchart', 'notes-mobile-only', () => toView(false)));
         tail.appendChild(makeBtn('\u21A9', 'Undo', 'notes-undo-btn', () => this.undoNotesEdit()));
         tail.appendChild(makeBtn('\u21AA', 'Redo', 'notes-redo-btn', () => this.redoNotesEdit()));
@@ -7787,6 +7788,10 @@ class FlowchartViewer {
     // visit to each is as quick as every later one.
     schedulePrewarm(delay = 2500) {
         clearTimeout(this._notesPrewarmTimer);
+        // Not on phones: building an editor there holds up the screen for a second
+        // or two (the freeze a couple of seconds after opening notes). Each note's
+        // editor is built when it's opened instead.
+        if (window.matchMedia('(max-width: 600px), (pointer: coarse)').matches) return;
         this._notesPrewarmTimer = setTimeout(() => this.prewarmNextEmbeddedEditor(), delay);
     }
 

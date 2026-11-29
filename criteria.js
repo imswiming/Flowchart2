@@ -1287,10 +1287,11 @@
     if (origToolbar) {
         proto.buildNotesToolbar = function (...args) {
             const row = origToolbar.apply(this, args);
-            if (row && row.appendChild) row.appendChild(el('button', {
+            // (Before the undo / redo group, which stays last.)
+            if (row && row.insertBefore) row.insertBefore(el('button', {
                 class: 'notes-toolbar-btn nt-crit-compare', type: 'button', text: '🎯', title: 'Add this comparison to the note, where the cursor is',
                 onmousedown: e => e.preventDefault(), onclick: () => this.insertCritComparison()
-            }));
+            }), row.querySelector('.notes-toolbar-tail'));
             return row;
         };
     }
