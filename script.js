@@ -4446,8 +4446,22 @@ class FlowchartViewer {
         this.autosave();
     }
 
+    // A copy of the tree (for undo): every object and list is new, but text is
+    // shared, not duplicated - a node's photo is megabytes of text, and the JSON
+    // round trip copied all of it for every undo step (hundreds of MB on a big
+    // chart, slow to make and to clear away). Text can't be changed in place, so
+    // sharing it is safe. Same result as the JSON copy otherwise (functions and
+    // undefined values are left out).
     cloneData(data) {
-        return JSON.parse(JSON.stringify(data));
+        const copy = (v) => {
+            if (v === null || typeof v !== 'object') return (typeof v === 'function' || v === undefined) ? undefined : v;
+            if (Array.isArray(v)) return v.map(x => { const c = copy(x); return c === undefined ? null : c; });
+            if (typeof v.toJSON === 'function') return JSON.parse(JSON.stringify(v));
+            const out = {};
+            Object.keys(v).forEach((k) => { const c = copy(v[k]); if (c !== undefined) out[k] = c; });
+            return out;
+        };
+        return copy(data);
     }
 
     pushUndo() {
