@@ -7844,10 +7844,11 @@ class FlowchartViewer {
     // visit to each is as quick as every later one.
     schedulePrewarm(delay = 2500) {
         clearTimeout(this._notesPrewarmTimer);
-        // Not on phones: building an editor there holds up the screen for a second
-        // or two (the freeze a couple of seconds after opening notes). Each note's
-        // editor is built when it's opened instead.
-        if (window.matchMedia('(max-width: 600px), (pointer: coarse)').matches) return;
+        // Switched off everywhere: building a note's editor in the background held up
+        // the whole page - 6.5 seconds for one note of a big flowchart, a few seconds
+        // after loading or switching flowcharts. Each note's editor is built when
+        // it's opened instead.
+        return;
         this._notesPrewarmTimer = setTimeout(() => this.prewarmNextEmbeddedEditor(), delay);
     }
 
