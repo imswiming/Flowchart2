@@ -1142,7 +1142,7 @@ class FlowchartViewer {
         this.kanban = null;
         this.criteria = [];
         this.criteriaOptions = [];
-        this.fastNoteFavs = [];
+        this.fastNoteFavs = []; this.fastNoteLast = {};
         this.events = [];
         if (typeof this.setupGantt === 'function') this.setupGantt();
 
@@ -2924,7 +2924,7 @@ class FlowchartViewer {
                             this.kanban = null;
                             this.criteria = [];
                             this.criteriaOptions = [];
-                            this.fastNoteFavs = [];
+                            this.fastNoteFavs = []; this.fastNoteLast = {};
                             this.events = [];
                             this.renderFlowchart(this.getSampleData());
                             this.currentSlotIndex = 0;
@@ -2972,7 +2972,7 @@ class FlowchartViewer {
         this.kanban = null;
         this.criteria = [];
         this.criteriaOptions = [];
-        this.fastNoteFavs = [];
+        this.fastNoteFavs = []; this.fastNoteLast = {};
         this.events = [];
 
         const defaultData = {
@@ -3107,6 +3107,14 @@ class FlowchartViewer {
                 this.criteria = typeof this.sanitizeCriteria === 'function' ? this.sanitizeCriteria(parsed.criteria) : [];
                 this.criteriaOptions = typeof this.sanitizeCriteriaOptions === 'function' ? this.sanitizeCriteriaOptions(parsed.criteriaOptions) : [];
                 this.fastNoteFavs = (Array.isArray(parsed.fastNoteFavs) ? parsed.fastNoteFavs : []).filter(x => x && typeof x.id === 'string' && typeof x.tab === 'string').map(x => (typeof x.view === 'string' && x.view ? { id: x.id, tab: x.tab, heading: typeof x.heading === 'string' ? x.heading : '', view: x.view } : { id: x.id, tab: x.tab, heading: typeof x.heading === 'string' ? x.heading : '' }));
+                // The last tab/heading the quick note used, per view (fastnote.js).
+                this.fastNoteLast = {};
+                if (parsed.fastNoteLast && typeof parsed.fastNoteLast === 'object' && !Array.isArray(parsed.fastNoteLast)) {
+                    Object.keys(parsed.fastNoteLast).forEach((k) => {
+                        const v = parsed.fastNoteLast[k];
+                        if (v && typeof v.tab === 'string' && typeof v.heading === 'string') this.fastNoteLast[k] = { tab: v.tab, heading: v.heading, at: Number(v.at) || 0 };
+                    });
+                }
                 this.events = typeof this.sanitizeEvents === 'function' ? this.sanitizeEvents(parsed.events) : [];
                 // Legacy saves (from before Notes became a rich-text editor) store a
                 // plain-text bullet/checklist format that never starts with "<" -
@@ -13047,6 +13055,7 @@ class FlowchartViewer {
             criteriaOptions: typeof this.leanCriteriaOptions === 'function' ? this.leanCriteriaOptions() : undefined,
             // Fast-note favourites (fastnote.js): a tab and heading each.
             fastNoteFavs: (this.fastNoteFavs && this.fastNoteFavs.length) ? this.fastNoteFavs : undefined,
+            fastNoteLast: (this.fastNoteLast && Object.keys(this.fastNoteLast).length) ? this.fastNoteLast : undefined,
             // Events and their reminders (events.js).
             events: (this.events && this.events.length) ? this.events : undefined
         }, null, 2);

@@ -3,7 +3,7 @@
 // only while typing or while the on-screen keyboard is up). It opens a box to
 // type a note in, and pickers for which note tab it goes in (only tabs shown in
 // the notes' tab bar) and which heading in it (a Title or Subtitle, or the end).
-// The note goes at the top, straight under that heading. Phones only. The last tab and heading are
+// The note goes at the top, straight under that heading. Phones and the wide site. The last tab and heading are
 // remembered for the next note - for each view (flowchart, Kanban, Gantt, Notes, drawing...) on its
 // own, and favourites can be kept for one view or for all of them.
 (function () {
@@ -22,8 +22,8 @@
             box-shadow: none; display: flex; align-items: center; justify-content: center; padding: 0; user-select: none; }
         html.theme-paper #fast-note-btn { border-color: #cfc4a9; background: rgba(0,0,0,0.05); color: #2b2b27; }
         #fast-note-btn.fn-hidden { display: none; }
-        /* Phones only. */
-        @media (min-width: 601px) { #fast-note-btn, #fast-note-pop { display: none !important; } }
+        /* On a wide screen the button sits at the bottom right (the left side is the notes panel). */
+        @media (min-width: 601px) { #fast-note-btn { left: auto; right: 14px; bottom: 14px; } }
         #fast-note-pop { position: fixed; top: 0; left: 50%; transform: translateX(-50%); z-index: ${Z}; width: min(360px, calc(100vw - 16px));
             max-height: 100vh; overflow-y: auto; box-sizing: border-box; overscroll-behavior: contain;
             padding: 8px 12px 12px; padding-top: max(8px, env(safe-area-inset-top)); border-radius: 0 0 12px 12px; background: var(--panel-bg, #222833); color: var(--text, #e6eef8);
@@ -52,8 +52,10 @@
     const app = () => window.__flowchartApp;
 
     // The menu's "Hide / Show quick note button" (phone menu only): kept on this device.
-    const HIDE_KEY = 'fast-note-button-hidden';
-    const buttonHidden = () => { try { return localStorage.getItem(HIDE_KEY) === '1'; } catch (e) { return false; } };
+    // On a phone it is the phone menu's item, on a wide screen the ☰ menu's; each screen size keeps its own choice.
+    const isPhone = () => window.matchMedia('(max-width: 600px)').matches;
+    const hideKey = () => (isPhone() ? 'fast-note-button-hidden' : 'fast-note-button-hidden-wide');
+    const buttonHidden = () => { try { return localStorage.getItem(hideKey()) === '1'; } catch (e) { return false; } };
 
     // ----- Views: favourites and the last pick are kept per view -----
     const VIEW_NAMES = { flowchart: 'Flowchart', notes: 'Notes', questions: 'Questions', pugh: 'Pugh matrix', morph: 'Morph matrix', kanban: 'Kanban', gantt: 'Gantt', drawing: 'Drawing' };
@@ -106,8 +108,14 @@
     };
     // The last tab/heading used: for the view asked about if there is one, else the last overall.
     const VIEWS_LAST_KEY = 'fast-note-last-views';
+    // Kept in the flowchart's own data (fastNoteLast), so it syncs with everything else; what an earlier
+    // version kept in this browser is used until there is something there.
     const readLast = (view) => {
         try {
+            const a = app();
+            const synced = (a && a.fastNoteLast) || {};
+            if (view && synced[view] && synced[view].tab) return synced[view];
+            if (synced.any && synced.any.tab) return synced.any;
             const byView = JSON.parse(localStorage.getItem(VIEWS_LAST_KEY) || 'null') || {};
             if (view && byView[view]) return byView[view];
             return JSON.parse(localStorage.getItem(LAST_KEY) || 'null') || {};
@@ -115,6 +123,13 @@
     };
     const saveLast = (view, pick) => {
         try {
+            const a = app();
+            if (a) {
+                const at = Date.now();
+                a.fastNoteLast = Object.assign({}, a.fastNoteLast, { [view]: { tab: pick.tab, heading: pick.heading, at }, any: { tab: pick.tab, heading: pick.heading, at } });
+                if (typeof a.autosave === 'function') a.autosave();
+                if (typeof a.scheduleCloudPush === 'function') a.scheduleCloudPush();
+            }
             const byView = JSON.parse(localStorage.getItem(VIEWS_LAST_KEY) || 'null') || {};
             byView[view] = pick;
             localStorage.setItem(VIEWS_LAST_KEY, JSON.stringify(byView));
@@ -170,7 +185,7 @@
         const pop = document.createElement('div');
         pop.id = 'fast-note-pop';
         const ta = document.createElement('textarea');
-        ta.placeholder = 'Note...';
+        ta.placeholder = isPhone() ? 'Note...' : 'Note... Enter adds it, Shift+Enter for a new line.';
         const tabSel = document.createElement('select');
         tabs.forEach((e) => {
             const o = document.createElement('option');
@@ -278,6 +293,7 @@
         cancel.addEventListener('click', closePop);
         ta.addEventListener('keydown', (e) => {
             if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); submit(); }
+            else if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && !isPhone()) { e.preventDefault(); submit(); }
             if (e.key === 'Escape') { e.preventDefault(); closePop(); }
             e.stopPropagation();
         });
@@ -329,7 +345,7 @@
     function update() {
         if (!btn) return;
         const pop = document.getElementById('fast-note-pop');
-        btn.classList.toggle('fn-hidden', buttonHidden() || !!pop || typing() || keyboardUp());
+        btn.classList.toggle('fn-hidden', buttonHidden() || !!pop || (isPhone() && (typing() || keyboardUp())));
     }
     const setup = () => {
         if (document.getElementById('fast-note-btn')) return;
@@ -342,21 +358,23 @@
         btn.addEventListener('click', (e) => { e.stopPropagation(); openPop(); });
         document.body.append(btn);
         // The phone menu's item that shows or hides the button.
-        const mi = document.getElementById('hamburger-fast-note');
-        if (mi) {
-            const label = () => { mi.textContent = buttonHidden() ? '🗒 Show quick note button' : '🗒 Hide quick note button'; };
-            label();
-            mi.addEventListener('click', (e) => {
-                e.stopPropagation();
-                try { localStorage.setItem(HIDE_KEY, buttonHidden() ? '0' : '1'); } catch (err) { /* not kept */ }
-                label();
-                update();
-                const hb = document.getElementById('hamburger-menu');
-                const dd = document.getElementById('hamburger-dropdown');
-                if (hb) hb.classList.remove('active');
-                if (dd) dd.classList.remove('open');
-            });
-        }
+        const items = [document.getElementById('hamburger-fast-note'), document.getElementById('more-fast-note')].filter(Boolean);
+        const labels = () => { items.forEach((mi) => { mi.textContent = buttonHidden() ? '🗒 Show quick note button' : '🗒 Hide quick note button'; }); };
+        labels();
+        items.forEach((mi) => mi.addEventListener('click', (e) => {
+            e.stopPropagation();
+            try { localStorage.setItem(hideKey(), buttonHidden() ? '0' : '1'); } catch (err) { /* not kept */ }
+            labels();
+            update();
+            const hb = document.getElementById('hamburger-menu');
+            const dd = document.getElementById('hamburger-dropdown');
+            const more = document.getElementById('more-menu');
+            if (hb) hb.classList.remove('active');
+            if (dd) dd.classList.remove('open');
+            if (more) more.hidden = true;
+        }));
+        // The label follows the screen size (a phone and a wide window keep separate choices).
+        window.addEventListener('resize', () => { labels(); update(); });
         document.addEventListener('focusin', () => setTimeout(update, 0));
         document.addEventListener('focusout', () => setTimeout(update, 0));
         if (window.visualViewport) window.visualViewport.addEventListener('resize', update);
