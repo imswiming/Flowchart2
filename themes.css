@@ -223,7 +223,7 @@ html.theme-paper .kb-card { border-radius: 6px; box-shadow: 0 1px 4px rgba(90, 7
 html.theme-paper .kb-card:hover { background: #fffefa; }
 html.theme-paper .kb-card.selected, html.theme-paper .kb-card:focus-visible { box-shadow: 0 0 0 2px #6f8f69, 0 1px 5px rgba(90, 75, 45, 0.4); }
 html.theme-paper .kb-card.blocked { border-left-color: #a4452b; }
-html.theme-paper .kb-card.highlighted { background: #f8ecc9; box-shadow: 0 0 0 2px #d29a42; }
+html.theme-paper .kb-card.highlighted { box-shadow: 0 0 0 2px #d29a42; }
 html.theme-paper .kb-meta { background: #e6dcc7; color: #33302a; }
 html.theme-paper .kb-meta.full { background: #d3dec7; color: #3d5a38; }
 html.theme-paper .kb-meta.overdue { background: #eed6c8; color: #98432a; }
