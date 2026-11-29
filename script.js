@@ -7548,11 +7548,40 @@ class FlowchartViewer {
         tail.className = 'notes-toolbar-tail';
         // Phone only: jump to the Kanban board or the flowchart (closing Notes).
         const toView = (board) => {
+            // To the flowchart: what the cursor is in, if it is in the flowchart - a card
+            // (its notes, or its part of the Kanban notes), else the node named like the
+            // Title / Subtitle the cursor is under.
+            let card = null;
+            let heading = '';
+            if (!board) {
+                try { card = typeof this.kbActiveCardId === 'function' ? this.kbActiveCardId() : null; } catch (e) { card = null; }
+                try {
+                    const ed = this.getActiveNotesTarget().editor;
+                    let b = ed && ed.model.document.selection.getFirstPosition().parent;
+                    while (b && b.parent && !b.parent.is('rootElement')) b = b.parent;
+                    for (; b && !heading; b = b.previousSibling) {
+                        if (b.is('element', 'heading4') || b.is('element', 'heading5')) {
+                            for (const ch of b.getChildren()) if (ch.is('$text')) heading += ch.data;
+                            heading = heading.replace(/[⁠-⁤​]/g, '').trim();
+                        }
+                    }
+                } catch (e) { heading = ''; }
+            }
             this.hideReflectionPanel();
             if (board) { if (typeof this.toggleKanbanMode === 'function') this.toggleKanbanMode(true); }
             else {
                 if (this._kanbanMode && typeof this.toggleKanbanMode === 'function') this.toggleKanbanMode(false);
                 if (this._ganttMode && typeof this.toggleGanttMode === 'function') this.toggleGanttMode(false);
+                setTimeout(() => {
+                    if (card && typeof this.showKanbanCardInFlowchart === 'function') { this.showKanbanCardInFlowchart(card); return; }
+                    if (!heading) return;
+                    const plain = s => String(s || '').replace(/\s*\(Simplify\?\)\s*$/, '').replace(/^Assumption:\s*/, '').trim().toLowerCase();
+                    const want = plain(heading);
+                    const d = d3.select('#flowchart').selectAll('g.node').data().find(x => x && x.data && plain(x.data.name) === want);
+                    if (!d) return;
+                    if (typeof this.critFocusNode === 'function') this.critFocusNode(d.data);
+                    else { this.selectNode(d); this.refreshRadialButtons(); }
+                }, 80);
             }
         };
         // (Its own icon: the card icon is the "line to a card" button's.)
