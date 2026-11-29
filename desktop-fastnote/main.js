@@ -73,7 +73,7 @@ const icon = () => {
 const makeBox = () => {
     boxWin = new BrowserWindow({
         width: 420, height: 380, show: false, frame: false, resizable: false, alwaysOnTop: true, skipTaskbar: true,
-        fullscreenable: false, backgroundColor: '#222833', webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false }
+        fullscreenable: false, backgroundColor: '#ffffff', webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false }
     });
     boxWin.setAlwaysOnTop(true, 'screen-saver');
     boxWin.loadFile('box.html');
@@ -385,6 +385,10 @@ handle('preview', async ({ tab, force }) => {
         try { previewCache = await cloud.getPreview(); previewAt = Date.now(); } catch (e) { /* the last one */ }
     }
     const t = previewCache && previewCache.tabs && previewCache.tabs[tab];
+    // An edit made in the panel shows as made until the website has taken it in (a preview made after it).
+    const ed = edits[tab];
+    if (ed && previewCache && previewCache.at > ed.at && !queue.some(i => i && i.kind === 'edit' && i.tab === tab)) delete edits[tab];
+    const html = edits[tab] ? edits[tab].html : (t ? t.html : null);
     // A sent note is in the note once a preview made after it has its first line.
     const plain = s => String(s || '').replace(/<[^>]*>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&').replace(/\s+/g, ' ');
     const inNote = (i) => {
@@ -394,8 +398,26 @@ handle('preview', async ({ tab, force }) => {
         return first ? plain(p.html).includes(first.replace(/\s+/g, ' ')) : true;
     };
     for (let n = sentWaiting.length - 1; n >= 0; n--) if (inNote(sentWaiting[n])) sentWaiting.splice(n, 1);
-    const waiting = queue.concat(sentWaiting).filter(i => i && i.tab === tab).map(i => ({ text: i.text, heading: i.heading, images: i.images || [] }));
-    return { html: t ? t.html : null, media: t ? t.media || {} : {}, at: previewCache ? previewCache.at : 0, waiting };
+    const waiting = queue.concat(sentWaiting).filter(i => i && i.tab === tab && i.kind !== 'edit').map(i => ({ text: i.text, heading: i.heading, images: i.images || [] }));
+    return { html, media: t ? t.media || {} : {}, at: previewCache ? previewCache.at : 0, waiting, edited: !!edits[tab] };
+});
+// The panel's note was edited (text, bullets, checklists): the whole note as edited, with the version it was
+// edited from (`base`), goes to the inbox; the website puts it in the tab (keeping anything added there since).
+const edits = {}; // tab -> { html, at }: the last edit made here, shown until the website has it
+handle('send-edit', async ({ tab, base, html }) => {
+    if (typeof tab !== 'string' || typeof html !== 'string' || typeof base !== 'string') throw new Error('Nothing to save.');
+    if (html.length > 2000000) throw new Error('The note is too big to send from here.');
+    const target = settings.targets && settings.targets.tabs.find(x => x.key === tab);
+    if (!target) throw new Error('That tab is not one the website shares.');
+    const at = Date.now();
+    edits[tab] = { html, at };
+    // Still waiting to go: the newest edit of the same tab replaces it (keeping where it started from).
+    const last = queue[queue.length - 1];
+    if (last && last.kind === 'edit' && last.tab === tab && !flushing) { last.html = html; last.at = at; }
+    else queue.push({ id: crypto.randomUUID(), at, kind: 'edit', tab, chart: target.chart || null, base, html, text: '', from: boxProgram.name || '' });
+    saveQueue();
+    const r = await flush();
+    return { ok: true, sent: r.ok, error: r.error };
 });
 handle('refresh-targets', async () => { await Promise.all([refreshTargets(), syncUi()]); return state(); });
 handle('save-config', async ({ url, key, syncId }) => {
@@ -459,7 +481,14 @@ handle('fav-del', async ({ tab, heading }) => {
     scheduleSync();
     return state();
 });
-handle('resize', async ({ height }) => {
+handle('resize', async ({ height, full }) => {
+    if (boxWin && full) {
+        // The note's panel is showing: the box runs from the top of the screen to the bottom (above the taskbar).
+        const b = boxWin.getBounds();
+        const wa = (corner.state === 'active' && corner.active) ? corner.active.display.workArea : screen.getDisplayMatching(b).workArea;
+        boxWin.setBounds({ x: b.x, y: wa.y + 8, width: b.width, height: wa.height - 16 });
+        return {};
+    }
     if (boxWin && height) {
         const b = boxWin.getBounds();
         const h = Math.min(Math.max(120, Math.round(height)), 700);

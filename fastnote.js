@@ -189,6 +189,61 @@
         if (typeof a.scheduleCloudPush === 'function') { try { a.scheduleCloudPush(); } catch (e) { /* synced later */ } }
     };
 
+    // ----- A note edited in the desktop app's panel -----
+    // It sends the whole note as edited and the note it was edited from (`base`). Unchanged since: the
+    // edited note replaces it. Changed here in the meantime: merged block by block - the desktop's version,
+    // less the blocks deleted here, plus the blocks added or changed here (each after the block it followed).
+    const blocksOf = (html) => {
+        const doc = new DOMParser().parseFromString(`<body>${html || ''}</body>`, 'text/html');
+        return Array.from(doc.body.childNodes).map(n => (n.nodeType === 1 ? n.outerHTML : n.nodeType === 3 && n.textContent.trim() ? esc(n.textContent) : null)).filter(Boolean);
+    };
+    const countOf = (list) => { const m = new Map(); list.forEach(b => m.set(b, (m.get(b) || 0) + 1)); return m; };
+    const mergeEdit = (base, edited, current) => {
+        if (current === base) return edited;
+        const B = blocksOf(base);
+        const E = blocksOf(edited);
+        const C = blocksOf(current);
+        const baseLeft = countOf(B);
+        const added = []; // { block, after }: added (or changed) here, after the block before it
+        let prev = null;
+        C.forEach((b) => {
+            if (baseLeft.get(b) > 0) { baseLeft.set(b, baseLeft.get(b) - 1); prev = b; return; }
+            added.push({ block: b, after: prev });
+            prev = b;
+        });
+        // baseLeft now holds the blocks of `base` deleted (or changed) here: dropped where the desktop left them as they were
+        const out = E.filter((b) => { if (baseLeft.get(b) > 0) { baseLeft.set(b, baseLeft.get(b) - 1); return false; } return true; });
+        let lastAt = -1;
+        added.forEach(({ block, after }) => {
+            let at = after === null ? -1 : out.indexOf(after);
+            if (after !== null && at < 0) at = lastAt; // what it followed is gone: after the last one put back
+            out.splice(at + 1, 0, block);
+            lastAt = at + 1;
+        });
+        return out.join('');
+    };
+    // Only what the notes hold: no scripts, frames, event handlers or script links.
+    const safeHtml = (html) => {
+        const doc = new DOMParser().parseFromString(`<body>${html || ''}</body>`, 'text/html');
+        doc.body.querySelectorAll('script, style, iframe, object, embed, link, meta, base, form, svg, math').forEach(n => n.remove());
+        doc.body.querySelectorAll('*').forEach((n) => {
+            Array.from(n.attributes).forEach((at) => {
+                if (/^on/i.test(at.name) || /^\s*(javascript|vbscript|data):/i.test(at.value) && /^(href|src|action|formaction|xlink:href)$/i.test(at.name)) n.removeAttribute(at.name);
+            });
+        });
+        return doc.body.innerHTML;
+    };
+    const applyEdit = (a, entry, base, html) => {
+        if (typeof a.flushNotesEditors === 'function') { try { a.flushNotesEditors(); } catch (e) { /* as it is */ } }
+        const tab = entry.tab;
+        tab.content = mergeEdit(String(base || ''), safeHtml(html), String(tab.content || ''));
+        try { if (typeof a.refreshEmbeddedEditors === 'function') a.refreshEmbeddedEditors(); } catch (e) { /* drawn next time */ }
+        try { if (typeof a.syncNotesPanesShowingTab === 'function') a.syncNotesPanesShowingTab(entry.scope, tab.id, tab.content); } catch (e) { /* drawn next time */ }
+        if (entry.scope === 'global' && typeof a.saveGlobalNotesTabs === 'function') a.saveGlobalNotesTabs();
+        if (typeof a.autosave === 'function') a.autosave();
+        if (typeof a.scheduleCloudPush === 'function') { try { a.scheduleCloudPush(); } catch (e) { /* synced later */ } }
+    };
+
     // ----- The chosen tab's note, shown (and editable) above the box -----
     // Its own editor is borrowed: moved into the box while it's open, and back to
     // the notes when the box closes (or another tab is chosen).
@@ -504,7 +559,9 @@
             const tabs = tabsInView(a);
             const title = chartTitle(a);
             const find = (it) => tabs.find(e => `${e.scope}:${e.tab.id}` === it.tab && (e.scope === 'global' || !it.chart || it.chart === title));
-            const claim = items.filter(it => it && typeof it.id === 'string' && !seen.has(it.id) && typeof it.text === 'string' && (it.text.trim() || (Array.isArray(it.images) && it.images.length)) && find(it));
+            const isEdit = it => it.kind === 'edit' && typeof it.html === 'string' && typeof it.base === 'string';
+            const claim = items.filter(it => it && typeof it.id === 'string' && !seen.has(it.id) && find(it)
+                && (isEdit(it) || (typeof it.text === 'string' && (it.text.trim() || (Array.isArray(it.images) && it.images.length)))));
             const gone = items.filter(it => !it || typeof it.id !== 'string' || seen.has(it.id));
             if (!claim.length && !gone.length) return;
             const drop = new Set(claim.concat(gone));
@@ -518,9 +575,11 @@
             if (!patch.ok) return;
             const written = await patch.json();
             if (!Array.isArray(written) || !written.length) return; // another copy got there first - try again next time
+            let edited = 0;
             for (const it of claim.sort((x, y) => (x.at || 0) - (y.at || 0))) {
                 const e = find(it);
                 if (!e) continue;
+                if (isEdit(it)) { applyEdit(a, e, it.base, it.html); seen.add(it.id); edited++; continue; }
                 // Pictures that came with the note go into the notes' picture store of that tab's place.
                 const ids = [];
                 for (const url of (Array.isArray(it.images) ? it.images : []).slice(0, 8)) {
@@ -537,7 +596,9 @@
                 seen.add(it.id);
             }
             saveSeen(seen);
-            if (claim.length && a.showNotification) a.showNotification(`${claim.length} note${claim.length === 1 ? '' : 's'} added from the desktop.`);
+            const notes = claim.length - edited;
+            if (notes && a.showNotification) a.showNotification(`${notes} note${notes === 1 ? '' : 's'} added from the desktop.`);
+            else if (edited && a.showNotification) a.showNotification('A note was edited from the desktop.');
         } catch (err) {
             console.error('Fast notes from the desktop failed:', err);
         } finally {

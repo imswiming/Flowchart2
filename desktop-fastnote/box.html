@@ -5,59 +5,84 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data: blob:">
 <title>Fast note</title>
 <style>
-  :root { color-scheme: dark; }
-  html, body { margin: 0; background: #222833; color: #e6eef8; font: 14px "Segoe UI", Arial, sans-serif; overflow: hidden; }
-  #root { padding: 10px 12px 12px; display: flex; flex-direction: column; gap: 8px; border: 1px solid rgba(255,255,255,0.14); box-sizing: border-box; }
+  :root { color-scheme: light; }
+  html, body { margin: 0; background: #ffffff; color: #1d2430; font: 14px "Segoe UI", Arial, sans-serif; overflow: hidden; }
+  #root { padding: 10px 12px 6px; display: flex; flex-direction: column; gap: 8px; border: 1px solid rgba(0,0,0,0.16); box-sizing: border-box; }
+  /* With the note's panel showing, the box runs the full height of the screen and the panel takes the spare room. */
+  #root.full { height: 100vh; }
+  #root.full #note { flex: 1 1 auto; min-height: 0; }
+  #note { display: flex; flex-direction: column; gap: 8px; }
   .head { display: flex; align-items: center; gap: 8px; }
-  .prog { flex: 1; min-width: 0; font-size: 12px; opacity: 0.8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .prog { flex: 1; min-width: 0; font-size: 12px; opacity: 0.75; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .prog b { opacity: 1; }
-  textarea, input, select { width: 100%; box-sizing: border-box; padding: 7px 8px; border-radius: 8px; border: 1px solid rgba(127,127,127,0.45);
-    background: transparent; color: inherit; font: inherit; }
-  select option { background: #222833; color: #e6eef8; }
+  textarea, input, select { width: 100%; box-sizing: border-box; padding: 7px 8px; border-radius: 8px; border: 1px solid rgba(0,0,0,0.2);
+    background: #ffffff; color: inherit; font: inherit; }
+  textarea:focus, input:focus, .picker-btn:focus, .preview:focus { outline: 2px solid rgba(230,170,0,0.55); outline-offset: -1px; }
+  select option { background: #ffffff; color: #1d2430; }
   /* Pick lists drawn inside the box (a system drop-down can run off the bottom of the screen). */
   .picker { position: relative; }
-  .picker-btn { width: 100%; box-sizing: border-box; padding: 7px 28px 7px 8px; border-radius: 8px; border: 1px solid rgba(127,127,127,0.45); background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .picker-btn::after { content: '\25BE'; position: absolute; right: 10px; top: 50%; transform: translateY(-50%); opacity: 0.7; }
-  .picker-list { margin-top: 4px; max-height: 220px; overflow-y: auto; border: 1px solid rgba(127,127,127,0.45); border-radius: 8px; background: #1b212b; }
+  .picker-btn { width: 100%; box-sizing: border-box; padding: 7px 28px 7px 8px; border-radius: 8px; border: 1px solid rgba(0,0,0,0.2); background: #ffffff; color: inherit; font: inherit; text-align: left; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .picker-btn::after { content: '\25BE'; position: absolute; right: 10px; top: 50%; transform: translateY(-50%); opacity: 0.6; }
+  .picker-list { margin-top: 4px; max-height: 220px; overflow-y: auto; border: 1px solid rgba(0,0,0,0.2); border-radius: 8px; background: #ffffff; box-shadow: 0 4px 14px rgba(0,0,0,0.12); }
   .picker-item { padding: 6px 8px; cursor: pointer; white-space: pre; overflow: hidden; text-overflow: ellipsis; }
-  .picker-item.sel { color: #ffcc00; }
-  .picker-item.hi { background: rgba(255,204,0,0.2); }
-  textarea { min-height: 96px; resize: none; }
+  .picker-item.sel { color: #9a6b00; font-weight: 600; }
+  .picker-item.hi { background: #fff3c4; }
+  textarea { min-height: 96px; resize: none; flex: 0 0 auto; }
   label { display: flex; flex-direction: column; gap: 3px; font-size: 12px; opacity: 0.9; }
-  button { padding: 6px 14px; border-radius: 8px; border: 1px solid rgba(127,127,127,0.45); background: transparent; color: inherit; font: inherit; cursor: pointer; }
-  button:hover { background: rgba(255,255,255,0.08); }
-  button.add { background: #ffcc00; border-color: #ffcc00; color: #1d2430; font-weight: bold; }
+  button { padding: 6px 14px; border-radius: 8px; border: 1px solid rgba(0,0,0,0.2); background: #ffffff; color: inherit; font: inherit; cursor: pointer; }
+  button:hover { background: #f1f3f6; }
+  button.add { background: #ffcc00; border-color: #e6b800; color: #1d2430; font-weight: bold; }
+  button.add:hover { background: #ffd633; }
   button:disabled { opacity: 0.5; cursor: default; }
   .row { display: flex; gap: 8px; justify-content: flex-end; align-items: center; }
   .favs { display: flex; flex-wrap: wrap; gap: 6px; }
-  .fav { display: inline-flex; align-items: center; border: 1px solid rgba(255,204,0,0.7); border-radius: 14px; overflow: hidden; }
-  .fav.on { background: rgba(255,204,0,0.25); }
+  .fav { display: inline-flex; align-items: center; border: 1px solid #e6b800; border-radius: 14px; overflow: hidden; background: #ffffff; }
+  .fav.on { background: #fff0b3; }
   .fav.web { border-style: dashed; }
-  .fav button { border: none; border-radius: 0; padding: 3px 8px; font-size: 12px; max-width: 250px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .fav .del { opacity: 0.7; padding: 3px 7px; }
+  .fav button { border: none; border-radius: 0; padding: 3px 8px; font-size: 12px; max-width: 250px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: transparent; }
+  .fav button:hover { background: rgba(255,204,0,0.25); }
+  .fav .del { opacity: 0.6; padding: 3px 7px; }
   .addfav { padding: 3px 10px; font-size: 12px; border-radius: 14px; }
   .pics { display: flex; flex-wrap: wrap; gap: 6px; }
   .pics:empty { display: none; }
-  .pic { position: relative; width: 64px; height: 64px; border-radius: 8px; overflow: hidden; border: 1px solid rgba(127,127,127,0.45); }
+  .pic { position: relative; width: 64px; height: 64px; border-radius: 8px; overflow: hidden; border: 1px solid rgba(0,0,0,0.2); }
   .pic img { width: 100%; height: 100%; object-fit: cover; display: block; }
-  .pic button { position: absolute; top: 2px; right: 2px; width: 18px; height: 18px; padding: 0; border-radius: 50%; border: none; background: rgba(0,0,0,0.65); color: #fff; font-size: 11px; line-height: 18px; cursor: pointer; }
-  .status { font-size: 12px; min-height: 16px; color: #4cd9a8; }
-  .status.err { color: #ff8a80; }
-  .note { font-size: 12px; opacity: 0.8; line-height: 1.4; }
-  .preview { max-height: 260px; overflow-y: auto; padding: 6px 10px; border-radius: 8px; border: 1px solid rgba(127,127,127,0.45);
-    background: #1b212b; font-size: 13px; line-height: 1.4; }
-  .preview h4, .preview h5, .preview h6 { margin: 8px 0 3px; cursor: pointer; }
-  .preview h4 { font-size: 15px; } .preview h5 { font-size: 13.5px; opacity: 0.9; } .preview h6 { font-size: 13px; font-weight: 600; }
-  .preview h4:hover, .preview h5:hover { color: #ffcc00; }
-  .preview h4.target, .preview h5.target { color: #ffcc00; }
+  .pic button { position: absolute; top: 2px; right: 2px; width: 18px; height: 18px; padding: 0; border-radius: 50%; border: none; background: rgba(0,0,0,0.6); color: #fff; font-size: 11px; line-height: 18px; cursor: pointer; }
+  .status { font-size: 12px; min-height: 16px; color: #157a52; }
+  .status.err { color: #c62828; }
+  .note { font-size: 12px; opacity: 0.75; line-height: 1.4; }
+  /* The chosen tab's note: it can be edited here (text, bullets, checklists) and the changes go back to the website. */
+  .panelwrap { display: flex; flex-direction: column; gap: 4px; min-height: 0; }
+  #root.full .panelwrap { flex: 1 1 auto; }
+  .tools { display: flex; gap: 4px; align-items: center; flex-wrap: wrap; }
+  .tools button { padding: 2px 9px; font-size: 12px; border-radius: 6px; }
+  .tools .saved { margin-left: auto; font-size: 11px; opacity: 0.7; }
+  .tools .saved.err { color: #c62828; opacity: 1; }
+  .preview { max-height: 260px; overflow-y: auto; padding: 6px 10px; border-radius: 8px; border: 1px solid rgba(0,0,0,0.16);
+    background: #fbfbf8; font-size: 13px; line-height: 1.4; cursor: text; }
+  #root.full .preview { max-height: none; flex: 1 1 auto; min-height: 80px; }
+  .preview h4, .preview h5, .preview h6 { margin: 8px 0 3px; }
+  .preview h4 { font-size: 15px; } .preview h5 { font-size: 13.5px; color: #3b4452; } .preview h6 { font-size: 13px; font-weight: 600; }
+  .preview h4:hover, .preview h5:hover { color: #9a6b00; }
+  .preview h4.target, .preview h5.target { color: #9a6b00; background: #fff3c4; border-radius: 4px; padding: 0 4px; margin-left: -4px; margin-right: -4px; }
   .preview p { margin: 2px 0; }
   .preview ul, .preview ol { margin: 2px 0; padding-left: 20px; }
   .preview ul.todo-list { list-style: none; padding-left: 4px; }
+  /* a checklist item: its box at the left of the text, on the same line (not the form fields' look) */
+  .preview li { margin: 1px 0; }
+  .preview ul.todo-list label { display: flex; flex-direction: row; align-items: flex-start; gap: 6px; font-size: inherit; opacity: 1; }
+  .preview ul.todo-list input[type=checkbox] { width: auto; flex: none; margin: 3px 0 0; padding: 0; }
+  .preview ul.todo-list > li > input[type=checkbox] { margin-right: 6px; vertical-align: -2px; }
+  .preview ul.todo-list label > span { flex: 1; min-width: 0; }
+  .preview ul.todo-list ul.todo-list { padding-left: 18px; }
   .preview img { max-width: 160px; max-height: 120px; border-radius: 4px; vertical-align: middle; margin: 2px 0; }
   .preview mark { background: #ffe066; color: #1d2430; }
-  .preview .pending { margin: 4px 0; padding: 4px 8px; border: 1px dashed #ffcc00; border-radius: 6px; background: rgba(255,204,0,0.08); }
+  .preview .pending { margin: 4px 0; padding: 4px 8px; border: 1px dashed #e6b800; border-radius: 6px; background: #fffbea; }
   .preview .pending .tag { font-size: 11px; opacity: 0.7; }
-  .preview .empty { opacity: 0.6; font-style: italic; }
+  .preview:empty::before { content: attr(data-ph); opacity: 0.6; font-style: italic; }
+  /* a checklist item made here shows its box straight away */
+  .preview ul.todo-list > li:not(:has(input))::before { content: '\2610  '; }
+  .preview mark.marker-green { background: #b7f0c0; } .preview mark.marker-pink { background: #ffc6dd; } .preview mark.marker-blue { background: #bfe1ff; }
   .hidden { display: none !important; }
 </style>
 </head>
@@ -84,8 +109,18 @@
       <button id="add" class="add">Add note</button>
     </div>
     <div class="note hidden" id="hint">Corner mode: Enter adds the note, Esc cancels. Moving the mouse away closes the box only while it is empty.</div>
-    <!-- The chosen tab's note (from the website), with where this note will go -->
-    <div id="preview" class="preview hidden"></div>
+    <!-- The chosen tab's note (from the website): edit it right here, with where this note will go -->
+    <div class="panelwrap hidden" id="panelwrap">
+      <div class="tools" id="tools">
+        <button type="button" id="t-text" title="Plain text (a paragraph)">¶ Text</button>
+        <button type="button" id="t-bullet" title="Bulleted list (or type - and a space at the start of a line)">• Bullets</button>
+        <button type="button" id="t-todo" title="Checklist">☐ Checklist</button>
+        <button type="button" id="t-out" title="Less indent (Shift+Tab)">⇤</button>
+        <button type="button" id="t-in" title="More indent (Tab)">⇥</button>
+        <span class="saved" id="saved"></span>
+      </div>
+      <div id="preview" class="preview" contenteditable="true" spellcheck="true"></div>
+    </div>
     <textarea id="text" placeholder="Note... Enter adds it, Shift+Enter for a new line. Paste a picture with Ctrl+V."></textarea>
     <div id="pics" class="pics"></div>
     <div class="favs" id="favs"></div>
@@ -93,8 +128,8 @@
     <label>Under heading<select id="heading"></select></label>
     <div class="status" id="status"></div>
   </div>
+  <div class="note" id="ver" style="font-size:10px; opacity:0.5;"></div>
 </div>
-<div class="note" id="ver" style="padding:0 12px 6px; font-size:10px; opacity:0.5;"></div>
 <script src="box.js"></script>
 </body>
 </html>

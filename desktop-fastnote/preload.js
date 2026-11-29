@@ -9,6 +9,7 @@ contextBridge.exposeInMainWorld('fn', {
     sendCode: call('send-code'),
     verify: call('verify'),
     send: call('send'),
+    sendEdit: call('send-edit'),
     select: call('select'),
     favAdd: call('fav-add'),
     favDel: call('fav-del'),
