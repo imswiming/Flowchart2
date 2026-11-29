@@ -37,6 +37,10 @@
         #fast-note-pop .fn-row { display: flex; gap: 8px; justify-content: flex-end; position: sticky; top: 0; z-index: 1; padding-bottom: 2px; background: inherit; }
         #fast-note-pop button { padding: 6px 14px; border-radius: 8px; border: 1px solid rgba(127,127,127,0.4); background: transparent;
             color: inherit; cursor: pointer; font: inherit; }
+        #fast-note-pop .fn-preview { max-height: 38vh; min-height: 80px; overflow-y: auto; border-radius: 8px;
+            border: 1px solid rgba(127,127,127,0.35); padding: 4px 8px; background: var(--popup-bg, transparent); }
+        #fast-note-pop .fn-preview .notes-editor-holder { display: block; }
+        #fast-note-pop .fn-pic { align-self: flex-start; padding: 4px 10px; font-size: 13px; border-radius: 14px; }
         #fast-note-pop .fn-favs { display: flex; flex-wrap: wrap; gap: 6px; }
         #fast-note-pop .fn-fav { display: inline-flex; align-items: center; border: 1px solid rgba(255,204,0,0.7); border-radius: 14px; overflow: hidden; }
         #fast-note-pop .fn-fav.on { background: rgba(255,204,0,0.25); }
@@ -185,7 +189,45 @@
         if (typeof a.scheduleCloudPush === 'function') { try { a.scheduleCloudPush(); } catch (e) { /* synced later */ } }
     };
 
-    const closePop = () => { const p = document.getElementById('fast-note-pop'); if (p) p.remove(); update(); };
+    // ----- The chosen tab's note, shown (and editable) above the box -----
+    // Its own editor is borrowed: moved into the box while it's open, and back to
+    // the notes when the box closes (or another tab is chosen).
+    let borrowed = null; // { entry, home }
+    const giveBack = () => {
+        const a = app();
+        if (!borrowed) return;
+        const { entry, home } = borrowed;
+        borrowed = null;
+        if (home && entry.holder) { entry.holder.style.display = 'none'; home.appendChild(entry.holder); }
+        if (a && a._notesDrawingInsertTarget && a._notesDrawingInsertTarget.editor === entry.editor) a._notesDrawingInsertTarget = null;
+        // The note that's open in the notes shows again as it was.
+        try {
+            const want = a && a._embeddedWanted && a._embeddedEditors && a._embeddedEditors.get(a._embeddedWanted);
+            if (want && want.editor) a.activateEmbeddedEntry(want);
+        } catch (e) { /* shown next time */ }
+    };
+    const showPreview = (box, entryInView) => {
+        const a = app();
+        if (borrowed && entryInView && borrowed.entry.key === `${entryInView.scope}:${entryInView.tab.id}`) return;
+        giveBack();
+        box.innerHTML = '';
+        if (!a || !entryInView || typeof a.createEmbeddedEditor !== 'function') { box.style.display = 'none'; return; }
+        if (!a._embeddedEditors) a._embeddedEditors = new Map();
+        const key = `${entryInView.scope}:${entryInView.tab.id}`;
+        let entry = a._embeddedEditors.get(key);
+        if (!entry) {
+            if (!document.getElementById('notes-editor-wrap') && typeof a.renderNotesPanel === 'function') { try { a.renderNotesPanel(); } catch (e) { /* no notes yet */ } }
+            entry = a.createEmbeddedEditor(entryInView.scope, entryInView.tab.id);
+        }
+        if (!entry || !entry.holder) { box.style.display = 'none'; return; }
+        borrowed = { entry, home: entry.holder.parentNode };
+        entry.holder.style.display = '';
+        box.append(entry.holder);
+        box.style.display = '';
+        try { if (entry.editor) a.syncEmbeddedEntry(entry); } catch (e) { /* as it is */ }
+    };
+
+    const closePop = () => { giveBack(); const p = document.getElementById('fast-note-pop'); if (p) p.remove(); update(); };
 
     const openPop = () => {
         const a = app();
@@ -271,7 +313,41 @@
             addBtn(`For ${viewName(view)}`, view, `Keep this tab and heading as a favourite for ${viewName(view)}`);
             addBtn('For all views', '', 'Keep this tab and heading as a favourite in every view');
         };
-        tabSel.addEventListener('change', () => { fillHeads(null); drawFavs(); });
+        // The chosen tab's note above the box, with a button to add a picture to it.
+        const preview = document.createElement('div');
+        preview.className = 'fn-preview notes-editor-wrap-el';
+        const pic = document.createElement('button');
+        pic.type = 'button';
+        pic.className = 'fn-pic';
+        pic.textContent = '🖼 Add a picture to this note';
+        pic.addEventListener('click', () => {
+            const e = tabs.find(x => `${x.scope}:${x.tab.id}` === tabSel.value);
+            const entry = borrowed && borrowed.entry;
+            if (!e || !entry || !entry.editor) return;
+            const input = document.createElement('input');
+            input.type = 'file';
+            input.accept = 'image/*';
+            input.style.display = 'none';
+            document.body.appendChild(input);
+            input.addEventListener('change', () => {
+                const file = input.files && input.files[0];
+                input.remove();
+                if (!file) return;
+                const reader = new FileReader();
+                reader.onload = async () => {
+                    const id = 'i' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+                    const dataUrl = await a.compressImageDataUrl(reader.result);
+                    a.getNotesMediaMap('image', e.scope)[id] = { dataUrl };
+                    if (e.scope === 'global') a.saveGlobalNotesMedia();
+                    a._notesDrawingInsertTarget = { editor: entry.editor, scope: e.scope, tabId: e.tab.id };
+                    a.insertNotesMediaMarker('image', id);
+                };
+                reader.readAsDataURL(file);
+            });
+            input.click();
+        });
+        const refreshPreview = () => showPreview(preview, tabs.find(x => `${x.scope}:${x.tab.id}` === tabSel.value));
+        tabSel.addEventListener('change', () => { fillHeads(null); drawFavs(); refreshPreview(); });
         headSel.addEventListener('change', drawFavs);
         drawFavs();
         const lab = (text, el) => { const l = document.createElement('label'); l.append(text, el); return l; };
@@ -315,9 +391,13 @@
         row.append(cancel, add);
         // The buttons come first (and stay in view when the box scrolls) so they can never
         // end up under the keyboard.
-        pop.append(row, ta, favBox, lab('Tab', tabSel), lab('Under heading', headSel));
+        // The chosen tab's note sits just above the box.
+        pop.append(row, preview, pic, ta, favBox, lab('Tab', tabSel), lab('Under heading', headSel));
         ['mousedown', 'pointerdown', 'touchstart', 'click', 'keydown', 'wheel'].forEach(t => pop.addEventListener(t, e => e.stopPropagation()));
         document.body.append(pop);
+        refreshPreview();
+        // (A favourite picked changes the tab without a change event.)
+        favBox.addEventListener('click', () => setTimeout(refreshPreview, 0));
         // Kept in the part of the screen the keyboard leaves free.
         const vv = window.visualViewport;
         const vk = navigator.virtualKeyboard;
