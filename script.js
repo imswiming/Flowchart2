@@ -14772,7 +14772,9 @@ class FlowchartViewer {
                 b.type = 'button';
                 b.className = 'nts-btn';
                 b.title = it.title || (icon && icon.title) || it.label;
-                b.style.background = tone.bg;
+                // Empty fills, like the picture and drawing buttons - only the
+                // highlighter keeps its tint.
+                b.style.background = it.label === 'H' ? tone.bg : 'transparent';
                 b.style.color = tone.fg;
                 if (icon && icon.d) b.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="${icon.d}"/></svg>`;
                 else b.textContent = icon ? icon.text : it.label;

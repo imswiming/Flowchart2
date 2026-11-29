@@ -4162,3 +4162,15 @@ html.theme-paper .left-panel-tab:not(.active) { background: #faf7ee; }
 
 /* While a node is being edited, no node shows its fold button (script.js). */
 body.node-editing #flowchart .fold-arrow-btn { display: none !important; }
+
+/* Phone, editing a node: the menu button (top left) goes and the node's tools take
+   the whole strip, one row (scrolling sideways if they don't fit), on a solid
+   backing so the flowchart doesn't show through. */
+@media (max-width: 600px) {
+    body.node-tools-on .hamburger-menu, body.node-tools-on .hamburger-dropdown { display: none !important; }
+    body.node-tools-on #node-tools-strip { left: 0 !important; right: 0 !important; top: 0 !important; padding: 6px 8px; flex-wrap: nowrap !important;
+        overflow-x: auto; scrollbar-width: none; background: var(--panel-bg, #1e2430); box-shadow: 0 2px 8px rgba(0,0,0,0.25); }
+    body.node-tools-on #node-tools-strip::-webkit-scrollbar { display: none; }
+    body.node-tools-on #node-tools-strip .nts-btn { flex: 0 0 auto; width: 36px; height: 36px; }
+    html.theme-paper body.node-tools-on #node-tools-strip { background: #f3eee2; }
+}
