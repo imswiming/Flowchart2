@@ -4153,3 +4153,9 @@ html { touch-action: manipulation; }
     background: transparent; color: inherit; font: 14px Arial, sans-serif; cursor: pointer; white-space: nowrap; }
 .more-menu .menu-item:hover { background: rgba(127,127,127,0.18); }
 html.theme-paper .more-menu { background: #faf7ee; color: #2b2b27; border-color: #d8d2c0; }
+/* The Notes / Questions / Pugh / Morph pills: a solid fill like the menu buttons,
+   and a solid strip behind them (nothing showing through). */
+#reflection-panel-header { background: var(--panel-bg, #1e2430); }
+.left-panel-tab:not(.active) { background: var(--panel-bg, #222833); }
+html.theme-paper #reflection-panel-header { background: #f3eee2; }
+html.theme-paper .left-panel-tab:not(.active) { background: #faf7ee; }
