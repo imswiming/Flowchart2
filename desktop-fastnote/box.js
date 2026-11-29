@@ -17,7 +17,7 @@
     const resize = () => {
         const full = panelShown();
         $('root').classList.toggle('full', full);
-        if (full) window.fn.resize({ full: true });
+        if (full) window.fn.resize({ full: true }).then(() => requestAnimationFrame(() => { if (pinned()) scrollPanelTo($('heading').value, false); }));
         else window.fn.resize({ height: $('root').scrollHeight + 2 });
     };
 
@@ -318,6 +318,12 @@
     let editTab = '';        // the tab the panel shows
     let dirty = false;       // edited here, not sent yet
     let scrollToTarget = true;
+    // Just after the box opens the chosen Title / Subtitle is kept at the top of the panel - through the box
+    // growing to full height and the fresh copy of the note coming in - until the panel is scrolled by hand.
+    let pinUntil = 0;
+    const pinned = () => Date.now() < pinUntil;
+    const pin = () => { pinUntil = Date.now() + 2500; };
+    ['wheel', 'mousedown', 'keydown', 'touchstart'].forEach(t => $('preview').addEventListener(t, () => { pinUntil = 0; }, { passive: true }));
     const norm = (n) => {
         const c = n.cloneNode(true);
         const strip = (x) => {
@@ -413,8 +419,8 @@
             at.after(...blocks);
         } else box.prepend(...blocks);
         // The chosen Title / Subtitle comes to the top when the box opens or the choice changes.
-        if (scrollToTarget) { scrollToTarget = false; scrollPanelTo(want, false); }
-        else box.scrollTop = keepScroll;
+        if (scrollToTarget || pinned()) { scrollToTarget = false; scrollPanelTo(want, false); return; }
+        box.scrollTop = keepScroll;
         if (blocks.length && blocks[blocks.length - 1].offsetTop + blocks[blocks.length - 1].offsetHeight > box.scrollTop + box.clientHeight) blocks[blocks.length - 1].scrollIntoView({ block: 'nearest' });
     };
     let previewFor = '';
@@ -706,6 +712,7 @@
         $('ver').textContent = `Fast note v${S.version || '?'} - ${S.where || ''}`;
         if (fresh) { $('text').value = ''; pictures.length = 0; drawPics(); }
         scrollToTarget = true;
+        pin();
         savedNote('');
         tellDraft();
         render(!!fresh);
