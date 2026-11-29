@@ -4174,3 +4174,9 @@ body.node-editing #flowchart .fold-arrow-btn { display: none !important; }
     body.node-tools-on #node-tools-strip .nts-btn { flex: 0 0 auto; width: 36px; height: 36px; }
     html.theme-paper body.node-tools-on #node-tools-strip { background: #f3eee2; }
 }
+
+/* Phone: a thinner strip of note pills. */
+@media (max-width: 600px) {
+    #reflection-panel-header { padding-top: 2px !important; padding-bottom: 2px !important; min-height: 0 !important; }
+    #reflection-panel-header .left-panel-tab { padding: 3px 10px; font-size: 11px; }
+}

@@ -445,6 +445,13 @@
           }, true);
           document.addEventListener('keydown', function (e) { if (e.key === 'Escape') menu.hidden = true; });
         })();
+        // Phone: the notes' X out of the tab strip (which hides while typing), so it always shows.
+        document.addEventListener('DOMContentLoaded', function () {
+          if (!window.matchMedia('(max-width: 600px)').matches) return;
+          var x = document.getElementById('reflection-panel-close');
+          var p = document.getElementById('reflection-panel');
+          if (x && p) p.prepend(x);
+        });
       </script>
 
       <div class="reset-view-controls">
