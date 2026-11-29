@@ -337,6 +337,48 @@
             spread.forEach(id => this.critSpread(id));
         },
 
+        // ----- The criteria as a note -----
+        // A "🎯 Criteria" note tab: each criterion a Title, under it a bullet for
+        // every node with something under that criterion, and that as bullets
+        // under it (like the flowchart). Written from the flowchart - not to type in.
+        critUpdateNotesTab() {
+            if (this._critView || this._bakPreview || !Array.isArray(this.notesTabs)) return;
+            const NAME = '🎯 Criteria';
+            let tab = this.notesTabs.find(t => t && t.name === NAME);
+            if (!this.criteria || !this.criteria.length) return;
+            if (!tab) {
+                if (typeof this.getDefaultNotesTab !== 'function') return;
+                tab = this.getDefaultNotesTab(NAME);
+                this.notesTabs.push(tab);
+                if (Array.isArray(this.notesPinned)) this.notesPinned.push(`chart:${tab.id}`);
+                try { this.renderNotesTabBar(); } catch (e) { /* drawn with the notes */ }
+            }
+            // Not while it's being looked at with the cursor in it.
+            const t = this.getActiveNotesTarget && this.getActiveNotesTarget();
+            if (t && t.tabId === tab.id && t.editor && t.editor.ui.focusTracker.isFocused) return;
+            const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+            const live = arr => (Array.isArray(arr) ? arr : []).filter(x => x && !this.isPlaceholderNodeData(x) && plainName(x.name).trim());
+            const list = arr => (live(arr).length ? `<ul>${live(arr).map(x => `<li>${esc(plainName(x.name).trim())}${list(x.children)}</li>`).join('')}</ul>` : '');
+            const hosts = [];
+            const walk = (n) => {
+                if (!n || typeof n !== 'object' || n._critG || n._critId) return;
+                if (n !== this.rootData && this.critHasContent(n)) hosts.push(n);
+                const kids = n._critOn ? n._critSaved : n._kbColView ? n._kbColSaved : n.children;
+                (Array.isArray(kids) ? kids : []).forEach(walk);
+            };
+            walk(this.rootData);
+            (this.criteriaOptions || []).forEach((o) => { if (o && (o.name || '').trim()) hosts.push(o); });
+            const html = this.criteria.map((c) => {
+                const items = hosts.filter(h => live(h._crit && h._crit[c.id]).length || (this.criteriaOptions || []).includes(h))
+                    .map(h => `<li>${esc(plainName(h.name).trim() || '(no name)')}${list(h._crit && h._crit[c.id])}</li>`).join('');
+                return `<h4>${esc(c.name)}</h4>${items ? `<ul>${items}</ul>` : '<p>(nothing under it yet)</p>'}`;
+            }).join('') + '<p><i>Written from the flowchart\'s criteria - edit them there.</i></p>';
+            if (tab.content === html) return;
+            tab.content = html;
+            try { if (typeof this.refreshEmbeddedEditors === 'function') this.refreshEmbeddedEditors(); } catch (e) { /* drawn next time */ }
+            try { if (typeof this.syncNotesPanesShowingTab === 'function') this.syncNotesPanesShowingTab('chart', tab.id, html); } catch (e) { /* drawn next time */ }
+        },
+
         // Takes the group's edits, then takes the group out of the tree (it's
         // built again on the next redraw).
         critGlobalDetach() {
@@ -1274,6 +1316,9 @@
         }
         const r = origRender.call(this, data, ...rest);
         try { this.paintCritGlobal(); } catch (e) { /* drawn next time */ }
+        // The criteria note follows (a moment later, once, not on every redraw).
+        clearTimeout(this._critNoteTimer);
+        this._critNoteTimer = setTimeout(() => { try { this.critUpdateNotesTab(); } catch (e) { console.error('Criteria note:', e); } }, 600);
         this.paintCritPicks();
         this.updateCritBanner();
         if (this._critView) this.hideCritScaffold();
