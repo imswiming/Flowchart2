@@ -7563,7 +7563,8 @@ class FlowchartViewer {
 
         row.appendChild(makeBtn('drawing', 'Insert drawing', 'notes-insert-drawing-btn', () => this.startNewNotesDrawing()));
 
-        row.appendChild(makeBtn('photo', 'Insert a photo at the cursor', 'notes-mobile-only', () => this.insertNotesPhoto()));
+        // (On desktop too.)
+        row.appendChild(makeBtn('photo', 'Insert a picture from the device at the cursor', '', () => this.insertNotesPhoto()));
         row.appendChild(makeBtn('search', 'Search this note', 'notes-search-btn', () => this.openNotesSearch()));
         row.appendChild(makeBtn('checklist', 'Checklist - turn the selected (or current) lines into a checklist', 'nt-checklist', () => this.toggleNotesChecklist()));
         row.appendChild(makeBtn('clearDone', 'Remove all checked (crossed-out) checklist lines in this note', '', () => this.removeCheckedChecklistLines()));
@@ -9026,19 +9027,45 @@ class FlowchartViewer {
     // image can come out larger after a fresh JPEG encode, especially simple
     // line art (a drawing) on mostly-flat color, which PNG already handles well.
     compressImageDataUrl(dataUrl, { maxDim = 1600, quality = 0.82 } = {}) {
+        // A big phone photo can fail to draw without any error (the result was a
+        // blank white picture): the photo is fully decoded before drawing, and a
+        // result that came out blank is thrown away (the original is kept).
+        const blank = (ctx, w, h) => {
+            try {
+                const d = ctx.getImageData(0, 0, w, h).data;
+                const step = Math.max(4, Math.floor(d.length / 4 / 400) * 4);
+                for (let i = 0; i < d.length; i += step) if (d[i] < 250 || d[i + 1] < 250 || d[i + 2] < 250) return false;
+                return true;
+            } catch (e) { return false; }
+        };
         return new Promise((resolve) => {
             const img = new Image();
-            img.onload = () => {
-                const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
-                const w = Math.max(1, Math.round(img.width * scale));
-                const h = Math.max(1, Math.round(img.height * scale));
+            img.onload = async () => {
+                try { if (img.decode) await img.decode(); } catch (e) { /* drawn as it is */ }
+                const sw = img.naturalWidth || img.width;
+                const sh = img.naturalHeight || img.height;
+                if (!sw || !sh) { resolve(dataUrl); return; }
+                const scale = Math.min(1, maxDim / Math.max(sw, sh));
+                const w = Math.max(1, Math.round(sw * scale));
+                const h = Math.max(1, Math.round(sh * scale));
                 const canvas = document.createElement('canvas');
                 canvas.width = w;
                 canvas.height = h;
                 const ctx = canvas.getContext('2d');
                 ctx.fillStyle = '#ffffff';
                 ctx.fillRect(0, 0, w, h);
-                ctx.drawImage(img, 0, 0, w, h);
+                let src = img;
+                // Downscaling in the decoder first is lighter on a phone.
+                if (scale < 1 && typeof createImageBitmap === 'function') {
+                    try { src = await createImageBitmap(img, { resizeWidth: w, resizeHeight: h, resizeQuality: 'high' }); } catch (e) { src = img; }
+                }
+                ctx.drawImage(src, 0, 0, w, h);
+                if (blank(ctx, w, h)) {
+                    // Once more straight from the picture, then give up (keep the original).
+                    ctx.fillRect(0, 0, w, h);
+                    try { ctx.drawImage(img, 0, 0, w, h); } catch (e) { /* kept below */ }
+                    if (blank(ctx, w, h)) { resolve(dataUrl); return; }
+                }
                 let compressed;
                 try {
                     compressed = canvas.toDataURL('image/jpeg', quality);
@@ -10460,6 +10487,53 @@ class FlowchartViewer {
             };
             reader.readAsDataURL(blob);
         });
+    }
+
+    // The node menu's camera: a picture pasted from the clipboard, or one picked
+    // from the device.
+    chooseNodePhoto(d) {
+        const old = document.getElementById('node-photo-choice');
+        if (old) old.remove();
+        const box = document.createElement('div');
+        box.id = 'node-photo-choice';
+        box.style.cssText = 'position:fixed; left:50%; top:30%; transform:translateX(-50%); z-index:6000; display:flex; flex-direction:column; gap:8px; padding:14px; border-radius:12px; background:var(--panel-bg, #222833); color:var(--text, #e6eef8); border:1px solid rgba(255,255,255,0.14); box-shadow:0 10px 30px rgba(0,0,0,0.4); font:14px Arial,sans-serif; min-width:220px;';
+        const close = () => { box.remove(); document.removeEventListener('pointerdown', away, true); };
+        const away = (e) => { if (!box.contains(e.target)) close(); };
+        const btn = (text, fn) => {
+            const b = document.createElement('button');
+            b.type = 'button';
+            b.textContent = text;
+            b.style.cssText = 'padding:10px 14px; border-radius:8px; border:1px solid rgba(127,127,127,0.4); background:transparent; color:inherit; font:inherit; cursor:pointer; text-align:left;';
+            b.addEventListener('click', () => { close(); fn(); });
+            return b;
+        };
+        box.append(
+            btn('📋 Paste from the clipboard', () => this.captureNodePhotoFromClipboard(d)),
+            btn('🖼 Insert from the device', () => this.pickNodePhotoFromDevice(d)),
+            btn('Cancel', () => {}));
+        document.body.append(box);
+        setTimeout(() => document.addEventListener('pointerdown', away, true), 0);
+    }
+
+    pickNodePhotoFromDevice(d) {
+        const input = document.createElement('input');
+        input.type = 'file';
+        input.accept = 'image/*';
+        input.style.display = 'none';
+        document.body.appendChild(input);
+        input.addEventListener('change', () => {
+            const file = input.files && input.files[0];
+            input.remove();
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = async () => {
+                const dataUrl = await this.compressImageDataUrl(reader.result);
+                const where = this.addPictureToNode(d, dataUrl);
+                this.showNotification(where === 'child' ? 'Picture added as a child of the node.' : 'Picture added to the node.');
+            };
+            reader.readAsDataURL(file);
+        });
+        input.click();
     }
 
     async captureNodePhotoFromClipboard(d) {
@@ -14618,7 +14692,7 @@ class FlowchartViewer {
         const topPlusDy = -(topHalf + vertGap);
         const deleteRowDy = topPlusDy - (btnHeight + btnSpacing);
 
-        const activateAddPhoto = () => self.captureNodePhotoFromClipboard(targetDatum);
+        const activateAddPhoto = () => self.chooseNodePhoto(targetDatum);
         const activateAddDrawing = () => self.openDrawingOverlay(null, targetDatum.data);
 
         // Built as a list and evenly spaced around dx=0 so the row is always centered
