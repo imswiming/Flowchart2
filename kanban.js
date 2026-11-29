@@ -4516,4 +4516,22 @@
             app.redoKanban();
         }
     }, true);
-})();
+    // Phone: pinch the board to zoom it in and out (the page itself doesn't zoom).
+    (function () {
+        let start = null;
+        const dist = t => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+        const board = () => document.getElementById('kanban-view');
+        document.addEventListener('touchstart', (e) => {
+            const b = board();
+            if (!b || e.touches.length !== 2 || !b.contains(e.target)) { start = null; return; }
+            start = { d: dist(e.touches), z: parseFloat(b.style.zoom) || 1 };
+        }, { passive: true });
+        document.addEventListener('touchmove', (e) => {
+            const b = board();
+            if (!start || !b || e.touches.length !== 2) return;
+            e.preventDefault();
+            const z = Math.min(2.5, Math.max(0.4, start.z * dist(e.touches) / start.d));
+            b.style.zoom = String(Math.round(z * 100) / 100);
+        }, { passive: false });
+        document.addEventListener('touchend', (e) => { if (e.touches.length < 2) start = null; }, { passive: true });
+    })();})();
