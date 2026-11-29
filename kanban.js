@@ -4516,6 +4516,43 @@
             app.redoKanban();
         }
     }, true);
+    // Highlighting text in a card's notes adds it, with the date and time, as a new
+    // line at the top of the card's Meeting Notes.
+    const origHl = FlowchartViewer.prototype.toggleNotesHighlight;
+    if (origHl) {
+        FlowchartViewer.prototype.toggleNotesHighlight = function (...args) {
+            let editor = null;
+            let text = '';
+            let wasOn = false;
+            try {
+                if (this.kbInCardNotes()) {
+                    editor = this.getActiveNotesTarget().editor;
+                    const sel = editor && editor.model.document.selection;
+                    if (sel && !sel.isCollapsed) {
+                        wasOn = sel.hasAttribute('highlight');
+                        for (const r of sel.getRanges()) for (const it of r.getItems()) if (it.is('$textProxy') || it.is('$text')) text += it.data;
+                    }
+                }
+            } catch (e) { editor = null; }
+            const r = origHl.apply(this, args);
+            text = kbNorm(text);
+            if (editor && text && !wasOn) {
+                try {
+                    const head = Array.from(editor.model.document.getRoot().getChildren()).find(kbIsMeetHead);
+                    if (head) {
+                        const when = new Date().toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+                        editor.model.change((w) => {
+                            const p = w.createElement('paragraph');
+                            w.insertText(`🕘 ${when} - ${text}`, p, 0);
+                            w.insert(p, w.createPositionAfter(head));
+                        });
+                        this.showNotification('Added to the Meeting Notes.');
+                    }
+                } catch (e) { console.error('Meeting Notes entry:', e); }
+            }
+            return r;
+        };
+    }
     // Phone: pinch the board to zoom it in and out (the page itself doesn't zoom).
     (function () {
         let start = null;
