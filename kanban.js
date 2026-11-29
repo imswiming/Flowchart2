@@ -3258,14 +3258,16 @@
             branch.name = title;
             if (this._kbPendingNodes) { branch.children = (branch.children || []).concat(this._kbPendingNodes); this._kbPendingNodes = null; }
             const DONE_GREEN = '#2e9e5b';
+            // A card (and its items) are never green: done ones are slate.
+            const DONE_CARD = '#7a869a';
             const cardNode = (card) => {
                 const done = this.kbIsDone(card);
                 return {
                     name: `${card.blocked && !done ? '⛔ ' : ''}${card.title}${done ? ' ✓' : ''} ${CARD_EMOJI}`,
-                    color: done ? DONE_GREEN : CARD_COLOR
+                    color: done ? DONE_CARD : CARD_COLOR
                 };
             };
-            const itemNode = (it, card) => ({ name: `${it.done ? '✓ ' : ''}${it.text.trim()}`, color: it.done ? DONE_GREEN : cardNode(card).color });
+            const itemNode = (it, card) => ({ name: `${it.done ? '✓ ' : ''}${it.text.trim()}`, color: it.done ? DONE_CARD : cardNode(card).color });
             // Puts the wanted nodes into a node's children, in order, leaving
             // nodes added by hand (and placeholders) where they are. `pool`:
             // nodes to reuse from anywhere in the branch (a card's node moving
@@ -3466,9 +3468,12 @@
                     // Whatever is built under a card takes the card node's colour. The
                     // checklist items were coloured above (green once ticked), so this is
                     // for the hand-made nodes in between and below them.
+                    // Under an assumption, though, they're green (the default) unless
+                    // they're assumptions themselves.
+                    const isAssumption = x => kbNodeColor(x && x.name, '') === '#e75480';
                     const paintUnder = (parent) => realKids(parent).forEach((c) => {
                         if (!c || typeof c !== 'object' || c._critId) return;
-                        if (!c._kanban && !this.isPlaceholderNodeData(c)) c.color = kbNodeColor(c.name, n.color);
+                        if (!c._kanban && !this.isPlaceholderNodeData(c)) c.color = kbNodeColor(c.name, isAssumption(parent) ? '#00a67e' : n.color);
                         paintUnder(c);
                     });
                     paintUnder(n);

@@ -125,7 +125,8 @@
         if (data && c === '#6e5dc6' && !(data._kanban && !/^(ck|bl):/.test(data._kanban))) {
             const own = cardOwnerOf(data);
             const card = own && app && typeof app.kbCard === 'function' ? app.kbCard(own) : null;
-            if (card && typeof app.kbIsDone === 'function' && app.kbIsDone(card)) return readable(MAP['#2e9e5b']);
+            // (A done card is slate, never green.)
+            if (card && typeof app.kbIsDone === 'function' && app.kbIsDone(card)) return readable('#7a869a');
             const k = own && kanbanColor(own, c);
             if (k) return readable(k);
         }
