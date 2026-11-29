@@ -4159,3 +4159,6 @@ html.theme-paper .more-menu { background: #faf7ee; color: #2b2b27; border-color:
 .left-panel-tab:not(.active) { background: var(--panel-bg, #222833); }
 html.theme-paper #reflection-panel-header { background: #f3eee2; }
 html.theme-paper .left-panel-tab:not(.active) { background: #faf7ee; }
+
+/* While a node is being edited, no node shows its fold button (script.js). */
+body.node-editing #flowchart .fold-arrow-btn { display: none !important; }

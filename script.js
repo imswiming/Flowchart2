@@ -4828,6 +4828,8 @@ class FlowchartViewer {
         }
 
         this.nodeBeingEdited = d;
+        // While a node is edited, no node shows its fold button (style.css).
+        document.body.classList.add('node-editing');
         // nodeBeingEdited now covers keeping this node visible (see childrenAccessor);
         // the pending-data flag was only needed to bridge the gap between creating the
         // node and this popup actually opening for it.
@@ -5499,6 +5501,7 @@ class FlowchartViewer {
         if (save) this.saveNodeEdit(deferRender);
         this._nodePopupAnchorBottom = null;
         this.nodeEditPopup.style.display = 'none';
+        document.body.classList.remove('node-editing');
         this.nodeBeingEdited = null;
         this._suppressPopupHide = false;
         // Removes the *whole* color+move wrapper, not just the color buttons
