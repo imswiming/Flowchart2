@@ -65,6 +65,9 @@
         if (ov && getComputedStyle(ov).display !== 'none') return 'drawing';
         if (document.body.classList.contains('gantt-mode')) return 'gantt';
         if (document.body.classList.contains('kanban-mode')) return 'kanban';
+        // On a wide screen the Notes / Pugh / Morph / Questions panel sits beside the flowchart, which is still the
+        // view - only a phone shows them as views of their own.
+        if (!isPhone()) return 'flowchart';
         const mode = a && a._leftPanelMode;
         const open = mode === 'pugh' ? a._pughPanelActive : mode === 'morph' ? a._morphPanelActive : mode === 'notes' ? a._notesTabActive : (a && a._reflectionPanelActive);
         if (open) return VIEW_NAMES[mode] ? mode : 'questions';
