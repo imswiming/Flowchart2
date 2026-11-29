@@ -5463,6 +5463,10 @@ class FlowchartViewer {
                 } catch (err) {
                     console.error('Error patching node text in place:', err);
                 }
+            } else if (this.canPatchInPlace(this.nodeBeingEdited, wasPlaceholderLook)) {
+                // Same box as before (lines and width): only this node's text is
+                // redrawn, not the whole chart (a big chart took a quarter of a
+                // second or more to redraw after every edit).
             } else {
                 const editedRef = this.nodeBeingEdited;
                 this.renderFlowchart(this.rootData);
@@ -5473,6 +5477,25 @@ class FlowchartViewer {
         }
         this.autosave();
         this.hideContextMenu();
+    }
+
+    // An ordinary node whose new name still fits the same box: its text is patched
+    // where it is (true), else the chart needs redrawing (false). Not for nodes the
+    // other parts follow (Kanban, criteria, Gantt) - their redraw keeps those in step.
+    canPatchInPlace(d, wasPlaceholderLook) {
+        if (!d || !d.data || wasPlaceholderLook || this._critView || !Array.isArray(d._lines) || d.data._collapsed) return false;
+        for (let a = d; a; a = a.parent) {
+            const x = a.data;
+            if (x && (x._kanban || x._critG || x._critId || x._critOn || x._kbColView || x._colViewId || x._gantt || x._critHost !== undefined)) return false;
+        }
+        if (d.data._crit && typeof this.critHasContent === 'function' && this.critHasContent(d.data)) return false;
+        const lines = d._lines.length;
+        const width = d._boxWidth;
+        try { this.quickPatchNodeText(d); } catch (e) { return false; }
+        if (d._lines.length !== lines || d._boxWidth !== width) return false;
+        // What the full redraw would have painted on top.
+        try { if (typeof this.paintCritGlobal === 'function') this.paintCritGlobal(); } catch (e) { /* drawn next time */ }
+        return true;
     }
 
     moveNodeInSiblings(d, direction) {
