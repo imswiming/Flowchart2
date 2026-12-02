@@ -31,6 +31,10 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          # Always the latest main, not the commit that started this run: runs queued
+          # behind each other could otherwise finish out of order and put older code live.
+          ref: main
       - name: Stamp the version (shown in the Synced pill)
         run: echo "window.APP_VERSION = '${GITHUB_SHA::7}';" > version.js
       - name: Setup Pages
