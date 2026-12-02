@@ -36,7 +36,8 @@ jobs:
           # behind each other could otherwise finish out of order and put older code live.
           ref: main
       - name: Stamp the version (shown in the Synced pill)
-        run: echo "window.APP_VERSION = '${GITHUB_SHA::7}';" > version.js
+        # (The commit published - the latest main - not the one that started the run.)
+        run: echo "window.APP_VERSION = '$(git rev-parse --short=7 HEAD)';" > version.js
       - name: Setup Pages
         uses: actions/configure-pages@v5
       - name: Upload artifact
