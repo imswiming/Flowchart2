@@ -2296,7 +2296,28 @@ class FlowchartViewer {
                     if (openChartUnchanged) {
                         this.saveActiveFlowchartIndex();
                     } else {
+                        // The notes as they were when this sync took its copy of them.
+                        const tabsOf = (data) => { try { const p = JSON.parse(data || '{}'); return Array.isArray(p.notesTabs) ? p.notesTabs : []; } catch (e) { return []; } };
+                        const snapTabs = currentItem ? tabsOf(currentItem.data) : [];
                         await this.rehydrateFlowchartImages(this.currentSlotIndex);
+                        // Typed while the pictures were fetched: merged in now, not lost
+                        // when the flowchart is loaded again from the merged copy.
+                        try {
+                            this.flushNotesEditors();
+                            const item = this.flowchartList[this.currentSlotIndex];
+                            const p = item && JSON.parse(item.data || '{}');
+                            let touched = false;
+                            if (p && Array.isArray(p.notesTabs)) {
+                                (this.notesTabs || []).forEach((live) => {
+                                    const snap = snapTabs.find(t => t && t.id === live.id);
+                                    const into = p.notesTabs.find(t => t && t.id === live.id);
+                                    if (!snap || !into || live.content === snap.content) return;
+                                    into.content = NotesMerge.mergeHtml(snap.content || '', live.content || '', into.content || '');
+                                    touched = true;
+                                });
+                            }
+                            if (touched) { item.data = JSON.stringify(p, null, 2); this.saveFlowchartList(); this.scheduleCloudPush(); }
+                        } catch (err) { console.error('Keeping notes typed during a sync:', err); }
                         this.loadFlowchartFromList(this.currentSlotIndex);
                     }
 
@@ -7827,14 +7848,37 @@ class FlowchartViewer {
         }
         if (!entry.editor || tab.content === entry.lastContent) return;
         const ed = entry.editor;
+        // Never while typing: a sync arriving mid-word waits until typing pauses
+        // (else what was typed meanwhile was lost or came back twice).
+        if (ed.ui.focusTracker.isFocused && Date.now() - (this._lastNotesTypingAt || 0) < 1500) {
+            clearTimeout(entry.syncLater);
+            entry.syncLater = setTimeout(() => this.syncEmbeddedEntry(entry), 1600);
+            return;
+        }
+        // Typing not yet taken into the note: kept, merged with the other version
+        // (what this editor last had being what both started from), not replaced.
+        let next = tab.content || '';
+        if (entry.dirty) {
+            try {
+                const local = ed.getData();
+                if (local !== entry.lastContent && typeof NotesMerge !== 'undefined') {
+                    next = NotesMerge.mergeHtml(entry.lastContent, local, next);
+                    tab.content = next;
+                    this._pendingNotesSave = true;
+                    if (typeof this.scheduleNotesAutosave === 'function') this.scheduleNotesAutosave();
+                }
+            } catch (err) { console.error('Merging the note with typing kept:', err); }
+            entry.dirty = false;
+        }
+        if (next === entry.lastContent) return;
         const path = ed.ui.focusTracker.isFocused ? ed.model.document.selection.getFirstPosition().path.slice() : null;
         entry.applying = true;
         try {
-            ed.setData(tab.content || '<p></p>');
+            ed.setData(next || '<p></p>');
         } finally {
             entry.applying = false;
         }
-        entry.lastContent = tab.content;
+        entry.lastContent = next;
         if (path) {
             try {
                 ed.model.change(w => w.setSelection(ed.model.createPositionFromPath(ed.model.document.getRoot(), path)));
