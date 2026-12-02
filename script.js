@@ -8870,10 +8870,11 @@ class FlowchartViewer {
             clearTimeout(t);
             t = setTimeout(() => {
                 const q = input.value;
-                if (q && (!phone || q.trim().length >= 2)) editor.execute('find', q, { matchCase: false, wholeWords: false });
+                // (Two letters at least, everywhere: one letter matches almost everything.)
+                if (q && q.trim().length >= 2) editor.execute('find', q, { matchCase: false, wholeWords: false });
                 else { const st = state(); if (st) st.clear(editor.model); }
                 show();
-            }, phone ? 600 : 150);
+            }, phone ? 600 : 400);
         });
         const step = (dir) => { if (!input.value) return; editor.execute(dir > 0 ? 'findNext' : 'findPrevious'); show(); };
         const close = () => { const st = state(); if (st) st.clear(editor.model); bar.remove(); };
