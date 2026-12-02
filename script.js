@@ -7798,10 +7798,56 @@ class FlowchartViewer {
         // (sync, a Full Screen pane) is picked up now.
         this.syncEmbeddedEntry(entry);
         this._notesScrollKey = entry.key;
-        if (switching) this.restoreNotesScroll(entry);
+        // Back where the cursor last was; and, the first time this note is shown
+        // since the page loaded, scrolled to it.
+        // (Not again while the note stays open - that would move the cursor under you.)
+        const firstTime = !entry.caretRestored;
+        if (entry.editor) entry.caretRestored = true;
+        if (switching || firstTime) this.restoreNoteCaret(entry, firstTime);
+        if (switching && !firstTime) this.restoreNotesScroll(entry);
         this.updateNotesTitleControls();
         this.trimEmbeddedEditors();
         this.schedulePrewarm();
+    }
+
+    // ----- The last cursor place in each note (kept on this device) -----
+    noteCaretKey(entry) {
+        const item = this.flowchartList && this.flowchartList[this.currentSlotIndex];
+        return `${entry.scope === 'global' ? '' : (item ? item.title : '')}|${entry.key}`;
+    }
+
+    saveNoteCaret(entry, editor) {
+        try {
+            const path = editor.model.document.selection.getFirstPosition().path.slice();
+            const all = JSON.parse(localStorage.getItem('notes-caret') || '{}') || {};
+            all[this.noteCaretKey(entry)] = { path, at: Date.now() };
+            const keep = Object.entries(all).sort((a, b) => b[1].at - a[1].at).slice(0, 200);
+            localStorage.setItem('notes-caret', JSON.stringify(Object.fromEntries(keep)));
+        } catch (e) { /* not kept */ }
+    }
+
+    restoreNoteCaret(entry, scroll) {
+        const ed = entry && entry.editor;
+        if (!ed) return;
+        let saved = null;
+        try { saved = (JSON.parse(localStorage.getItem('notes-caret') || '{}') || {})[this.noteCaretKey(entry)]; } catch (e) { saved = null; }
+        if (!saved || !Array.isArray(saved.path)) return;
+        try {
+            entry.applying = true;
+            ed.model.change(w => w.setSelection(ed.model.createPositionFromPath(ed.model.document.getRoot(), saved.path)));
+        } catch (e) { return; /* the note changed - not there any more */ } finally { entry.applying = false; }
+        if (!scroll) return;
+        // Scrolled to that place once the note is on screen.
+        requestAnimationFrame(() => {
+            try {
+                const pos = ed.model.document.selection.getFirstPosition();
+                const viewPos = ed.editing.mapper.toViewPosition(pos);
+                const dom = ed.editing.view.domConverter.viewPositionToDom(viewPos);
+                const node = dom && dom.parent;
+                const el = node && (node.nodeType === 1 ? node : node.parentElement);
+                if (el && el.scrollIntoView) el.scrollIntoView({ block: 'center' });
+            } catch (e) { /* stays where it is */ }
+        });
     }
 
     // Where each note was scrolled to, so coming back to it shows the same place.
@@ -8081,6 +8127,15 @@ class FlowchartViewer {
                 }, 250);
             });
             editor._noteTabRef = { scope: entry.scope, tabId: entry.tabId };
+            // Where the cursor was last put in this note is remembered (on this
+            // device), to go back to next time - after leaving Notes, a reload or
+            // another view.
+            let caretTimer = null;
+            editor.model.document.selection.on('change:range', () => {
+                if (entry.applying || !editor.ui.focusTracker.isFocused) return;
+                clearTimeout(caretTimer);
+                caretTimer = setTimeout(() => this.saveNoteCaret(entry, editor), 400);
+            });
             this.wireNotesEditorFeedback(editor, true);
 
             if (this._embeddedWanted === key) this.activateEmbeddedEntry(entry);
