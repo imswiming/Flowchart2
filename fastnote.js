@@ -41,6 +41,11 @@
             border: 1px solid rgba(127,127,127,0.35); padding: 4px 8px; background: var(--popup-bg, transparent); }
         #fast-note-pop .fn-preview .notes-editor-holder { display: block; }
         #fast-note-pop .fn-pic { align-self: flex-start; padding: 4px 10px; font-size: 13px; border-radius: 14px; }
+        #fast-note-pop .fn-thumbs { display: flex; flex-wrap: wrap; gap: 6px; }
+        #fast-note-pop .fn-thumbs:empty { display: none; }
+        #fast-note-pop .fn-thumb { position: relative; width: 56px; height: 56px; border-radius: 8px; overflow: hidden; border: 1px solid rgba(127,127,127,0.45); }
+        #fast-note-pop .fn-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+        #fast-note-pop .fn-thumb button { position: absolute; top: 2px; right: 2px; width: 18px; height: 18px; padding: 0; border-radius: 50%; border: none; background: rgba(0,0,0,0.65); color: #fff; font-size: 11px; line-height: 18px; }
         #fast-note-pop .fn-favs { display: flex; flex-wrap: wrap; gap: 6px; }
         #fast-note-pop .fn-fav { display: inline-flex; align-items: center; border: 1px solid rgba(255,204,0,0.7); border-radius: 14px; overflow: hidden; }
         #fast-note-pop .fn-fav.on { background: rgba(255,204,0,0.25); }
@@ -96,9 +101,18 @@
     };
     const headingsOf = (tab) => {
         const doc = new DOMParser().parseFromString(`<body>${tab.content || ''}</body>`, 'text/html');
+        // A heading whose name comes up more than once (each column in card notes) is
+        // told apart by which one it is (nth, 0 = the first): its value says so.
+        const seen = new Map();
         return Array.from(doc.body.children).filter(n => n.tagName === 'H4' || n.tagName === 'H5')
-            .map(n => ({ text: clean(n.textContent), level: n.tagName === 'H4' ? 4 : 5 })).filter(h => h.text);
+            .map(n => ({ text: clean(n.textContent), level: n.tagName === 'H4' ? 4 : 5 })).filter(h => h.text)
+            .map((h) => { const k = `${h.level}|${h.text}`; const nth = seen.get(k) || 0; seen.set(k, nth + 1); return Object.assign(h, { nth }); });
     };
+    // A heading's value (what a pick and a favourite keep): "level|text", and for a
+    // repeated name which one it is after \u0001 - older values (no number) mean the first.
+    const headVal = h => `${h.level}|${h.text}${h.nth ? `\u0001${h.nth}` : ''}`;
+    const headText = v => String(v || '').split('\u0001')[0].split('|').slice(1).join('|');
+    const headShown = (h, all) => (h.level === 5 ? '    ↳ ' : '') + h.text + (all.filter(x => x.level === h.level && x.text === h.text).length > 1 ? ` (${h.nth + 1})` : '');
     const FAV_KEY = 'fast-note-favourites';
     // Kept with the flowchart (fastNoteFavs in its data), so they sync. Ones kept
     // on this device before then move there the first time.
@@ -169,11 +183,17 @@
         const kids = Array.from(doc.body.children);
         // At the top: straight under the heading (or at the start of the note).
         let at = kids[0] || null; // insert before this (null: at the end)
+        let placed = true;
         if (heading && heading !== END) {
-            const [lv, ...rest] = heading.split('|');
+            const [main, nthRaw] = heading.split('\u0001');
+            const [lv, ...rest] = main.split('|');
             const want = rest.join('|');
             const level = Number(lv);
-            const i = kids.findIndex(n => (n.tagName === `H${level}`) && clean(n.textContent) === want);
+            // The nth heading of that name (the right column in card notes, not the first).
+            const nth = Number(nthRaw) || 0;
+            const matches = kids.map((n, j) => ((n.tagName === `H${level}`) && clean(n.textContent) === want ? j : -1)).filter(j => j >= 0);
+            const i = matches.length ? matches[Math.min(nth, matches.length - 1)] : -1;
+            if (i < 0) placed = false;
             if (i >= 0) {
                 at = kids[i + 1] || null;
                 // The blank line every heading keeps under it stays; the note goes below it.
@@ -187,6 +207,8 @@
         if (entry.scope === 'global' && typeof a.saveGlobalNotesTabs === 'function') a.saveGlobalNotesTabs();
         if (typeof a.autosave === 'function') a.autosave();
         if (typeof a.scheduleCloudPush === 'function') { try { a.scheduleCloudPush(); } catch (e) { /* synced later */ } }
+        // (False: that heading wasn't found - the note went to the top of the note.)
+        return placed;
     };
 
     // ----- A note edited in the desktop app's panel -----
@@ -312,10 +334,11 @@
             end.value = END;
             end.textContent = '(top of the note)';
             headSel.append(end);
-            (e ? headingsOf(e.tab) : []).forEach((h) => {
+            const heads = e ? headingsOf(e.tab) : [];
+            heads.forEach((h) => {
                 const o = document.createElement('option');
-                o.value = `${h.level}|${h.text}`;
-                o.textContent = (h.level === 5 ? '    ↳ ' : '') + h.text;
+                o.value = headVal(h);
+                o.textContent = headShown(h, heads);
                 headSel.append(o);
             });
             if (keep && Array.from(headSel.options).some(o => o.value === keep)) headSel.value = keep;
@@ -325,7 +348,7 @@
         const favBox = document.createElement('div');
         favBox.className = 'fn-favs';
         const tabName = key => { const e = tabs.find(x => `${x.scope}:${x.tab.id}` === key); return e ? (clean(e.tab.name) || 'Note') : null; };
-        const headName = h => (h && h !== END ? h.split('|').slice(1).join('|') : 'top');
+        const headName = h => (h && h !== END ? headText(h) : 'top');
         const same = (x, f) => x.tab === f.tab && x.heading === f.heading && (x.view || '') === (f.view || '');
         const drawFavs = () => {
             favBox.innerHTML = '';
@@ -374,30 +397,45 @@
         const pic = document.createElement('button');
         pic.type = 'button';
         pic.className = 'fn-pic';
-        pic.textContent = '🖼 Add a picture to this note';
+        pic.textContent = '🖼 Add a picture to the note';
+        // Pictures go with the note: under the chosen heading, after its text (shown
+        // here as thumbnails until then). A note can be just a picture.
+        const picked = [];
+        const thumbsBox = document.createElement('div');
+        thumbsBox.className = 'fn-thumbs';
+        const drawThumbs = () => {
+            thumbsBox.replaceChildren(...picked.map((src, i) => {
+                const w = document.createElement('span');
+                w.className = 'fn-thumb';
+                const im = document.createElement('img');
+                im.src = src;
+                const x = document.createElement('button');
+                x.type = 'button';
+                x.textContent = '✕';
+                x.title = 'Take this picture out';
+                x.addEventListener('click', () => { picked.splice(i, 1); drawThumbs(); });
+                w.append(im, x);
+                return w;
+            }));
+        };
         pic.addEventListener('click', () => {
-            const e = tabs.find(x => `${x.scope}:${x.tab.id}` === tabSel.value);
-            const entry = borrowed && borrowed.entry;
-            if (!e || !entry || !entry.editor) return;
             const input = document.createElement('input');
             input.type = 'file';
             input.accept = 'image/*';
+            input.multiple = true;
             input.style.display = 'none';
             document.body.appendChild(input);
             input.addEventListener('change', () => {
-                const file = input.files && input.files[0];
+                const files = Array.from(input.files || []).slice(0, 8);
                 input.remove();
-                if (!file) return;
-                const reader = new FileReader();
-                reader.onload = async () => {
-                    const id = 'i' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
-                    const dataUrl = await a.compressImageDataUrl(reader.result);
-                    a.getNotesMediaMap('image', e.scope)[id] = { dataUrl };
-                    if (e.scope === 'global') a.saveGlobalNotesMedia();
-                    a._notesDrawingInsertTarget = { editor: entry.editor, scope: e.scope, tabId: e.tab.id };
-                    a.insertNotesMediaMarker('image', id);
-                };
-                reader.readAsDataURL(file);
+                files.forEach((file) => {
+                    const reader = new FileReader();
+                    reader.onload = async () => {
+                        const dataUrl = await a.compressImageDataUrl(reader.result);
+                        if (picked.length < 8) { picked.push(dataUrl); drawThumbs(); }
+                    };
+                    reader.readAsDataURL(file);
+                });
             });
             input.click();
         });
@@ -415,14 +453,24 @@
         cancel.textContent = 'Cancel';
         const submit = () => {
             const text = ta.value.replace(/\s+$/, '');
-            if (!text.trim()) { ta.focus(); return; }
+            if (!text.trim() && !picked.length) { ta.focus(); return; }
             const e = tabs.find(x => `${x.scope}:${x.tab.id}` === tabSel.value);
             if (!e) return;
+            let placed = true;
             try {
-                addNote(a, e, headSel.value, text);
+                // The pictures into the notes' picture store of the tab's place.
+                const ids = picked.map((dataUrl) => {
+                    const id = 'i' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+                    a.getNotesMediaMap('image', e.scope)[id] = { dataUrl };
+                    return id;
+                });
+                if (ids.length && e.scope === 'global' && typeof a.saveGlobalNotesMedia === 'function') a.saveGlobalNotesMedia();
+                placed = addNote(a, e, headSel.value, text, ids) !== false;
                 // Make sure it really is in the note now (the note's text is what was typed, line by line).
                 const first = text.split(/\n/).map(l => l.trim()).filter(Boolean)[0] || '';
                 if (first && !String(e.tab.content || '').includes(esc(first))) throw new Error('the note did not end up in the tab');
+                if (ids.length && !String(e.tab.content || '').includes(`[[image:${ids[0]}]]`)) throw new Error('the picture did not end up in the tab');
+                picked.length = 0;
             } catch (err) {
                 console.error('Quick note failed:', err);
                 if (a.showNotification) a.showNotification(`The note could not be added: ${err.message}. Your text is still in the box.`, 6000);
@@ -430,8 +478,10 @@
             }
             saveLast(view, { tab: tabSel.value, heading: headSel.value });
             closePop();
-            const where = headSel.value && headSel.value !== END ? ` under "${headSel.value.split('|').slice(1).join('|')}"` : '';
-            if (a.showNotification) a.showNotification(`Note added to "${clean(e.tab.name) || 'Note'}"${where}.`);
+            const where = headSel.value && headSel.value !== END ? ` under "${headText(headSel.value)}"` : '';
+            if (a.showNotification) a.showNotification(placed
+                ? `Note added to "${clean(e.tab.name) || 'Note'}"${where}.`
+                : `The heading "${headText(headSel.value)}" wasn't found in "${clean(e.tab.name) || 'Note'}" - the note went to the top of it.`, placed ? 3000 : 6000);
         };
         add.addEventListener('click', submit);
         cancel.addEventListener('click', closePop);
@@ -447,7 +497,7 @@
         // The buttons come first (and stay in view when the box scrolls) so they can never
         // end up under the keyboard.
         // The chosen tab's note sits just above the box.
-        pop.append(row, preview, pic, ta, favBox, lab('Tab', tabSel), lab('Under heading', headSel));
+        pop.append(row, preview, ta, pic, thumbsBox, favBox, lab('Tab', tabSel), lab('Under heading', headSel));
         ['mousedown', 'pointerdown', 'touchstart', 'click', 'keydown', 'wheel'].forEach(t => pop.addEventListener(t, e => e.stopPropagation()));
         document.body.append(pop);
         refreshPreview();
@@ -621,7 +671,7 @@
                     label: `${e.scope === 'global' ? '🌐 ' : ''}${clean(e.tab.name) || 'Note'}`,
                     scope: e.scope,
                     chart: e.scope === 'global' ? null : title,
-                    headings: headingsOf(e.tab).map(h => ({ value: `${h.level}|${h.text}`, label: (h.level === 5 ? '    ↳ ' : '') + h.text }))
+                    headings: (() => { const hs = headingsOf(e.tab); return hs.map(h => ({ value: headVal(h), label: headShown(h, hs) })); })()
                 })),
                 favs: readFavs().filter(f => !f.view).map(f => ({ tab: f.tab, heading: f.heading || END }))
             };
