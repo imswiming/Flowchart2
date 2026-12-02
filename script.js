@@ -8003,7 +8003,7 @@ class FlowchartViewer {
             if (entry.dead) return null;
             return DecoupledEditor.create(host, {
             licenseKey: 'GPL',
-            plugins: [Essentials, Paragraph, Heading, List, TodoList, Highlight, window.CKEDITOR.FindAndReplaceEditing, this.getNoteMediaMarkerPlugin(), this.getNoteTitleFoldPlugin(), this.getNoteStampPlugin(), ...this.getNoteTablePlugins()].filter(Boolean),
+            plugins: [Essentials, Paragraph, Heading, List, TodoList, Highlight, window.CKEDITOR.FindAndReplaceEditing, ...(window.CKEDITOR.HorizontalLine ? [window.CKEDITOR.HorizontalLine] : []), this.getNoteMediaMarkerPlugin(), this.getNoteTitleFoldPlugin(), this.getNoteStampPlugin(), ...this.getNoteTablePlugins()].filter(Boolean),
             // The little toolbar over a table (rows, columns, merge cells, cell colours).
             table: { contentToolbar: ['tableRow', 'tableColumn', 'mergeTableCells', 'tableCellProperties'] },
             noteMediaMarkerApp: this,
@@ -10348,8 +10348,46 @@ class FlowchartViewer {
         }, { priority: 'highest' });
     }
 
+    // A line of just "-" (or "—", "---") and Enter: a divider line. Backspace at the
+    // start of the line after a divider takes the divider away (one press).
+    wireNotesDivider(editor) {
+        if (!editor.commands.get('horizontalLine')) return;
+        const textOf = (b) => { let t = ''; for (const ch of b.getChildren()) if (ch.is('$text')) t += ch.data; return t; };
+        editor.editing.view.document.on('enter', (evt, data) => {
+            if (data.isSoft) return;
+            const sel = editor.model.document.selection;
+            if (!sel.isCollapsed) return;
+            const block = sel.getFirstPosition().parent;
+            if (!block || !block.is('element', 'paragraph') || block.hasAttribute('listItemId')) return;
+            if (!/^(-|—|–|-{3,})$/.test(textOf(block).replace(/ /g, ' ').trim())) return;
+            data.preventDefault();
+            evt.stop();
+            editor.model.change((w) => {
+                w.remove(w.createRangeIn(block));
+                w.setSelection(block, 0);
+            });
+            editor.execute('horizontalLine');
+            editor.editing.view.scrollToTheSelection();
+        }, { priority: 'high' });
+        editor.editing.view.document.on('delete', (evt, data) => {
+            if (data.direction !== 'backward') return;
+            const sel = editor.model.document.selection;
+            if (!sel.isCollapsed) return;
+            const pos = sel.getFirstPosition();
+            if (!pos.isAtStart) return;
+            let block = pos.parent;
+            while (block && block.parent && !block.parent.is('rootElement')) block = block.parent;
+            const prev = block && block.previousSibling;
+            if (!prev || !prev.is('element', 'horizontalLine')) return;
+            data.preventDefault();
+            evt.stop();
+            editor.model.change(w => w.remove(prev));
+        }, { priority: 'high' });
+    }
+
     wireNotesEditorFeedback(editor, isEmbedded) {
         this.wireNotesClipboardMemory(editor);
+        try { this.wireNotesDivider(editor); } catch (e) { console.error('Divider lines:', e); }
         editor.editing.view.document.on('click', (evt, data) => {
             const ref = editor._noteTabRef;
             const tab = ref && this.getNotesTab(ref.scope, ref.tabId);
@@ -11295,7 +11333,7 @@ class FlowchartViewer {
         const { DecoupledEditor, Essentials, Paragraph, Heading, List, TodoList, Highlight } = window.CKEDITOR;
         DecoupledEditor.create(editorEl, {
             licenseKey: 'GPL',
-            plugins: [Essentials, Paragraph, Heading, List, TodoList, Highlight, window.CKEDITOR.FindAndReplaceEditing, this.getNoteMediaMarkerPlugin(), this.getNoteTitleFoldPlugin(), this.getNoteStampPlugin(), ...this.getNoteTablePlugins()].filter(Boolean),
+            plugins: [Essentials, Paragraph, Heading, List, TodoList, Highlight, window.CKEDITOR.FindAndReplaceEditing, ...(window.CKEDITOR.HorizontalLine ? [window.CKEDITOR.HorizontalLine] : []), this.getNoteMediaMarkerPlugin(), this.getNoteTitleFoldPlugin(), this.getNoteStampPlugin(), ...this.getNoteTablePlugins()].filter(Boolean),
             // The little toolbar over a table (rows, columns, merge cells, cell colours).
             table: { contentToolbar: ['tableRow', 'tableColumn', 'mergeTableCells', 'tableCellProperties'] },
             noteMediaMarkerApp: this,
