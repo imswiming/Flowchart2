@@ -14,7 +14,7 @@
 //   flowchart's nodes. Double-click / tap a board's title there to open it.
 //
 // 🧩 Morph - a visual morphological matrix, saved as
-//   vmorph = { items: [item], combos: [{ id, name, picks: [item ids], pugh, scores, fold }] }
+//   vmorph = { items: [item], combos: [{ id, name, picks: [item ids], shut, pugh, scores, fold }] }
 //   The flowchart's criteria (criteria.js) are the rows down the left, idea
 //   pictures go along each row. Combinations mode: tap pictures (any number
 //   per row) and "Save combination"; each combination is drawn under the
@@ -56,6 +56,7 @@
     const ROW_H = 260;     // a morph row's height
     const LABEL_W = 280;   // the criteria column
     const COMBO_H = 480;   // a combination's frame
+    const COMBO_SHUT = 48; // folded: its title bar
     const COMBO_GAP = 50;
     const ROW_GAP = 30;    // between pictures in a morph row, edge to edge
     const PUGH_ROW = 120;  // the Pugh matrix: its rows, columns and totals
@@ -148,6 +149,8 @@
         host.append(world);
         const api = { v, sel, host, world };
         const byId = id => cfg.items().find(i => i.id === id);
+        // Not drawn: what's in a folded combination.
+        const shownItems = () => cfg.items().filter(i => !(cfg.hidden && cfg.hidden(i)));
 
         const apply = () => {
             world.style.transform = `translate(${v.x}px, ${v.y}px) scale(${v.k})`;
@@ -179,7 +182,7 @@
         };
         api.items = () => cfg.items();
         api.fit = (only) => {
-            const { b: bi } = boundsOf(only || cfg.items());
+            const { b: bi } = boundsOf(only || shownItems());
             let b = bi;
             const bb = !only && cfg.bounds ? cfg.bounds() : null;
             if (bb) b = bi ? { x0: Math.min(bi.x0, bb.x0), y0: Math.min(bi.y0, bb.y0), x1: Math.max(bi.x1, bb.x1), y1: Math.max(bi.y1, bb.y1) } : bb;
@@ -208,7 +211,7 @@
             const backLayer = el('div', { class: 'ib-back' });
             world.append(backLayer);
             if (cfg.back) cfg.back(backLayer, api);
-            const items = cfg.items().slice().sort((a, b) => (a.z || 0) - (b.z || 0));
+            const items = shownItems().sort((a, b) => (a.z || 0) - (b.z || 0));
             const ids = new Set(items.map(i => i.id));
             Array.from(sel).forEach((id) => { if (!ids.has(id)) sel.delete(id); });
             items.forEach((it) => {
@@ -456,7 +459,7 @@
 
         // ----- Full-screen preview (←/→ step through the pictures) -----
         api.preview = (it) => {
-            const imgs = cfg.items().filter(x => x.type === 'img');
+            const imgs = shownItems().filter(x => x.type === 'img');
             let i = Math.max(0, imgs.indexOf(it));
             const ov = el('div', { class: 'ib-preview' });
             const im = el('img', { alt: '' });
@@ -607,6 +610,8 @@
                     name: typeof c.name === 'string' ? c.name : 'Combination',
                     picks: Array.isArray(c.picks) ? c.picks.filter(p => typeof p === 'string') : []
                 };
+                // Folded to its title bar.
+                if (c.shut === true) o.shut = true;
                 // Also an idea in the Pugh matrix.
                 if (c.pugh === true) o.pugh = true;
                 if (c.fold === true) o.fold = true;
@@ -1148,8 +1153,29 @@
             (this.vmorph ? this.vmorph.items : []).forEach((it) => { if (!it.combo) w = Math.max(w, it.x + Math.max(it.w, it.h) / 2 + 200); });
             return w;
         },
-        vmCombosTop() { return Math.max(1, this.vmRows().length) * ROW_H + 140; },
-        vmComboY(id) { const i = (this.vmorph ? this.vmorph.combos : []).findIndex(c => c.id === id); return this.vmCombosTop() + 60 + Math.max(0, i) * (COMBO_H + COMBO_GAP); },
+        // The rows' bottom edge (with the ＋ criterion under them).
+        vmRowsEnd() { return Math.max(1, this.vmRows().length) * ROW_H + 70; },
+        // The combinations: at the right of the rows, one under the other.
+        vmComboX() { return this.vmWidth() + 120; },
+        vmComboH(c) { return c.shut ? COMBO_SHUT : COMBO_H; },
+        // Each in its own row; a folded one takes only its title bar.
+        vmComboY(id) {
+            let y = 0;
+            for (const c of (this.vmorph ? this.vmorph.combos : [])) { if (c.id === id) return y; y += this.vmComboH(c) + (c.shut ? 20 : COMBO_GAP); }
+            return id ? 0 : y;
+        },
+        vmShutCombo(list, on) {
+            this.ibBefore('morph');
+            list.forEach((c) => { if (on) c.shut = true; else delete c.shut; });
+            if (on && this._ibMorphCv) this._ibMorphCv.sel.clear();
+            this.ibChanged();
+            this.renderMorphView();
+        },
+        vmComboAt(p) {
+            const x0 = this.vmComboX();
+            return (this.vmorph && p.x >= x0 && p.x <= x0 + this.vmWidth() && this.vmorph.combos.find((c) => { const y0 = this.vmComboY(c.id); return p.y >= y0 && p.y <= y0 + this.vmComboH(c); })) || null;
+        },
+        vmOnCombos(p) { return p.x > this.vmComboX() - 60; },
         vmEnsure() { if (!this.vmorph) this.vmorph = { items: [], combos: [] }; return this.vmorph; },
         morphAddItems(items, at) {
             // Dropped on the Pugh matrices: to the row last clicked.
@@ -1160,8 +1186,8 @@
             // Where they go: the selected combination, a row clicked or dropped on, or the first row.
             let combo = null;
             let rowId = null;
-            if (at && at.y > this.vmCombosTop()) {
-                combo = vm.combos.find(c => { const y0 = this.vmComboY(c.id); return at.y >= y0 && at.y <= y0 + COMBO_H; }) || null;
+            if (at && this.vmOnCombos(at)) {
+                combo = this.vmComboAt(at);
             } else if (at) {
                 const r = rows[clamp(Math.floor(at.y / ROW_H), 0, rows.length - 1)];
                 rowId = r ? r.id : null;
@@ -1172,12 +1198,13 @@
                 else rowId = rows[0] ? rows[0].id : '';
             }
             if (combo) {
+                delete combo.shut;
                 const W = this.vmWidth();
                 const exist = vm.items.filter(it => it.combo === combo.id);
                 let x = Math.max(W * 0.45 + 60, ...exist.map(it => it.x + it.w / 2 + 30));
                 // Right where it was asked for (a right-click or a drop), else after the others.
                 const y0 = this.vmComboY(combo.id);
-                if (at) x = at.x - (items[0] ? fitSize(items[0].w, items[0].h, 340).w / 2 : 0);
+                if (at) x = at.x - this.vmComboX() - (items[0] ? fitSize(items[0].w, items[0].h, 340).w / 2 : 0);
                 items.forEach((it) => { const s = fitSize(it.w, it.h, 340); Object.assign(it, s, { combo: combo.id, x: x + s.w / 2, y: at ? clamp(at.y - y0, 60 + s.h / 2, COMBO_H - 10 - s.h / 2) : COMBO_H / 2 + 20 }); x += s.w + 30; vm.items.push(it); });
             } else {
                 const ri = Math.max(0, rows.findIndex(r => r.id === (rowId || '')));
@@ -1207,7 +1234,7 @@
             this._vmComboMode = false;
             this.ibChanged();
             this.renderMorphView();
-            this.showNotification(editing ? 'Combination updated' : 'Combination saved - it is under the matrix');
+            this.showNotification(editing ? 'Combination updated' : 'Combination saved - it is at the right of the matrix');
         },
         vmTogglePugh(on) {
             this._vmPugh = on;
@@ -1223,7 +1250,7 @@
             const B = (l, t, f, c) => { const b = this.ibToolbarBtn(l, t, f, c); bar.append(b); return b; };
             B(window.FLOW_ICON_SVG, 'Back to the flowchart', () => this.toggleIdeaView('morph', false));
             bar.append(el('b', { class: 'ib-title', text: 'Morph matrix' }));
-            B(this._vmPugh ? '✓ Pugh' : '📊 Pugh', 'Pugh mode: score every idea on the criteria, in a matrix under the combinations', () => this.vmTogglePugh(!this._vmPugh), this._vmPugh ? 'ib-on' : '');
+            B(this._vmPugh ? '✓ Pugh' : '📊 Pugh', 'Pugh mode: score every idea on the criteria, in a matrix underneath', () => this.vmTogglePugh(!this._vmPugh), this._vmPugh ? 'ib-on' : '');
             B(this._vmComboMode ? '✓ Combinations' : '🔀 Combinations', 'Combinations mode: tap pictures to pick them (any number per row), then save the combination', () => {
                 this._vmComboMode = !this._vmComboMode;
                 if (!this._vmComboMode) { this._vmPick.clear(); this._vmEditCombo = null; }
@@ -1266,8 +1293,9 @@
                 const comboY = id => app.vmComboY(id);
                 this._ibMorphCv = makeCanvas(host, {
                     items: () => (app.vmorph ? app.vmorph.items : []),
-                    pos: it => (it.combo ? { x: it.x, y: it.y + comboY(it.combo) } : it),
-                    setPos: (it, x, y) => { it.x = x; it.y = it.combo ? y - comboY(it.combo) : y; },
+                    pos: it => (it.combo ? { x: it.x + app.vmComboX(), y: it.y + comboY(it.combo) } : it),
+                    setPos: (it, x, y) => { it.x = it.combo ? x - app.vmComboX() : x; it.y = it.combo ? y - comboY(it.combo) : y; },
+                    hidden: it => Boolean(it.combo && app.vmorph && app.vmorph.combos.some(c => c.id === it.combo && c.shut)),
                     srcOf: s => app.ibSrc(s),
                     before: () => app.ibBefore('morph'),
                     // Rows laid out again before the canvas redraws.
@@ -1275,7 +1303,7 @@
                     addPic: it => app.ibAddPic(it),
                     noteEdited: (it) => { app.vmCritCreate(); app.vmCritWriteBack(it); setTimeout(() => app.renderMorphView(), 0); },
                     back: layer => app.morphBack(layer),
-                    bounds: () => { const vm = app.vmorph; const n = vm ? vm.combos.length : 0; const b = { x0: -20, y0: -80, x1: app.vmWidth(), y1: app.vmCombosTop() + 60 + n * (COMBO_H + COMBO_GAP) }; if (app._vmPugh) { const q = app.vmPughBounds(); b.x0 = Math.min(b.x0, q.x0); b.x1 = Math.max(b.x1, q.x1); b.y1 = Math.max(b.y1, q.y1); } return b; },
+                    bounds: () => { const vm = app.vmorph; const n = vm ? vm.combos.length : 0; const b = { x0: -20, y0: -80, x1: n ? app.vmComboX() + app.vmWidth() + 20 : app.vmWidth(), y1: Math.max(app.vmRowsEnd(), app.vmComboY()) }; if (app._vmPugh) { const q = app.vmPughBounds(); b.x0 = Math.min(b.x0, q.x0); b.x1 = Math.max(b.x1, q.x1); b.y1 = Math.max(b.y1, q.y1); } return b; },
                     decorate: (it, node) => {
                         if (app._vmPick.has(it.id)) node.classList.add('ib-pick');
                         const c = app._vmCombo && app.vmorph && app.vmorph.combos.find(x => x.id === app._vmCombo);
@@ -1309,9 +1337,8 @@
                     },
                     bgTap: (p) => {
                         if (app.vmOnPugh(p)) return;
-                        const vm = app.vmorph;
-                        if (p.y > app.vmCombosTop()) {
-                            const c = vm && vm.combos.find(x => { const y0 = comboY(x.id); return p.y >= y0 && p.y <= y0 + COMBO_H; });
+                        if (app.vmOnCombos(p)) {
+                            const c = app.vmComboAt(p);
                             app._vmCombo = c ? c.id : null;
                         } else {
                             const rows = app.vmRows();
@@ -1559,8 +1586,8 @@
             if (kind === 'morph') {
                 // The row / combination under the click becomes the target.
                 const vm = this.vmorph;
-                if (p.y > this.vmCombosTop()) {
-                    const c = vm && vm.combos.find(x => { const y0 = this.vmComboY(x.id); return p.y >= y0 && p.y <= y0 + COMBO_H; });
+                if (this.vmOnCombos(p)) {
+                    const c = this.vmComboAt(p);
                     if (!c) return;
                     this._vmCombo = c.id;
                 } else {
@@ -1605,7 +1632,7 @@
             this.openDrawingOverlay(null, null);
         },
         morphRenameAt(p) {
-            if (p.x > LABEL_W || p.y > this.vmCombosTop()) return;
+            if (p.x > LABEL_W || p.y > this.vmRowsEnd()) return;
             const rows = this.vmRows();
             const r = rows[Math.floor(p.y / ROW_H)];
             const c = r && (this.criteria || []).find(x => x.id === r.id);
@@ -1617,7 +1644,7 @@
             this.renderMorphView();
         },
         // ----- Pugh mode -----
-        // One Pugh matrix, under the combinations: every criterion is a
+        // One Pugh matrix, under the rows and the combinations: every criterion is a
         // row, every idea in the morph matrix (picture, drawing, text box) is a
         // column, the totals are underneath. Scores are ranks (1 = best, the lowest total
         // wins), kept on the idea as it.scores[criterion id]. No weights. The
@@ -1662,9 +1689,12 @@
             this.ibChanged();
             this.renderMorphView();
         },
-        // Under the combinations, its middle under theirs.
-        vmPughX() { return Math.round((this.vmWidth() - (this.vmPughSize().w - PUGH_ADD)) / 2); },
-        vmPughY() { return this.vmCombosTop() + 60 + (this.vmorph ? this.vmorph.combos.length : 0) * (COMBO_H + COMBO_GAP) + 120; },
+        // Under the rows and the combinations, its middle under theirs.
+        vmPughX() {
+            const all = this.vmorph && this.vmorph.combos.length ? this.vmComboX() + this.vmWidth() : this.vmWidth();
+            return Math.round((all - (this.vmPughSize().w - PUGH_ADD)) / 2);
+        },
+        vmPughY() { return Math.max(this.vmRowsEnd(), this.vmComboY()) + 120; },
         vmOnPugh(p) { return !!this._vmPugh && p.y > this.vmPughY() - 90; },
         vmPughSize() {
             const ideas = this.vmIdeas();
@@ -2138,15 +2168,25 @@
             addRow.addEventListener('pointerdown', e => e.stopPropagation());
             addRow.addEventListener('click', (e) => { e.stopPropagation(); this.vmAddCriterion(); });
             layer.append(addRow);
-            const top = this.vmCombosTop();
+            const CX = this.vmComboX();
             const combos = vm ? vm.combos : [];
-            layer.append(el('div', { class: 'ib-cat', style: `left:0;top:${top}px`, text: combos.length ? 'Combinations' : 'Combinations - turn on 🔀 Combinations, tap pictures, then 💾 Save' }));
+            layer.append(el('div', { class: 'ib-cat', style: `left:${CX}px;top:-64px`, text: combos.length ? 'Combinations' : 'Combinations - turn on 🔀 Combinations, tap pictures, then 💾 Save' }));
+            if (combos.length > 1) {
+                const open = combos.some(c => !c.shut);
+                const all = el('button', { class: 'ib-btn ib-ui ib-combo-all', type: 'button', text: open ? 'Fold all' : 'Unfold all', title: open ? 'Fold every combination' : 'Unfold every combination', style: `left:${CX + W - 110}px;top:-52px` });
+                all.addEventListener('pointerdown', e => e.stopPropagation());
+                all.addEventListener('click', (e) => { e.stopPropagation(); this.vmShutCombo(combos, open); });
+                layer.append(all);
+            }
             const byId = new Map((vm ? vm.items : []).map(it => [it.id, it]));
             const PW = Math.min(W * 0.45, 900);
             combos.forEach((c) => {
                 const y = this.vmComboY(c.id);
-                const frame = el('div', { class: `ib-frame ib-combo${this._vmCombo === c.id ? ' cur' : ''}`, style: `left:0;top:${y}px;width:${W}px;height:${COMBO_H}px` },
-                    el('div', { class: 'ib-frame-head' }, el('b', { text: c.name }), el('span', { text: ` · ${c.picks.length} picture${c.picks.length === 1 ? '' : 's'}` })));
+                const fold = el('button', { class: 'ib-btn ib-ui ib-combo-fold', type: 'button', text: c.shut ? '▸' : '▾', title: c.shut ? 'Unfold this combination' : 'Fold this combination', 'aria-expanded': String(!c.shut) });
+                fold.addEventListener('pointerdown', e => e.stopPropagation());
+                fold.addEventListener('click', (e) => { e.stopPropagation(); this.vmShutCombo([c], !c.shut); });
+                const frame = el('div', { class: `ib-frame ib-combo${this._vmCombo === c.id ? ' cur' : ''}`, style: `left:${CX}px;top:${y}px;width:${W}px;height:${this.vmComboH(c)}px` },
+                    el('div', { class: 'ib-frame-head' }, fold, el('b', { text: c.name }), el('span', { text: ` · ${c.picks.length} picture${c.picks.length === 1 ? '' : 's'}` })));
                 // As an idea in the Pugh matrix (its scores go when it's taken out).
                 const inPugh = el('button', { class: `ib-btn ib-ui ib-combo-pugh${c.pugh ? ' ib-on' : ''}`, type: 'button', text: c.pugh ? '✓ In Pugh' : '＋ Pugh', title: c.pugh ? 'Take this combination out of the Pugh matrix' : 'Add this combination to the Pugh matrix, as an idea' });
                 inPugh.addEventListener('pointerdown', e => e.stopPropagation());
@@ -2156,6 +2196,7 @@
                     this.vmPughCombo(c, !c.pugh);
                 });
                 frame.append(inPugh);
+                if (c.shut) { layer.append(frame); return; }
                 // The pictures that make it, by row.
                 const picks = c.picks.map(id => byId.get(id)).filter(Boolean).sort((a, b) => this.vmRowIndex(a) - this.vmRowIndex(b));
                 const n = Math.max(1, picks.length);

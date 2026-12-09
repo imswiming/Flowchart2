@@ -188,6 +188,8 @@ html.theme-paper body {
 .ib-combo .ib-frame-head { background: var(--ib-surface-2); }
 .ib-combo.cur { border-color: var(--ib-combo); }
 .ib-combo-pugh.ib-btn { position: absolute; right: 8px; top: 6px; }
+.ib-combo-fold.ib-btn { height: 32px; min-width: 32px; padding: 0 8px; margin: 0 10px 0 -8px; vertical-align: middle; font-size: 16px; }
+.ib-combo-all.ib-btn { position: absolute; width: 110px; }
 /* A combination as an idea: its pictures in a little grid, its name under them */
 .ib-th-parts { flex: 1 1 0; min-height: 0; width: 100%; display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); grid-auto-rows: minmax(0, 1fr); gap: 4px; }
 .ib-th-parts img { width: 100%; height: 100%; min-height: 0; object-fit: contain; }
