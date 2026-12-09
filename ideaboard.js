@@ -1286,7 +1286,21 @@
                 g.append('title').text(ls.map(l => (l.kind === 'board' ? `Board: ${((app.boards.list.find(b => b.id === l.board) || {}).name) || ''}` : 'Morph matrix')).join('\n'));
                 g.append('circle').attr('cx', x).attr('cy', y).attr('r', 9).attr('fill', '#2b3343').attr('stroke', 'rgba(255,255,255,0.35)');
                 g.append('text').attr('x', x).attr('y', y + 3.5).attr('text-anchor', 'middle').style('font-size', '10px').text(ls[0].kind === 'board' ? '🖼' : '🧩');
-                g.on('mousedown', ev => ev.stopPropagation()).on('pointerdown', ev => ev.stopPropagation()).on('click', (ev) => { ev.stopPropagation(); app.ibOpenLink(ls[0]); });
+                // Acts on the press, not the click: a redraw between press and
+                // release (a selected node's tools, a closing name box) replaces
+                // the badge, and the click then lands on the node and opens its
+                // name box. The node skips that click.
+                const go = (ev) => {
+                    ev.stopPropagation();
+                    ev.preventDefault();
+                    if (ev.button !== undefined && ev.button !== 0) return;
+                    app.skipNextNodeClick = true;
+                    clearTimeout(app._ibSkipTimer);
+                    app._ibSkipTimer = setTimeout(() => { app.skipNextNodeClick = false; }, 700);
+                    if (app.nodeBeingEdited && typeof app.hideNodeEditPopup === 'function') app.hideNodeEditPopup(true);
+                    setTimeout(() => app.ibOpenLink(ls[0]), 0);
+                };
+                g.on('pointerdown', go).on('mousedown', ev => ev.stopPropagation()).on('click', ev => ev.stopPropagation()).on('dblclick', ev => ev.stopPropagation());
             });
         }
     };
