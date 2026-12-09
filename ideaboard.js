@@ -14,7 +14,7 @@
 //   flowchart's nodes. Double-click / tap a board's title there to open it.
 //
 // 🧩 Morph - a visual morphological matrix, saved as
-//   vmorph = { items: [item], combos: [{ id, name, picks: [item ids], shut, pugh, scores, fold }] }
+//   vmorph = { items: [item], combos: [{ id, name, picks: [item ids], shut, scores, fold }] }
 //   The flowchart's criteria (criteria.js) are the rows down the left, idea
 //   pictures go along each row. Combinations mode: tap pictures (any number
 //   per row) and "Save combination"; each combination is drawn under the
@@ -541,7 +541,7 @@
     }
 
     // ----- A picker of morph rows (the criteria), with a new one at the end -----
-    function pickRow(app, title, onDone, more) {
+    function pickRow(app, title, onDone) {
         const rows = app.vmRows().filter(r => !r.loose);
         const ov = el('div', { class: 'ib-modal-back' });
         const close = () => ov.remove();
@@ -557,7 +557,6 @@
             close();
             onDone(c.id, c.name);
         } }, el('span', { text: '＋ New criterion…' })));
-        (more || []).forEach(m => list.append(el('button', { class: 'ib-pick', type: 'button', onclick: () => { close(); m.run(); } }, el('span', { text: m.text }))));
         const box = el('div', { class: 'ib-modal' },
             el('div', { class: 'ib-modal-head' }, el('b', { text: title }), el('button', { class: 'ib-btn', type: 'button', text: '✕', onclick: close })),
             rows.length ? null : el('div', { class: 'ib-empty-note', text: 'No criteria yet - make the first row.' }),
@@ -612,8 +611,7 @@
                 };
                 // Folded to its title bar.
                 if (c.shut === true) o.shut = true;
-                // Also an idea in the Pugh matrix.
-                if (c.pugh === true) o.pugh = true;
+                // An idea in the Pugh matrix: its scores, folded away there or not.
                 if (c.fold === true) o.fold = true;
                 if (c.scores && typeof c.scores === 'object') {
                     const sc = Object.entries(c.scores).filter(([, n]) => Number.isFinite(n));
@@ -1155,20 +1153,22 @@
         },
         // The rows' bottom edge (with the ＋ criterion under them).
         vmRowsEnd() { return Math.max(1, this.vmRows().length) * ROW_H + 70; },
-        // The combinations: at the left of the rows, one under the other (so more
-        // of them push nothing away). As wide as what's in them needs.
+        // The combinations: between the rows and the Pugh matrix, one under the
+        // other. As wide as the rows, or as what's in them needs.
         vmComboW() {
-            let w = 1600;
+            let w = this.vmWidth();
             (this.vmorph ? this.vmorph.items : []).forEach((it) => { if (it.combo) w = Math.max(w, it.x + Math.max(it.w, it.h) / 2 + 40); });
             return w;
         },
-        vmComboX() { return -(this.vmComboW() + 120); },
+        vmComboX() { return 0; },
+        vmCombosTop() { return this.vmRowsEnd() + 130; },
         vmComboH(c) { return c.shut ? COMBO_SHUT : COMBO_H; },
         // Each in its own row; a folded one takes only its title bar.
         vmComboY(id) {
-            let y = 0;
+            const top = this.vmCombosTop();
+            let y = top;
             for (const c of (this.vmorph ? this.vmorph.combos : [])) { if (c.id === id) return y; y += this.vmComboH(c) + (c.shut ? 20 : COMBO_GAP); }
-            return id ? 0 : y;
+            return id ? top : y;
         },
         vmShutCombo(list, on) {
             this.ibBefore('morph');
@@ -1181,7 +1181,7 @@
             const x0 = this.vmComboX();
             return (this.vmorph && p.x >= x0 && p.x <= x0 + this.vmComboW() && this.vmorph.combos.find((c) => { const y0 = this.vmComboY(c.id); return p.y >= y0 && p.y <= y0 + this.vmComboH(c); })) || null;
         },
-        vmOnCombos(p) { return p.x < -60; },
+        vmOnCombos(p) { return p.y > this.vmRowsEnd() && !this.vmOnPugh(p); },
         vmEnsure() { if (!this.vmorph) this.vmorph = { items: [], combos: [] }; return this.vmorph; },
         morphAddItems(items, at) {
             // Dropped on the Pugh matrices: to the row last clicked.
@@ -1240,7 +1240,7 @@
             this._vmComboMode = false;
             this.ibChanged();
             this.renderMorphView();
-            this.showNotification(editing ? 'Combination updated' : 'Combination saved - it is at the left of the matrix');
+            this.showNotification(editing ? 'Combination updated' : 'Combination saved - it is under the matrix');
         },
         vmTogglePugh(on) {
             this._vmPugh = on;
@@ -1309,7 +1309,7 @@
                     addPic: it => app.ibAddPic(it),
                     noteEdited: (it) => { app.vmCritCreate(); app.vmCritWriteBack(it); setTimeout(() => app.renderMorphView(), 0); },
                     back: layer => app.morphBack(layer),
-                    bounds: () => { const vm = app.vmorph; const n = vm ? vm.combos.length : 0; const b = { x0: n ? app.vmComboX() - 20 : -20, y0: -80, x1: app.vmWidth(), y1: Math.max(app.vmRowsEnd(), app.vmComboY()) }; if (app._vmPugh) { const q = app.vmPughBounds(); b.x0 = Math.min(b.x0, q.x0); b.x1 = Math.max(b.x1, q.x1); b.y1 = Math.max(b.y1, q.y1); } return b; },
+                    bounds: () => { const vm = app.vmorph; const n = vm ? vm.combos.length : 0; const b = { x0: -20, y0: -80, x1: n ? app.vmComboW() + 20 : app.vmWidth(), y1: app.vmComboY() }; if (app._vmPugh) { const q = app.vmPughBounds(); b.x0 = Math.min(b.x0, q.x0); b.x1 = Math.max(b.x1, q.x1); b.y1 = Math.max(b.y1, q.y1); } return b; },
                     decorate: (it, node) => {
                         if (app._vmPick.has(it.id)) node.classList.add('ib-pick');
                         const c = app._vmCombo && app.vmorph && app.vmorph.combos.find(x => x.id === app._vmCombo);
@@ -1650,7 +1650,7 @@
             this.renderMorphView();
         },
         // ----- Pugh mode -----
-        // One Pugh matrix, under the rows: every criterion is a
+        // One Pugh matrix, under the combinations: every criterion is a
         // row, every idea in the morph matrix (picture, drawing, text box) is a
         // column, the totals are underneath. Scores are ranks (1 = best, the lowest total
         // wins), kept on the idea as it.scores[criterion id]. No weights. The
@@ -1668,8 +1668,8 @@
         // scored, as they are in the morph matrix, then the folded ones.
         vmIdeas() {
             const list = (this.vmorph ? this.vmorph.items : []).filter(it => !it.combo).map(it => ({ it, x: it.x, row: this.vmRowIndex(it), t: this.vmTotal(it) }));
-            // Combinations added to the matrix are ideas too.
-            (this.vmorph ? this.vmorph.combos : []).forEach((c, i) => { if (c.pugh) list.push({ it: c, x: i, row: 1e6, t: this.vmTotal(c) }); });
+            // Every combination is an idea too.
+            (this.vmorph ? this.vmorph.combos : []).forEach((c, i) => { list.push({ it: c, x: i, row: 1e6, t: this.vmTotal(c) }); });
             const full = (a, b) => (a.t.full && b.t.full ? a.t.sum - b.t.sum : (b.t.full ? 1 : 0) - (a.t.full ? 1 : 0));
             return list.sort((a, b) => (a.it.fold ? 1 : 0) - (b.it.fold ? 1 : 0) || full(a, b) || a.row - b.row || a.x - b.x).map(e => e.it);
         },
@@ -1695,11 +1695,10 @@
             this.ibChanged();
             this.renderMorphView();
         },
-        // Under the rows, its middle under theirs (a wider one starts where they
-        // do, clear of the combinations).
-        vmPughX() { return Math.max(0, Math.round((this.vmWidth() - (this.vmPughSize().w - PUGH_ADD)) / 2)); },
-        vmPughY() { return this.vmRowsEnd() + 120; },
-        vmOnPugh(p) { return !!this._vmPugh && p.y > this.vmPughY() - 90 && !this.vmOnCombos(p); },
+        // Under the combinations, its middle under theirs.
+        vmPughX() { return Math.round((this.vmWidth() - (this.vmPughSize().w - PUGH_ADD)) / 2); },
+        vmPughY() { return this.vmComboY() + 120; },
+        vmOnPugh(p) { return !!this._vmPugh && p.y > this.vmPughY() - 90; },
         vmPughSize() {
             const ideas = this.vmIdeas();
             const on = ideas.filter(it => !it.fold).length;
@@ -1722,12 +1721,6 @@
                 grid.append(src ? el('img', { src, alt: '', draggable: 'false' }) : el('span', { text: x.text || '' }));
             });
             return el('div', { class: `ib-th ib-th-combo${cls ? ` ${cls}` : ''}` }, parts.length ? grid : null, el('div', { class: 'ib-th-text', text: c.name }));
-        },
-        vmPughCombo(c, on) {
-            this.ibBefore('morph');
-            if (on) c.pugh = true; else { delete c.pugh; delete c.fold; delete c.scores; }
-            this.ibChanged();
-            if (on && !this._vmPugh) this.vmTogglePugh(true); else this.renderMorphView();
         },
         vmThumb(it, cls) {
             if (it.picks) return this.vmComboThumb(it, cls);
@@ -1830,8 +1823,8 @@
                 frame.append(f);
             });
             // A new idea: an empty square after the last one (its criterion is asked for).
-            const add = button(el('button', { class: 'ib-rowslot ib-ui', type: 'button', text: '＋', title: 'New idea: choose the criterion it belongs to, or a combination' }));
-            add.addEventListener('click', (e) => { e.stopPropagation(); pickRow(this, 'Which criterion does the new idea belong to?', (id, name) => this.vmPughAdd(e, { id, name }), (this.vmorph ? this.vmorph.combos : []).filter(c => !c.pugh).map(c => ({ text: `🔀 Add "${c.name}" (a combination)`, run: () => this.vmPughCombo(c, true) }))); });
+            const add = button(el('button', { class: 'ib-rowslot ib-ui', type: 'button', text: '＋', title: 'New idea: choose the criterion it belongs to' }));
+            add.addEventListener('click', (e) => { e.stopPropagation(); pickRow(this, 'Which criterion does the new idea belong to?', (id, name) => this.vmPughAdd(e, { id, name })); });
             add.style.cssText = `left:${TW + 14}px;top:${PUGH_HEAD - 184}px;width:170px;height:170px`;
             frame.append(add);
             // The totals, underneath.
@@ -2174,10 +2167,10 @@
             layer.append(addRow);
             const CX = this.vmComboX();
             const combos = vm ? vm.combos : [];
-            layer.append(el('div', { class: 'ib-cat', style: `left:${CX}px;top:-64px`, text: combos.length ? 'Combinations' : 'Combinations - turn on 🔀 Combinations, tap pictures, then 💾 Save' }));
+            layer.append(el('div', { class: 'ib-cat', style: `left:${CX}px;top:${this.vmCombosTop() - 64}px`, text: combos.length ? 'Combinations' : 'Combinations - turn on 🔀 Combinations, tap pictures, then 💾 Save' }));
             if (combos.length > 1) {
                 const open = combos.some(c => !c.shut);
-                const all = el('button', { class: 'ib-btn ib-ui ib-combo-all', type: 'button', text: open ? 'Fold all' : 'Unfold all', title: open ? 'Fold every combination' : 'Unfold every combination', style: `left:${CX + this.vmComboW() - 110}px;top:-52px` });
+                const all = el('button', { class: 'ib-btn ib-ui ib-combo-all', type: 'button', text: open ? 'Fold all' : 'Unfold all', title: open ? 'Fold every combination' : 'Unfold every combination', style: `left:${CX + this.vmComboW() - 110}px;top:${this.vmCombosTop() - 52}px` });
                 all.addEventListener('pointerdown', e => e.stopPropagation());
                 all.addEventListener('click', (e) => { e.stopPropagation(); this.vmShutCombo(combos, open); });
                 layer.append(all);
@@ -2192,15 +2185,6 @@
                 fold.addEventListener('click', (e) => { e.stopPropagation(); this.vmShutCombo([c], !c.shut); });
                 const frame = el('div', { class: `ib-frame ib-combo${this._vmCombo === c.id ? ' cur' : ''}`, style: `left:${CX}px;top:${y}px;width:${CW}px;height:${this.vmComboH(c)}px` },
                     el('div', { class: 'ib-frame-head' }, fold, el('b', { text: c.name }), el('span', { text: ` · ${c.picks.length} picture${c.picks.length === 1 ? '' : 's'}` })));
-                // As an idea in the Pugh matrix (its scores go when it's taken out).
-                const inPugh = el('button', { class: `ib-btn ib-ui ib-combo-pugh${c.pugh ? ' ib-on' : ''}`, type: 'button', text: c.pugh ? '✓ In Pugh' : '＋ Pugh', title: c.pugh ? 'Take this combination out of the Pugh matrix' : 'Add this combination to the Pugh matrix, as an idea' });
-                inPugh.addEventListener('pointerdown', e => e.stopPropagation());
-                inPugh.addEventListener('click', (e) => {
-                    e.stopPropagation();
-                    if (c.pugh && c.scores && !confirm(`Take "${c.name}" out of the Pugh matrix? Its scores go too.`)) return;
-                    this.vmPughCombo(c, !c.pugh);
-                });
-                frame.append(inPugh);
                 if (c.shut) { layer.append(frame); return; }
                 // The pictures that make it, by row.
                 const picks = c.picks.map(id => byId.get(id)).filter(Boolean).sort((a, b) => this.vmRowIndex(a) - this.vmRowIndex(b));

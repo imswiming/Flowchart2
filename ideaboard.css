@@ -187,7 +187,6 @@ html.theme-paper body {
 @media (hover: none) { .ib-picbtn { opacity: 1; } }
 .ib-combo .ib-frame-head { background: var(--ib-surface-2); }
 .ib-combo.cur { border-color: var(--ib-combo); }
-.ib-combo-pugh.ib-btn { position: absolute; right: 8px; top: 6px; }
 .ib-combo-fold.ib-btn { height: 32px; min-width: 32px; padding: 0 8px; margin: 0 10px 0 -8px; vertical-align: middle; font-size: 16px; }
 .ib-combo-all.ib-btn { position: absolute; width: 110px; }
 /* A combination as an idea: its pictures in a little grid, its name under them */
