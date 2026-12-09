@@ -58,10 +58,11 @@
     const COMBO_H = 480;   // a combination's frame
     const COMBO_GAP = 50;
     const ROW_GAP = 30;    // between pictures in a morph row, edge to edge
-    const PUGH_HEAD = 60;  // a Pugh matrix: its heading, rows, columns and totals
-    const PUGH_ROW = 230;
+    const PUGH_ROW = 230;  // the Pugh matrix: its rows, columns and totals
     const PUGH_COL = 220;
     const PUGH_TOT = 100;
+    const PUGH_HEAD = 48;  // its fold buttons
+    const PUGH_FOLD = 54;  // a folded column
     const PUGH_ADD = 130;  // the ＋ column
     const VM_HOST = 'vm-host'; // the criteria option holding nodes made in the matrix
 
@@ -128,6 +129,7 @@
             const sc = Object.fromEntries(Object.entries(it.scores).filter(([, x]) => Number.isFinite(x)));
             if (Object.keys(sc).length) o.scores = sc;
         }
+        if (it.fold) o.fold = true; // folded in the Pugh matrix
         if (it.z) o.z = num(it.z, 0);
         return o;
     };
@@ -816,7 +818,7 @@
             const sel = cv.selected();
             if (!sel.length) return;
             this.ibBefore(this._ibMode);
-            const copies = sel.map(x => { const c = Object.assign(deep(x), { id: uid('it'), x: x.x + 30, y: x.y + 30 }); delete c.cnode; delete c.scores; return c; });
+            const copies = sel.map(x => { const c = Object.assign(deep(x), { id: uid('it'), x: x.x + 30, y: x.y + 30 }); delete c.cnode; delete c.scores; delete c.fold; return c; });
             const arr = cv.items();
             copies.forEach(c => arr.push(c));
             this.ibChanged();
@@ -1209,7 +1211,7 @@
             const B = (l, t, f, c) => { const b = this.ibToolbarBtn(l, t, f, c); bar.append(b); return b; };
             B(window.FLOW_ICON_SVG, 'Back to the flowchart', () => this.toggleIdeaView('morph', false));
             bar.append(el('b', { class: 'ib-title', text: 'Morph matrix' }));
-            B(this._vmPugh ? '✓ Pugh' : '📊 Pugh', 'Pugh mode: score each row\'s pictures and text boxes on the other criteria, at the right of the matrix', () => this.vmTogglePugh(!this._vmPugh), this._vmPugh ? 'ib-on' : '');
+            B(this._vmPugh ? '✓ Pugh' : '📊 Pugh', 'Pugh mode: score every idea on the criteria, in a matrix at the right', () => this.vmTogglePugh(!this._vmPugh), this._vmPugh ? 'ib-on' : '');
             B(this._vmComboMode ? '✓ Combinations' : '🔀 Combinations', 'Combinations mode: tap pictures to pick them (any number per row), then save the combination', () => {
                 this._vmComboMode = !this._vmComboMode;
                 if (!this._vmComboMode) { this._vmPick.clear(); this._vmEditCombo = null; }
@@ -1286,8 +1288,7 @@
                                 return;
                             }
                             const ri = clamp(Math.floor(it.y / ROW_H), 0, Math.max(0, rows.length - 1));
-                            // Its scores were against its old row: gone in a new one.
-                            if (rows[ri] && !rows[ri].loose && it.crit !== rows[ri].id) { it.crit = rows[ri].id; delete it.scores; }
+                            if (rows[ri] && !rows[ri].loose) it.crit = rows[ri].id;
                             // A node from the flowchart moves to that criterion there too.
                             if (it.cnode) app.vmCritWriteBack(it);
                             // Snapped to the middle of its row (the spacing: vmLayout).
@@ -1349,25 +1350,30 @@
             });
         },
         // ----- Nodes written under the criteria in the flowchart -----
-        // Every node directly under a criterion (host._crit[criterion id], see
-        // criteria.js), by its _vmId (given here; kept when saved).
+        // Every node under a criterion, at any depth (host._crit[criterion id],
+        // see criteria.js), by its _vmId (given here; kept when saved). A node put
+        // straight under a criterion is an option there (it shows under every
+        // criterion): an idea too, in the row of the criterion it was put under.
         vmCritIndex() {
             const out = new Map();
             const crits = this.criteria || [];
             if (!crits.length) return out;
+            const plain = n => String(n || '').replace(/<[^>]*>/g, '').replace(/\s*\(Simplify\?\)\s*$/, '').trim();
             const add = (host) => {
                 const c = host && host._crit;
                 if (!c || typeof c !== 'object') return;
                 crits.forEach((cr) => {
                     const arr = c[cr.id];
-                    if (!Array.isArray(arr)) return;
-                    arr.forEach((n) => {
+                    const each = list => (Array.isArray(list) ? list : []).forEach((n) => {
                         if (!n || typeof n !== 'object') return;
-                        const name = String(n.name || '').replace(/<[^>]*>/g, '').replace(/\s*\(Simplify\?\)\s*$/, '').trim();
-                        if (!name && !n._nodePhotoUrl) return;
-                        if (!n._vmId) n._vmId = uid('vm');
-                        out.set(n._vmId, { node: n, host, crit: cr.id, arr, name });
+                        const name = plain(n.name);
+                        if (name || n._nodePhotoUrl) {
+                            if (!n._vmId) n._vmId = uid('vm');
+                            out.set(n._vmId, { node: n, host, crit: cr.id, arr: list, name });
+                        }
+                        each(n.children);
                     });
+                    each(arr);
                 });
             };
             const walk = (n) => {
@@ -1377,7 +1383,17 @@
                 (Array.isArray(kids) ? kids : []).forEach(walk);
             };
             walk(this.rootData);
-            (this.criteriaOptions || []).forEach(add);
+            (this.criteriaOptions || []).forEach((o) => {
+                if (!o) return;
+                const name = plain(o.name);
+                if (o.id !== VM_HOST && (name || o._nodePhotoUrl)) {
+                    // Made before its criterion was noted: an idea if nothing is
+                    // under it (else it's a heading), in the first row.
+                    const home = crits.some(c => c.id === o._home) ? o._home : this.critHasContent(o) ? '' : crits[0].id;
+                    if (home) out.set(`opt-${o.id}`, { node: o, host: null, crit: home, arr: null, name });
+                }
+                add(o);
+            });
             return out;
         },
         // The matrix follows them: a text box for a node with text (its picture
@@ -1441,7 +1457,7 @@
                     return;
                 }
                 // The flowchart's edits come across.
-                if (it.crit !== e.crit) { it.crit = e.crit; delete it.scores; changed = true; }
+                if (it.crit !== e.crit) { it.crit = e.crit; changed = true; }
                 if (it.type === 'note') {
                     if (e.name && it.text !== e.name) { it.text = e.name; changed = true; }
                     if (photo && it.pic !== photo) { it.pic = photo; changed = true; }
@@ -1459,6 +1475,7 @@
             if (it.type === 'note' && typeof it.text === 'string' && it.text.trim()) e.node.name = it.text.trim();
             if (it.type === 'note' && it.pic) { e.node._nodePhotoUrl = it.pic; e.node._nodePhotoIsDrawing = false; }
             if (it.crit && it.crit !== e.crit && (this.criteria || []).some(c => c.id === it.crit)) {
+                if (!e.arr) { e.node._home = it.crit; return; }
                 const at = e.arr.indexOf(e.node);
                 if (at >= 0) e.arr.splice(at, 1);
                 if (!e.host._crit[it.crit] || !Array.isArray(e.host._crit[it.crit])) e.host._crit[it.crit] = [];
@@ -1588,58 +1605,60 @@
             this.renderMorphView();
         },
         // ----- Pugh mode -----
-        // Each row's ideas (pictures and text boxes) get a Pugh matrix of their
-        // own: the ideas are the columns, every criterion they don't sit in is a
-        // row, and the totals are underneath. Scores are ranks (1 = best, the
-        // lowest total wins), kept on the idea as it.scores[criterion id]. No
-        // weights. The best total goes to the left, in the morph matrix too.
+        // One Pugh matrix at the right of the morph matrix: every criterion is a
+        // row, every idea in the morph matrix (picture, drawing, text box) is a
+        // column, the totals are underneath. Scores are ranks (1 = best, the lowest total
+        // wins), kept on the idea as it.scores[criterion id]. No weights. The
+        // best total goes to the left, in the morph rows too.
         vmRowItems(critId) {
             return (this.vmorph ? this.vmorph.items : []).filter(it => !it.combo && it.crit === critId).sort((a, b) => a.x - b.x);
         },
-        vmOthers(critId) { return (this.criteria || []).filter(c => c.id !== critId); },
         vmScore(it, critId) { const s = it.scores && it.scores[critId]; return Number.isFinite(s) ? s : null; },
-        vmTotal(it, others) {
+        vmTotal(it) {
+            const others = this.criteria || [];
             const got = others.map(c => this.vmScore(it, c.id)).filter(s => s !== null);
-            return { sum: got.reduce((a, b) => a + b, 0), n: got.length, full: others.length > 0 && got.length === others.length };
+            return { sum: got.reduce((a, b) => a + b, 0), n: got.length, of: others.length, full: others.length > 0 && got.length === others.length };
         },
-        // Left to right: lowest total first, then the ones not fully scored (as they were).
-        vmPughOrder(critId) {
-            const others = this.vmOthers(critId);
-            const list = this.vmRowItems(critId).map((it, i) => ({ it, i, t: this.vmTotal(it, others) }));
-            list.sort((a, b) => (a.t.full && b.t.full ? a.t.sum - b.t.sum : (b.t.full ? 1 : 0) - (a.t.full ? 1 : 0)) || a.i - b.i);
-            list.forEach((e, i) => { e.it.x = LABEL_W + i; });
-            this.vmLayout();
+        // Every idea, left to right: lowest total first, then the ones not fully
+        // scored, as they are in the morph matrix, then the folded ones.
+        vmIdeas() {
+            const list = (this.vmorph ? this.vmorph.items : []).filter(it => !it.combo).map(it => ({ it, row: this.vmRowIndex(it), t: this.vmTotal(it) }));
+            const full = (a, b) => (a.t.full && b.t.full ? a.t.sum - b.t.sum : (b.t.full ? 1 : 0) - (a.t.full ? 1 : 0));
+            return list.sort((a, b) => (a.it.fold ? 1 : 0) - (b.it.fold ? 1 : 0) || full(a, b) || a.row - b.row || a.it.x - b.it.x).map(e => e.it);
         },
-        vmSetScores(rowId, critId, scores) {
+        // Folded ideas are left out: not ranked, no total.
+        vmActive() { return this.vmIdeas().filter(it => !it.fold); },
+        vmFold(items, on) {
             this.ibBefore('morph');
-            this.vmRowItems(rowId).forEach((it) => {
+            items.forEach((it) => { if (on) it.fold = true; else delete it.fold; });
+            this.ibChanged();
+            this.renderMorphView();
+        },
+        vmSetScores(critId, scores) {
+            this.ibBefore('morph');
+            this.vmIdeas().forEach((it) => {
                 if (!(it.id in scores)) return;
                 const s = Object.assign({}, it.scores);
                 if (scores[it.id] === null) delete s[critId]; else s[critId] = scores[it.id];
                 if (Object.keys(s).length) it.scores = s; else delete it.scores;
             });
-            this.vmPughOrder(rowId);
+            // The morph rows take the same order.
+            this.vmIdeas().forEach((it, i) => { it.x = LABEL_W + i; });
+            this.vmLayout();
             this.ibChanged();
             this.renderMorphView();
         },
         // At the right of the morph matrix.
         vmPughX() { return this.vmWidth() + 140; },
         vmOnPugh(p) { return !!this._vmPugh && p.x > this.vmPughX() - 70; },
-        vmPughBlocks() {
-            let y = 0;
-            return (this.criteria || []).map((c) => {
-                const items = this.vmRowItems(c.id);
-                if (!items.length) return null;
-                const others = this.vmOthers(c.id);
-                const b = { crit: c, items, others, y, w: Math.max(LABEL_W + items.length * PUGH_COL + PUGH_ADD, 760), h: PUGH_HEAD + others.length * PUGH_ROW + PUGH_TOT };
-                y += b.h + 110;
-                return b;
-            }).filter(Boolean);
+        vmPughSize() {
+            const ideas = this.vmIdeas();
+            const on = ideas.filter(it => !it.fold).length;
+            return { w: LABEL_W + on * PUGH_COL + (ideas.length - on) * PUGH_FOLD + PUGH_ADD, h: PUGH_HEAD + (this.criteria || []).length * PUGH_ROW + PUGH_TOT };
         },
         vmPughBounds() {
-            const bs = this.vmPughBlocks();
-            const last = bs[bs.length - 1];
-            return { x1: this.vmPughX() + Math.max(800, ...bs.map(b => b.w)) + 20, y1: last ? last.y + last.h + 80 : 300 };
+            const z = this.vmPughSize();
+            return { x1: this.vmPughX() + Math.max(760, z.w) + 20, y1: z.h + 80 };
         },
         // An idea, to fit its box: the picture, or the text (its picture above it).
         vmThumb(it, cls) {
@@ -1661,79 +1680,101 @@
             this.renderMorphView();
         },
         // A new idea under a criterion, from the Pugh matrix: a node in the
-        // flowchart, in the criterion's morph row, and a column in its matrix.
+        // flowchart, in the criterion's morph row, and a column here.
         vmPughAdd(e, crit) {
             const ri = this.vmRows().findIndex(r => r.id === crit.id);
             if (ri >= 0) this.ibInsertMenu(e, { x: this.vmWidth() - 100, y: ri * ROW_H + ROW_H / 2 }, `New idea under "${crit.name}"`);
         },
         pughBack(layer) {
-            const blocks = this.vmPughBlocks();
             const X = this.vmPughX();
+            const crits = this.criteria || [];
             layer.append(el('div', { class: 'ib-cat', style: `left:${X}px;top:-64px`, text: 'Pugh matrix' }));
-            if (!blocks.length) {
-                layer.append(el('div', { class: 'ib-empty', style: `left:${X}px;top:0;width:760px`, html: '<b>Nothing to score yet</b><br>Put pictures or text boxes in the morph matrix rows first.' }));
+            if (!crits.length) {
+                layer.append(el('div', { class: 'ib-empty', style: `left:${X}px;top:0;width:760px`, html: '<b>Nothing to score yet</b><br>Add criteria (the rows) and put ideas in them first.' }));
                 return;
             }
+            const ideas = this.vmActive();
+            const folded = this.vmIdeas().filter(it => it.fold);
+            const { w: W, h: H } = this.vmPughSize();
             const box = (cls, x, y, w, h, ...kids) => el('div', { class: cls, style: `left:${x}px;top:${y}px;width:${w}px;height:${h}px` }, ...kids);
             const button = (b) => { b.addEventListener('pointerdown', e => e.stopPropagation()); return b; };
-            blocks.forEach((b) => {
-                const frame = box('ib-frame ib-pugh', X, b.y, b.w, b.h);
-                frame.append(box('ib-pugh-head', 0, 0, b.w, PUGH_HEAD, el('b', { text: b.crit.name || '(no name)' }), el('span', { text: ' ideas, scored on the other criteria (1 = best)' })));
-                b.others.forEach((c, i) => {
-                    const y = PUGH_HEAD + i * PUGH_ROW;
-                    const rank = button(el('button', { class: 'ib-btn ib-rowadd ib-ui', type: 'button', text: '🏆 Rank', title: `Compare the ${b.crit.name} ideas two at a time on "${c.name}"` }));
-                    rank.addEventListener('click', (e) => { e.stopPropagation(); this.vmRankOpen(b.crit.id, c.id); });
-                    const addCrit = button(el('button', { class: 'ib-btn ib-rowadd ib-pugh-add ib-ui', type: 'button', text: '＋ criterion', title: `New criterion below "${c.name}": a row here, in the morph matrix and in the flowchart` }));
-                    addCrit.addEventListener('click', (e) => { e.stopPropagation(); this.vmAddCriterion(c.id); });
-                    if (b.items.length < 2) { rank.disabled = true; rank.title = 'Needs at least two ideas in the row'; }
-                    frame.append(box('ib-row', 0, y, b.w, PUGH_ROW));
-                    frame.append(box('ib-rowlabel', 0, y, LABEL_W, PUGH_ROW, el('span', { text: c.name || '(no name)' }), el('div', { class: 'ib-pugh-tools' }, rank, addCrit)));
-                    b.items.forEach((it, k) => {
-                        const s = this.vmScore(it, c.id);
-                        const chip = button(el('button', { class: `ib-score ib-ui${s === 1 ? ' best' : ''}${s === null ? ' none' : ''}`, type: 'button', text: s === null ? '–' : String(s), title: 'Type a score (1 = best)' }));
-                        chip.addEventListener('click', (e) => {
-                            e.stopPropagation();
-                            const v = prompt(`Score on "${c.name}" (1 = best, empty clears it)`, s === null ? '' : String(s));
-                            if (v === null) return;
-                            if (v.trim() && !Number.isFinite(+v)) { this.showNotification('A score is a number.'); return; }
-                            this.vmSetScores(b.crit.id, c.id, { [it.id]: v.trim() ? +v : null });
-                        });
-                        frame.append(box('ib-pugh-cell', LABEL_W + k * PUGH_COL, y, PUGH_COL, PUGH_ROW, chip, this.vmThumb(it)));
-                    });
-                });
-                // A new idea, after the last one (its criterion is asked for).
-                const add = button(el('button', { class: 'ib-rowslot ib-ui', type: 'button', text: '＋', title: 'New idea: choose the criterion it belongs to' }));
-                add.addEventListener('click', (e) => { e.stopPropagation(); pickRow(this, 'Which criterion does the new idea belong to?', (id, name) => this.vmPughAdd(e, { id, name })); });
-                add.style.cssText = `left:${LABEL_W + b.items.length * PUGH_COL + 20}px;top:${PUGH_HEAD + 20}px;width:${PUGH_ADD - 40}px;height:${Math.max(60, b.others.length * PUGH_ROW - 40)}px`;
-                frame.append(add);
-                // The totals, underneath.
-                const ty = PUGH_HEAD + b.others.length * PUGH_ROW;
-                const totals = b.items.map(it => this.vmTotal(it, b.others));
-                const full = totals.filter(t => t.full).map(t => t.sum);
-                const best = full.length > 1 ? Math.min(...full) : null;
-                frame.append(box('ib-pugh-totlabel', 0, ty, LABEL_W, PUGH_TOT, 'Total'));
-                totals.forEach((t, k) => {
-                    const win = t.full && t.sum === best;
-                    frame.append(box(`ib-pugh-tot${win ? ' best' : ''}${t.full ? '' : ' part'}`, LABEL_W + k * PUGH_COL, ty, PUGH_COL, PUGH_TOT,
-                        el('b', { text: t.n ? String(Math.round(t.sum * 100) / 100) : '–' }),
-                        t.full ? null : el('small', { text: b.others.length ? `${t.n} of ${b.others.length} scored` : 'needs another criterion' })));
-                });
-                layer.append(frame);
-                // A new criterion at the bottom.
-                const addRow = button(el('button', { class: 'ib-addrow ib-ui', type: 'button', text: '＋ criterion', title: 'New criterion: a row here, in the morph matrix and in the flowchart', style: `left:${X}px;top:${b.y + b.h + 10}px;width:${LABEL_W}px` }));
-                addRow.addEventListener('click', (e) => { e.stopPropagation(); this.vmAddCriterion(); });
-                layer.append(addRow);
+            const frame = box('ib-frame ib-pugh', X, 0, W, H);
+            // The fold buttons, over the columns.
+            const head = box('ib-pugh-head', 0, 0, W, PUGH_HEAD);
+            if (folded.length) {
+                const all = button(el('button', { class: 'ib-btn ib-ui', type: 'button', text: `Unfold all (${folded.length})`, title: 'Bring every folded idea back' }));
+                all.addEventListener('click', (e) => { e.stopPropagation(); this.vmFold(folded, false); });
+                head.append(box('ib-pugh-fold', 0, 0, LABEL_W, PUGH_HEAD, all));
+            }
+            ideas.forEach((it, k) => {
+                const f = button(el('button', { class: 'ib-btn ib-ui', type: 'button', text: '⇥ Fold', title: 'Fold this idea away (not ranked while folded)' }));
+                f.addEventListener('click', (e) => { e.stopPropagation(); this.vmFold([it], true); });
+                head.append(box('ib-pugh-fold', LABEL_W + k * PUGH_COL, 0, PUGH_COL, PUGH_HEAD, f));
             });
+            frame.append(head);
+            const best = {};
+            crits.forEach((c) => { const l = ideas.map(it => this.vmScore(it, c.id)).filter(x => x !== null); best[c.id] = l.length ? Math.min(...l) : null; });
+            crits.forEach((c, i) => {
+                const y = PUGH_HEAD + i * PUGH_ROW;
+                const rank = button(el('button', { class: 'ib-btn ib-rowadd ib-ui', type: 'button', text: '🏆 Rank', title: `Compare the ideas two at a time on "${c.name}"` }));
+                rank.addEventListener('click', (e) => { e.stopPropagation(); this.vmRankOpen(c.id); });
+                if (ideas.length < 2) { rank.disabled = true; rank.title = 'Needs at least two ideas'; }
+                const addCrit = button(el('button', { class: 'ib-btn ib-rowadd ib-pugh-add ib-ui', type: 'button', text: '＋ criterion', title: `New criterion below "${c.name}": a row here, in the morph matrix and in the flowchart` }));
+                addCrit.addEventListener('click', (e) => { e.stopPropagation(); this.vmAddCriterion(c.id); });
+                frame.append(box('ib-row', 0, y, W, PUGH_ROW));
+                frame.append(box('ib-rowlabel', 0, y, LABEL_W, PUGH_ROW, el('span', { text: c.name || '(no name)' }), el('div', { class: 'ib-pugh-tools' }, rank, addCrit)));
+                ideas.forEach((it, k) => {
+                    const x = LABEL_W + k * PUGH_COL;
+                    const s = this.vmScore(it, c.id);
+                    const chip = button(el('button', { class: `ib-score ib-ui${s !== null && s === best[c.id] ? ' best' : ''}${s === null ? ' none' : ''}`, type: 'button', text: s === null ? '–' : String(s), title: 'Type a score (1 = best)' }));
+                    chip.addEventListener('click', (e) => {
+                        e.stopPropagation();
+                        const v = prompt(`Score on "${c.name}" (1 = best, empty clears it)`, s === null ? '' : String(s));
+                        if (v === null) return;
+                        if (v.trim() && !Number.isFinite(+v)) { this.showNotification('A score is a number.'); return; }
+                        this.vmSetScores(c.id, { [it.id]: v.trim() ? +v : null });
+                    });
+                    frame.append(box('ib-pugh-cell', x, y, PUGH_COL, PUGH_ROW, chip, this.vmThumb(it)));
+                });
+            });
+            // Folded ideas: thin strips, a click brings one back.
+            folded.forEach((it, k) => {
+                const f = button(el('button', { class: 'ib-pugh-strip ib-ui', type: 'button', title: 'Folded (not ranked) - click to unfold' }, this.vmThumb(it.type === 'note' && !it.pic ? { type: 'img' } : { type: 'img', src: it.src || it.pic }), el('span', { text: it.type === 'note' ? (it.text || 'Text box') : 'Picture' })));
+                f.style.cssText = `left:${LABEL_W + ideas.length * PUGH_COL + k * PUGH_FOLD}px;top:0;width:${PUGH_FOLD}px;height:${H}px`;
+                f.addEventListener('click', (e) => { e.stopPropagation(); this.vmFold([it], false); });
+                frame.append(f);
+            });
+            // A new idea, after the last one (its criterion is asked for).
+            const add = button(el('button', { class: 'ib-rowslot ib-ui', type: 'button', text: '＋', title: 'New idea: choose the criterion it belongs to' }));
+            add.addEventListener('click', (e) => { e.stopPropagation(); pickRow(this, 'Which criterion does the new idea belong to?', (id, name) => this.vmPughAdd(e, { id, name })); });
+            add.style.cssText = `left:${W - PUGH_ADD + 20}px;top:${PUGH_HEAD + 20}px;width:${PUGH_ADD - 40}px;height:${crits.length * PUGH_ROW - 40}px`;
+            frame.append(add);
+            // The totals, underneath.
+            const ty = PUGH_HEAD + crits.length * PUGH_ROW;
+            const totals = ideas.map(it => this.vmTotal(it));
+            const full = totals.filter(t => t.full).map(t => t.sum);
+            const top = full.length > 1 ? Math.min(...full) : null;
+            frame.append(box('ib-pugh-totlabel', 0, ty, LABEL_W, PUGH_TOT, 'Total'));
+            totals.forEach((t, k) => {
+                const win = t.full && t.sum === top;
+                frame.append(box(`ib-pugh-tot${win ? ' best' : ''}${t.full ? '' : ' part'}`, LABEL_W + k * PUGH_COL, ty, PUGH_COL, PUGH_TOT,
+                    el('b', { text: t.n ? String(Math.round(t.sum * 100) / 100) : '–' }),
+                    t.full ? null : el('small', { text: t.of ? `${t.n} of ${t.of} scored` : 'needs another criterion' })));
+            });
+            layer.append(frame);
+            // A new criterion at the bottom.
+            const addRow = button(el('button', { class: 'ib-addrow ib-ui', type: 'button', text: '＋ criterion', title: 'New criterion: a row here, in the morph matrix and in the flowchart', style: `left:${X}px;top:${H + 10}px;width:${LABEL_W}px` }));
+            addRow.addEventListener('click', (e) => { e.stopPropagation(); this.vmAddCriterion(); });
+            layer.append(addRow);
         },
         // Rank mode: two cards, the baseline at the left and the one being
         // compared at the right (worse / same / better). The same method as the
         // left panel's Pugh matrix: everything is compared with the baseline,
         // then the better ones and the worse ones are sorted the same way.
-        vmRankOpen(rowId, critId) {
-            const row = (this.criteria || []).find(c => c.id === rowId);
+        vmRankOpen(critId) {
             const crit = (this.criteria || []).find(c => c.id === critId);
-            const items = this.vmRowItems(rowId);
-            if (!row || !crit || items.length < 2) return;
+            const items = this.vmActive();
+            if (!crit || items.length < 2) return;
             const byId = new Map(items.map(it => [it.id, it]));
             let st = { s: { taskStack: [{ type: 'sort', pool: items.map(it => it.id) }], settledGroups: [], baselineId: null, pool: [], selections: {}, finished: false }, ans: {} };
             this.advanceRankTaskStack(st.s);
@@ -1758,7 +1799,8 @@
                 while (x.s.taskStack.length) { const t = x.s.taskStack.pop(); out.push(t.type === 'emit' ? t.group : t.pool); }
                 return out.filter(g => g.length);
             };
-            const save = () => { const sc = {}; groupsNow().forEach((g, i) => g.forEach((id) => { sc[id] = i + 1; })); this.vmSetScores(rowId, critId, sc); };
+            // A folded idea's old score was against another set: gone once this is ranked again.
+            const save = () => { const sc = {}; this.vmIdeas().forEach((it) => { if (it.fold) sc[it.id] = null; }); groupsNow().forEach((g, i) => g.forEach((id) => { sc[id] = i + 1; })); this.vmSetScores(critId, sc); };
             const modal = el('div', { class: 'ib-modal ib-rank', role: 'dialog', 'aria-label': `Rank on ${crit.name}` });
             const back = el('div', { class: 'ib-modal-back' }, modal);
             const close = () => { back.remove(); window.removeEventListener('keydown', key, true); };
@@ -1789,7 +1831,7 @@
             const draw = () => {
                 modal.textContent = '';
                 const done = st.s.finished;
-                modal.append(el('div', { class: 'ib-modal-head' }, el('b', { text: `${row.name}: rank on "${crit.name}"` }), B('✕', done ? 'Close' : 'Close without saving (Esc)', close)));
+                modal.append(el('div', { class: 'ib-modal-head' }, el('b', { text: `Rank on "${crit.name}"` }), B('✕', done ? 'Close' : 'Close without saving (Esc)', close)));
                 const cur = current();
                 if (!done) {
                     const side = (title, id, cls) => el('div', { class: `ib-rank-card ${cls}` }, el('div', { class: 'ib-rank-cap', text: title }), this.vmThumb(byId.get(id)));
@@ -1804,8 +1846,8 @@
                 modal.append(el('div', { class: 'ib-rank-cap', text: done ? 'Final order, best on the left (saved)' : 'Order so far, best on the left' }), strip);
                 const foot = el('div', { class: 'ib-modal-foot' });
                 if (done) {
-                    const next = this.vmOthers(rowId).find(c => c.id !== critId && this.vmRowItems(rowId).some(it => this.vmScore(it, c.id) === null));
-                    if (next) foot.append(B(`Next: ${next.name}`, 'Rank on the next criterion', () => { close(); this.vmRankOpen(rowId, next.id); }, 'ib-primary'));
+                    const next = (this.criteria || []).find(c => c.id !== critId && items.some(it => this.vmScore(it, c.id) === null));
+                    if (next) foot.append(B(`Next: ${next.name}`, 'Rank on the next criterion', () => { close(); this.vmRankOpen(next.id); }, 'ib-primary'));
                     foot.append(B('Done', 'Close', close, next ? '' : 'ib-primary'));
                 } else {
                     const u = B('↶ Back', 'Back one answer (Backspace)', undo);

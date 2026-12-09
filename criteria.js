@@ -189,7 +189,7 @@
                 (Array.isArray(kids) ? kids : []).forEach(walk);
             };
             walk(root);
-            (this.criteriaOptions || []).forEach((o) => { if (o && ((o.name || '').trim() || this.critHasContent(o))) out.push(o); });
+            (this.criteriaOptions || []).forEach((o) => { if (o && ((o.name || '').trim() || o._nodePhotoUrl || this.critHasContent(o))) out.push(o); });
             return out;
         },
 
@@ -226,7 +226,12 @@
                     m.children = h._crit[c.id];
                     m._critG = 'm';
                     delete m._isPlaceholder;
-                    G.recs.set(m, { host: h, cid: c.id, arr: h._crit[c.id], name: m.name, color: m.color, option: opts.has(h) });
+                    // An option's picture shows under every criterion.
+                    if (opts.has(h)) {
+                        if (h._nodePhotoUrl) m._nodePhotoUrl = h._nodePhotoUrl; else delete m._nodePhotoUrl;
+                        if (h._nodePhotoUrl && h._nodePhotoIsDrawing) m._nodePhotoIsDrawing = true; else delete m._nodePhotoIsDrawing;
+                    }
+                    G.recs.set(m, { host: h, cid: c.id, arr: h._crit[c.id], name: m.name, color: m.color, option: opts.has(h), photo: m._nodePhotoUrl || '' });
                     return m;
                 }).concat(stub);
                 return cn;
@@ -308,14 +313,19 @@
                         const hn = plainName(m.name).trim();
                         if (hn && hn !== plainName(rec.name).trim()) h.name = hn;
                         if (m.color && m.color !== rec.color && m.color !== this.getPlaceholderColor()) h.color = m.color;
+                        if (rec.option && (m._nodePhotoUrl || '') !== rec.photo) {
+                            if (m._nodePhotoUrl) h._nodePhotoUrl = m._nodePhotoUrl; else delete h._nodePhotoUrl;
+                            if (m._nodePhotoUrl && m._nodePhotoIsDrawing) h._nodePhotoIsDrawing = true; else delete h._nodePhotoIsDrawing;
+                        }
                         return;
                     }
                     if (m._critG) return;
                     // A node added under the criterion: a new option.
                     const name = plainName(m.name).trim();
                     const kids = Array.isArray(m.children) ? m.children : [];
-                    if (!name && !kids.some(x => x && !this.isPlaceholderNodeData(x))) return;
-                    const o = { id: uid(), name, color: (m.color && m.color !== this.getPlaceholderColor()) ? m.color : '#00a67e', _crit: { [crit.id]: kids } };
+                    if (!name && !m._nodePhotoUrl && !kids.some(x => x && !this.isPlaceholderNodeData(x))) return;
+                    const o = { id: uid(), name, color: (m.color && m.color !== this.getPlaceholderColor()) ? m.color : '#00a67e', _crit: { [crit.id]: kids }, _home: crit.id };
+                    if (m._nodePhotoUrl) { o._nodePhotoUrl = m._nodePhotoUrl; if (m._nodePhotoIsDrawing) o._nodePhotoIsDrawing = true; }
                     if (!Array.isArray(this.criteriaOptions)) this.criteriaOptions = [];
                     this.criteriaOptions.push(o);
                     delete m._isPlaceholder;
@@ -395,10 +405,13 @@
                 if (!o || typeof o !== 'object') return null;
                 const crit = this.leanCriteriaTrees(o._crit);
                 const name = (o.name || '').trim();
-                if (!name && !crit) return null;
+                if (!name && !crit && !o._nodePhotoUrl) return null;
                 if (!o.id) o.id = uid();
                 const r = { id: o.id, name };
                 if (o.color) r.color = o.color;
+                // The criterion it was put under (its morph matrix row), its picture.
+                if (o._home) r._home = o._home;
+                if (o._nodePhotoUrl) { r._nodePhotoUrl = o._nodePhotoUrl; if (o._nodePhotoIsDrawing) r._nodePhotoIsDrawing = true; }
                 if (crit) r._crit = crit;
                 return r;
             }).filter(Boolean);
@@ -409,12 +422,14 @@
             if (!Array.isArray(raw)) return [];
             const seen = new Set();
             return raw.filter(o => o && typeof o === 'object' && typeof o.id === 'string' && !seen.has(o.id) && seen.add(o.id))
-                .map(o => ({
+                .map(o => Object.assign({
                     id: o.id,
                     name: typeof o.name === 'string' ? o.name : '',
                     color: typeof o.color === 'string' ? o.color : '#00a67e',
                     _crit: o._crit && typeof o._crit === 'object' ? JSON.parse(JSON.stringify(o._crit)) : {}
-                }));
+                }, typeof o._home === 'string' && o._home ? { _home: o._home } : {},
+                typeof o._nodePhotoUrl === 'string' && o._nodePhotoUrl ? { _nodePhotoUrl: o._nodePhotoUrl } : {},
+                o._nodePhotoUrl && o._nodePhotoIsDrawing ? { _nodePhotoIsDrawing: true } : {}));
         },
 
         // The group's blank node looks like an empty one; an assumption

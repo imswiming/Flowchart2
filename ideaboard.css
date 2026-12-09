@@ -194,9 +194,7 @@ html.theme-paper body {
 .ib-combo-split { position: absolute; top: 46px; bottom: 0; width: 0; border-left: 2px dashed var(--ib-line); }
 .ib-combo-drop { position: absolute; top: 46px; bottom: 0; right: 30px; display: flex; align-items: center; justify-content: center; text-align: center; color: var(--ib-sub); font-size: 22px; pointer-events: none; }
 
-/* Pugh mode: a matrix per row, the score above each idea, totals underneath */
-.ib-pugh-head { position: absolute; box-sizing: border-box; padding: 0 18px; line-height: 60px; font-family: var(--ib-head-font); font-size: 26px; background: var(--ib-surface-2); border-bottom: 2px solid var(--ib-line); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.ib-pugh-head span { color: var(--ib-sub); font-family: var(--ib-font); font-size: 17px; }
+/* Pugh mode: criteria rows, idea columns, the score above each idea, totals underneath */
 .ib-pugh-cell { position: absolute; box-sizing: border-box; padding: 10px 14px 14px; display: flex; flex-direction: column; align-items: center; gap: 8px; }
 .ib-score { flex: none; min-width: 52px; height: 36px; padding: 0 12px; border: 1px solid var(--ib-line); border-radius: 18px; background: var(--ib-surface-2); color: var(--ib-text); font: inherit; font-size: 22px; font-weight: 700; line-height: 1; cursor: pointer; }
 .ib-score:hover { border-color: var(--ib-sel); }
@@ -209,10 +207,19 @@ html.theme-paper body {
 .ib-pugh-tot.part b { color: var(--ib-sub); font-weight: 400; }
 .ib-pugh-tot.best { background: var(--ib-accent); color: #fff; }
 .ib-th { flex: 1 1 0; min-height: 0; width: 100%; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; }
-.ib-th img { flex: 0 1 auto; min-height: 0; max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 4px; display: block; }
+.ib-th img { flex: 1 1 0; min-height: 0; width: 100%; object-fit: contain; display: block; }
 .ib-th-note { background: var(--ib-surface); border: 1px solid var(--ib-line); border-radius: 6px; padding: 8px; }
 .ib-th-text { flex: 0 1 auto; max-width: 100%; max-height: 100%; overflow: hidden; white-space: pre-wrap; word-break: break-word; text-align: center; line-height: 1.3; font-size: 15px; color: var(--ib-text); }
 .ib-th img + .ib-th-text { flex: none; max-height: 40%; }
+
+/* Fold buttons over the columns; folded ideas as thin strips */
+.ib-pugh-head { position: absolute; box-sizing: border-box; background: var(--ib-surface-2); border-bottom: 2px solid var(--ib-line); }
+.ib-pugh-fold { position: absolute; display: flex; align-items: center; justify-content: center; }
+.ib-pugh-strip { position: absolute; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; gap: 12px; margin: 0; padding: 12px 6px; overflow: hidden; border: 0; border-left: 2px solid var(--ib-line); background: var(--ib-surface-2); color: var(--ib-sub); font: inherit; font-size: 16px; cursor: pointer; }
+.ib-pugh-strip:hover { color: var(--ib-sel); }
+.ib-pugh-strip .ib-th { flex: none; width: 40px; height: 40px; }
+.ib-pugh-strip .ib-th:empty { display: none; }
+.ib-pugh-strip span { writing-mode: vertical-rl; min-height: 0; flex: 0 1 auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* ＋ criterion while the mouse is over a criterion's label; the ＋ column always. */
 .ib-pugh-tools { display: flex; gap: 6px; }
@@ -226,7 +233,6 @@ html.theme-paper body {
 .ib-rank-cards { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; padding: 0 14px; }
 .ib-rank-card { min-width: 0; height: min(400px, 42vh); box-sizing: border-box; display: flex; flex-direction: column; padding: 10px; border: 2px solid var(--ib-line); border-radius: 12px; background: var(--ib-surface-2); }
 .ib-rank-card.cmp { border-color: var(--ib-sel); }
-.ib-rank-card .ib-th img { flex: 1 1 0; width: 100%; }
 .ib-rank-card .ib-th-text { font-size: 18px; }
 .ib-rank-cap { padding: 0 0 8px; font-size: 13px; font-weight: 600; color: var(--ib-sub); }
 .ib-rank > .ib-rank-cap { padding: 14px 14px 8px; }
