@@ -58,10 +58,10 @@
     const COMBO_H = 480;   // a combination's frame
     const COMBO_GAP = 50;
     const ROW_GAP = 30;    // between pictures in a morph row, edge to edge
-    const PUGH_ROW = 230;  // the Pugh matrix: its rows, columns and totals
+    const PUGH_ROW = 120;  // the Pugh matrix: its rows, columns and totals
     const PUGH_COL = 220;
     const PUGH_TOT = 100;
-    const PUGH_HEAD = 48;  // its fold buttons
+    const PUGH_HEAD = 240; // the ideas, at the top
     const PUGH_FOLD = 54;  // a folded column
     const PUGH_ADD = 130;  // the ＋ column
     const VM_HOST = 'vm-host'; // the criteria option holding nodes made in the matrix
@@ -1699,7 +1699,7 @@
             const box = (cls, x, y, w, h, ...kids) => el('div', { class: cls, style: `left:${x}px;top:${y}px;width:${w}px;height:${h}px` }, ...kids);
             const button = (b) => { b.addEventListener('pointerdown', e => e.stopPropagation()); return b; };
             const frame = box('ib-frame ib-pugh', X, 0, W, H);
-            // The fold buttons, over the columns (each while the mouse is over its column).
+            // The ideas at the top, with their fold buttons (each while the mouse is over its column).
             const foldBtns = [];
             const overCol = (n, k) => {
                 n.addEventListener('mouseenter', () => foldBtns[k].classList.add('hov'));
@@ -1716,7 +1716,7 @@
                 const f = button(el('button', { class: 'ib-btn ib-ui', type: 'button', text: '⇥ Fold', title: 'Fold this idea away (not ranked while folded)' }));
                 f.addEventListener('click', (e) => { e.stopPropagation(); this.vmFold([it], true); });
                 foldBtns[k] = f;
-                head.append(overCol(box('ib-pugh-fold col', LABEL_W + k * PUGH_COL, 0, PUGH_COL, PUGH_HEAD, f), k));
+                head.append(overCol(box('ib-pugh-fold col', LABEL_W + k * PUGH_COL, 0, PUGH_COL, PUGH_HEAD, f, this.vmThumb(it)), k));
             });
             frame.append(head);
             const best = {};
@@ -1741,7 +1741,7 @@
                         if (v.trim() && !Number.isFinite(+v)) { this.showNotification('A score is a number.'); return; }
                         this.vmSetScores(c.id, { [it.id]: v.trim() ? +v : null });
                     });
-                    frame.append(overCol(box('ib-pugh-cell', x, y, PUGH_COL, PUGH_ROW, chip, this.vmThumb(it)), k));
+                    frame.append(overCol(box('ib-pugh-cell', x, y, PUGH_COL, PUGH_ROW, chip), k));
                 });
             });
             // Folded ideas: thin strips, a click brings one back.
@@ -1754,7 +1754,7 @@
             // A new idea, after the last one (its criterion is asked for).
             const add = button(el('button', { class: 'ib-rowslot ib-ui', type: 'button', text: '＋', title: 'New idea: choose the criterion it belongs to' }));
             add.addEventListener('click', (e) => { e.stopPropagation(); pickRow(this, 'Which criterion does the new idea belong to?', (id, name) => this.vmPughAdd(e, { id, name })); });
-            add.style.cssText = `left:${W - PUGH_ADD + 20}px;top:${PUGH_HEAD + 20}px;width:${PUGH_ADD - 40}px;height:${crits.length * PUGH_ROW - 40}px`;
+            add.style.cssText = `left:${W - PUGH_ADD + 20}px;top:20px;width:${PUGH_ADD - 40}px;height:${PUGH_HEAD + crits.length * PUGH_ROW - 40}px`;
             frame.append(add);
             // The totals, underneath.
             const ty = PUGH_HEAD + crits.length * PUGH_ROW;
