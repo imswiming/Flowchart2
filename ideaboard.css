@@ -202,7 +202,7 @@ html.theme-paper body {
 
 /* Pugh mode: criteria rows, idea columns, the score above each idea, totals underneath */
 .ib-pugh-cell { position: absolute; box-sizing: border-box; display: flex; align-items: center; justify-content: center; }
-.ib-pugh-cell.own { background: color-mix(in srgb, var(--ib-crit) 20%, transparent); }
+.ib-pugh-cell.own { background: color-mix(in srgb, var(--ib-crit) 7%, transparent); }
 .ib-score { flex: none; min-width: 52px; height: 36px; padding: 0 12px; border: 1px solid var(--ib-line); border-radius: 18px; background: var(--ib-surface-2); color: var(--ib-text); font: inherit; font-size: 22px; font-weight: 700; line-height: 1; cursor: pointer; }
 .ib-score:hover { border-color: var(--ib-sel); }
 .ib-score.best { background: var(--ib-accent); border-color: var(--ib-accent); color: #fff; }
