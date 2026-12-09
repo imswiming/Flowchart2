@@ -213,7 +213,8 @@ html.theme-paper body {
 .ib-th img + .ib-th-text { flex: none; max-height: 40%; }
 
 /* The ideas at the top (a fold button over each); folded ideas as thin strips */
-.ib-pugh-head { position: absolute; box-sizing: border-box; background: var(--ib-surface-2); border-bottom: 2px solid var(--ib-line); }
+.ib-pugh, .ib-pugh-head { position: absolute; }
+.ib-pugh-table { border-radius: 4px; }
 .ib-pugh-fold { position: absolute; display: flex; align-items: center; justify-content: center; }
 .ib-pugh-fold.col { box-sizing: border-box; flex-direction: column; gap: 8px; padding: 8px 14px 14px; }
 .ib-pugh-fold.col .ib-btn { flex: none; opacity: 0; transition: opacity 0.12s; }
@@ -230,9 +231,24 @@ html.theme-paper body {
 .ib-pugh-tools { display: flex; gap: 6px; }
 .ib-pugh-add { opacity: 0; transition: opacity 0.12s; }
 .ib-pugh .ib-rowlabel:hover .ib-pugh-add, .ib-pugh-add:focus-visible { opacity: 1; }
-.ib-pugh .ib-rowslot { opacity: 1; padding: 0; font-family: inherit; background: var(--ib-surface); }
+.ib-pugh .ib-rowslot { opacity: 1; padding: 0; font-family: inherit; font-size: 40px; font-weight: 300; background: transparent; border-radius: 12px; }
+.ib-pugh .ib-rowslot:hover { background: var(--ib-surface); }
 @media (hover: none) { .ib-pugh-add { opacity: 1; } }
 
+/* Rank mode: the cards beside the flowchart, at the criterion (bottom on a narrow window) */
+.ib-modal.ib-rank-dock { position: fixed; z-index: 1500; right: 64px; top: 10px; width: min(600px, 45vw); max-height: calc(100vh - 20px); border: 2px solid var(--ib-line); }
+.ib-modal.ib-rank-dock.active { border-color: var(--ib-sel); }
+.ib-rank-dock .ib-rank-card { height: min(340px, 34vh); }
+.ib-rank-dock .ib-modal-foot { flex-wrap: wrap; align-items: center; }
+/* The side panel would open over the cards when a node is picked. */
+body.ib-ranking #reflection-panel { display: none !important; }
+.ib-grow { flex: 1 1 auto; }
+.ib-rank-late { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 8px; padding: 12px 14px 0; font-size: 13px; }
+@media (max-width: 1100px) {
+    .ib-modal.ib-rank-dock { left: 8px; right: 64px; top: auto; bottom: 8px; width: auto; max-height: 56vh; }
+    .ib-rank-dock .ib-rank-card { height: 20vh; }
+    .ib-rank-dock .ib-modal-head { padding: 8px 14px; }
+}
 /* Rank mode: the baseline card and the compared card */
 .ib-rank { width: min(940px, 96vw); max-height: 94vh; overflow: auto; }
 .ib-rank-cards { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; padding: 0 14px; }
