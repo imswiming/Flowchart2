@@ -134,8 +134,7 @@
         const apply = () => {
             world.style.transform = `translate(${v.x}px, ${v.y}px) scale(${v.k})`;
             host.style.setProperty('--inv', String(1 / v.k));
-            const step = 28 * v.k;
-            host.style.backgroundSize = step < 6 ? '0 0' : `${step}px ${step}px`;
+            // The dots keep their size and spacing at every zoom; they only follow the pan.
             host.style.backgroundPosition = `${v.x}px ${v.y}px`;
             if (cfg.onView) cfg.onView(v);
         };

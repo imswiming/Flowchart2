@@ -24,7 +24,9 @@ body.ib-mode #flowchart { display: none !important; }
     user-select: none;
     -webkit-user-select: none;
     background-color: #f4f3ef;
-    background-image: radial-gradient(circle, rgba(31, 36, 48, 0.16) 1.2px, transparent 1.4px);
+    /* The same dots, the same distance apart, at every zoom (they move with panning). */
+    background-image: radial-gradient(circle, rgba(31, 36, 48, 0.2) 1.3px, transparent 1.6px);
+    background-size: 24px 24px;
 }
 .ib-host:active { cursor: grabbing; }
 .ib-world { position: absolute; left: 0; top: 0; width: 0; height: 0; transform-origin: 0 0; }
@@ -111,11 +113,12 @@ body.ib-mode #flowchart { display: none !important; }
 .ib-ov-photo { position: absolute; object-fit: cover; border-radius: 6px; background: #eee; }
 
 /* Morph matrix rows */
-.ib-row { position: absolute; background: rgba(255, 255, 255, 0.55); border-bottom: 1px solid #dedcd3; box-sizing: border-box; }
-.ib-row.alt { background: rgba(255, 255, 255, 0.25); }
-.ib-row.on { background: rgba(47, 111, 236, 0.08); box-shadow: inset 0 0 0 3px rgba(47, 111, 236, 0.45); }
-.ib-rowlabel { position: absolute; background: #fff3bf; border-right: 3px solid #f2c94c; border-bottom: 1px solid #e8d98a; box-sizing: border-box; padding: 18px; display: flex; flex-direction: column; justify-content: center; gap: 12px; font-size: 24px; font-weight: 700; color: #4a3b00; word-break: break-word; }
-.ib-rowlabel.loose { background: #eceae3; border-right-color: #bbb; color: #666; font-weight: 600; }
+/* Solid white rows (the dots stop at the matrix), a line between each. */
+.ib-row { position: absolute; background: #ffffff; border-bottom: 2px solid #e4e2db; box-sizing: border-box; }
+.ib-row.alt { background: #ffffff; }
+.ib-row.on { background: #f3f7ff; box-shadow: inset 0 0 0 3px rgba(47, 111, 236, 0.45); }
+.ib-rowlabel { position: absolute; background: #ffffff; border-right: 2px solid #e4e2db; border-left: 10px solid #f2c94c; border-bottom: 2px solid #e4e2db; box-sizing: border-box; padding: 18px; display: flex; flex-direction: column; justify-content: center; gap: 12px; font-size: 24px; font-weight: 700; color: #4a3b00; word-break: break-word; }
+.ib-rowlabel.loose { border-left-color: #bbb; color: #666; font-weight: 600; }
 .ib-rowlabel .ib-rowadd { align-self: flex-start; font-size: 14px; }
 .ib-combo .ib-frame-head { background: #fff7ed; }
 .ib-combo.cur { border-color: #ff8a00; }
