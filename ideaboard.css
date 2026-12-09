@@ -165,10 +165,13 @@ html.theme-paper body {
 .ib-row.on { background: var(--ib-row-on); box-shadow: inset 0 0 0 3px var(--ib-sel); }
 .ib-rowlabel { position: absolute; background: var(--ib-surface); border-right: 2px solid var(--ib-line); border-left: 10px solid var(--ib-crit); border-bottom: 2px solid var(--ib-line); box-sizing: border-box; padding: 18px; display: flex; flex-direction: column; justify-content: center; gap: 12px; font-family: var(--ib-head-font); font-size: 24px; font-weight: 700; color: var(--ib-text); word-break: break-word; }
 .ib-rowlabel.loose { border-left-color: var(--ib-sub); color: var(--ib-sub); font-weight: 600; }
-.ib-rowtools { display: flex; gap: 6px; opacity: 0; transition: opacity 0.12s; font-family: var(--ib-font); }
+.ib-rowtools { display: flex; flex-wrap: wrap; gap: 6px; opacity: 0; transition: opacity 0.12s; font-family: var(--ib-font); }
 .ib-rowlabel.hov .ib-rowtools { opacity: 1; }
 @media (hover: none) { .ib-rowtools { opacity: 1; } }
 .ib-rowlabel .ib-rowadd { font-size: 14px; }
+/* A new criterion, under the matrix. */
+.ib-addrow { position: absolute; box-sizing: border-box; height: 56px; border: 2px dashed var(--ib-line); border-radius: 8px; background: var(--ib-surface); color: var(--ib-sub); font: inherit; font-size: 18px; font-weight: 600; cursor: pointer; }
+.ib-addrow:hover { border-color: var(--ib-sel); color: var(--ib-sel); }
 /* The empty square after a row's last picture. */
 .ib-rowslot { position: absolute; box-sizing: border-box; display: flex; align-items: center; justify-content: center; background: #ffffff; border: 2px dashed var(--ib-line); border-radius: 8px; color: var(--ib-sub); font-size: 56px; cursor: pointer; opacity: 0; transition: opacity 0.12s; }
 .ib-rowslot.hov { opacity: 1; }
@@ -190,6 +193,54 @@ html.theme-paper body {
 .ib-combo-pick span { display: block; height: 22px; line-height: 22px; font-size: 12px; padding: 0 6px; color: #3a2f00; background: var(--ib-crit); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ib-combo-split { position: absolute; top: 46px; bottom: 0; width: 0; border-left: 2px dashed var(--ib-line); }
 .ib-combo-drop { position: absolute; top: 46px; bottom: 0; right: 30px; display: flex; align-items: center; justify-content: center; text-align: center; color: var(--ib-sub); font-size: 22px; pointer-events: none; }
+
+/* Pugh mode: a matrix per row, the score above each idea, totals underneath */
+.ib-pugh-head { position: absolute; box-sizing: border-box; padding: 0 18px; line-height: 60px; font-family: var(--ib-head-font); font-size: 26px; background: var(--ib-surface-2); border-bottom: 2px solid var(--ib-line); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ib-pugh-head span { color: var(--ib-sub); font-family: var(--ib-font); font-size: 17px; }
+.ib-pugh-cell { position: absolute; box-sizing: border-box; padding: 10px 14px 14px; display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.ib-score { flex: none; min-width: 52px; height: 36px; padding: 0 12px; border: 1px solid var(--ib-line); border-radius: 18px; background: var(--ib-surface-2); color: var(--ib-text); font: inherit; font-size: 22px; font-weight: 700; line-height: 1; cursor: pointer; }
+.ib-score:hover { border-color: var(--ib-sel); }
+.ib-score.best { background: var(--ib-accent); border-color: var(--ib-accent); color: #fff; }
+.ib-score.none { color: var(--ib-sub); font-weight: 400; }
+.ib-pugh-tot, .ib-pugh-totlabel { position: absolute; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; justify-content: center; background: var(--ib-surface-2); }
+.ib-pugh-totlabel { align-items: flex-start; padding-left: 28px; font-family: var(--ib-head-font); font-size: 24px; font-weight: 700; border-right: 2px solid var(--ib-line); }
+.ib-pugh-tot b { font-size: 34px; line-height: 1.15; }
+.ib-pugh-tot small { font-size: 14px; color: var(--ib-sub); }
+.ib-pugh-tot.part b { color: var(--ib-sub); font-weight: 400; }
+.ib-pugh-tot.best { background: var(--ib-accent); color: #fff; }
+.ib-th { flex: 1 1 0; min-height: 0; width: 100%; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; }
+.ib-th img { flex: 0 1 auto; min-height: 0; max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 4px; display: block; }
+.ib-th-note { background: var(--ib-surface); border: 1px solid var(--ib-line); border-radius: 6px; padding: 8px; }
+.ib-th-text { flex: 0 1 auto; max-width: 100%; max-height: 100%; overflow: hidden; white-space: pre-wrap; word-break: break-word; text-align: center; line-height: 1.3; font-size: 15px; color: var(--ib-text); }
+.ib-th img + .ib-th-text { flex: none; max-height: 40%; }
+
+/* ＋ criterion while the mouse is over a criterion's label; the ＋ column always. */
+.ib-pugh-tools { display: flex; gap: 6px; }
+.ib-pugh-add { opacity: 0; transition: opacity 0.12s; }
+.ib-pugh .ib-rowlabel:hover .ib-pugh-add, .ib-pugh-add:focus-visible { opacity: 1; }
+.ib-pugh .ib-rowslot { opacity: 1; padding: 0; font-family: inherit; background: var(--ib-surface); }
+@media (hover: none) { .ib-pugh-add { opacity: 1; } }
+
+/* Rank mode: the baseline card and the compared card */
+.ib-rank { width: min(940px, 96vw); max-height: 94vh; overflow: auto; }
+.ib-rank-cards { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; padding: 0 14px; }
+.ib-rank-card { min-width: 0; height: min(400px, 42vh); box-sizing: border-box; display: flex; flex-direction: column; padding: 10px; border: 2px solid var(--ib-line); border-radius: 12px; background: var(--ib-surface-2); }
+.ib-rank-card.cmp { border-color: var(--ib-sel); }
+.ib-rank-card .ib-th img { flex: 1 1 0; width: 100%; }
+.ib-rank-card .ib-th-text { font-size: 18px; }
+.ib-rank-cap { padding: 0 0 8px; font-size: 13px; font-weight: 600; color: var(--ib-sub); }
+.ib-rank > .ib-rank-cap { padding: 14px 14px 8px; }
+.ib-rank-q { text-align: center; padding: 12px 14px 8px; font-size: 15px; }
+.ib-rank-btns { display: flex; justify-content: center; gap: 8px; padding: 0 14px; }
+.ib-rank-btns .ib-btn { flex: 0 1 150px; height: 44px; font-size: 15px; }
+.ib-rank-strip { flex: none; display: flex; gap: 8px; padding: 2px 14px 12px; overflow-x: auto; }
+.ib-rank-mini { flex: none; width: 92px; height: 96px; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 4px; border: 2px solid transparent; border-radius: 8px; background: var(--ib-surface-2); font-size: 13px; }
+.ib-rank-mini.base { border-color: var(--ib-sub); }
+.ib-rank-mini.cmp { border-color: var(--ib-sel); }
+.ib-rank-mini .ib-th-note { padding: 3px; }
+.ib-rank-mini .ib-th-text { font-size: 9px; }
+.ib-rank .ib-modal-foot { gap: 8px; }
+.ib-btn:disabled { opacity: 0.45; cursor: default; }
 
 /* Right-click menu */
 .ib-menu { position: fixed; z-index: 100001; background: var(--ib-surface); color: var(--ib-text); border: 1px solid var(--ib-line); border-radius: 10px; box-shadow: 0 6px 24px var(--ib-shadow); padding: 6px; display: flex; flex-direction: column; min-width: 170px; font-family: var(--ib-font); }
