@@ -1699,7 +1699,13 @@
             const box = (cls, x, y, w, h, ...kids) => el('div', { class: cls, style: `left:${x}px;top:${y}px;width:${w}px;height:${h}px` }, ...kids);
             const button = (b) => { b.addEventListener('pointerdown', e => e.stopPropagation()); return b; };
             const frame = box('ib-frame ib-pugh', X, 0, W, H);
-            // The fold buttons, over the columns.
+            // The fold buttons, over the columns (each while the mouse is over its column).
+            const foldBtns = [];
+            const overCol = (n, k) => {
+                n.addEventListener('mouseenter', () => foldBtns[k].classList.add('hov'));
+                n.addEventListener('mouseleave', () => foldBtns[k].classList.remove('hov'));
+                return n;
+            };
             const head = box('ib-pugh-head', 0, 0, W, PUGH_HEAD);
             if (folded.length) {
                 const all = button(el('button', { class: 'ib-btn ib-ui', type: 'button', text: `Unfold all (${folded.length})`, title: 'Bring every folded idea back' }));
@@ -1709,7 +1715,8 @@
             ideas.forEach((it, k) => {
                 const f = button(el('button', { class: 'ib-btn ib-ui', type: 'button', text: '⇥ Fold', title: 'Fold this idea away (not ranked while folded)' }));
                 f.addEventListener('click', (e) => { e.stopPropagation(); this.vmFold([it], true); });
-                head.append(box('ib-pugh-fold', LABEL_W + k * PUGH_COL, 0, PUGH_COL, PUGH_HEAD, f));
+                foldBtns[k] = f;
+                head.append(overCol(box('ib-pugh-fold col', LABEL_W + k * PUGH_COL, 0, PUGH_COL, PUGH_HEAD, f), k));
             });
             frame.append(head);
             const best = {};
@@ -1734,7 +1741,7 @@
                         if (v.trim() && !Number.isFinite(+v)) { this.showNotification('A score is a number.'); return; }
                         this.vmSetScores(c.id, { [it.id]: v.trim() ? +v : null });
                     });
-                    frame.append(box('ib-pugh-cell', x, y, PUGH_COL, PUGH_ROW, chip, this.vmThumb(it)));
+                    frame.append(overCol(box('ib-pugh-cell', x, y, PUGH_COL, PUGH_ROW, chip, this.vmThumb(it)), k));
                 });
             });
             // Folded ideas: thin strips, a click brings one back.
@@ -1757,9 +1764,9 @@
             frame.append(box('ib-pugh-totlabel', 0, ty, LABEL_W, PUGH_TOT, 'Total'));
             totals.forEach((t, k) => {
                 const win = t.full && t.sum === top;
-                frame.append(box(`ib-pugh-tot${win ? ' best' : ''}${t.full ? '' : ' part'}`, LABEL_W + k * PUGH_COL, ty, PUGH_COL, PUGH_TOT,
+                frame.append(overCol(box(`ib-pugh-tot${win ? ' best' : ''}${t.full ? '' : ' part'}`, LABEL_W + k * PUGH_COL, ty, PUGH_COL, PUGH_TOT,
                     el('b', { text: t.n ? String(Math.round(t.sum * 100) / 100) : '–' }),
-                    t.full ? null : el('small', { text: t.of ? `${t.n} of ${t.of} scored` : 'needs another criterion' })));
+                    t.full ? null : el('small', { text: t.of ? `${t.n} of ${t.of} scored` : 'needs another criterion' })), k));
             });
             layer.append(frame);
             // A new criterion at the bottom.

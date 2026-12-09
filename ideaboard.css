@@ -215,6 +215,9 @@ html.theme-paper body {
 /* Fold buttons over the columns; folded ideas as thin strips */
 .ib-pugh-head { position: absolute; box-sizing: border-box; background: var(--ib-surface-2); border-bottom: 2px solid var(--ib-line); }
 .ib-pugh-fold { position: absolute; display: flex; align-items: center; justify-content: center; }
+.ib-pugh-fold.col .ib-btn { opacity: 0; transition: opacity 0.12s; }
+.ib-pugh-fold.col .ib-btn.hov, .ib-pugh-fold.col .ib-btn:focus-visible { opacity: 1; }
+@media (hover: none) { .ib-pugh-fold.col .ib-btn { opacity: 1; } }
 .ib-pugh-strip { position: absolute; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; gap: 12px; margin: 0; padding: 12px 6px; overflow: hidden; border: 0; border-left: 2px solid var(--ib-line); background: var(--ib-surface-2); color: var(--ib-sub); font: inherit; font-size: 16px; cursor: pointer; }
 .ib-pugh-strip:hover { color: var(--ib-sel); }
 .ib-pugh-strip .ib-th { flex: none; width: 40px; height: 40px; }
