@@ -34,6 +34,7 @@
   <title>Flowchart Editor</title>
   <link rel="stylesheet" href="style.css">
   <link rel="stylesheet" href="kanban.css">
+<link rel="stylesheet" href="ideaboard.css">
   <!-- d3 and CKEditor are served from this site (not a third-party CDN) and
        deferred, so the page isn't held up waiting on them to download before
        anything can paint; deferred scripts still run in this order, before
@@ -64,6 +65,7 @@
   <script src="themes.js" defer></script>
   <script src="docexport.js" defer></script>
   <script src="fastnote.js" defer></script>
+<script src="ideaboard.js" defer></script>
   <style>
     /* Hamburger menu styles */
     .hamburger-menu {
@@ -385,6 +387,8 @@
         <button class="menu-item" id="hamburger-share">👥 Share</button>
         <button class="menu-item" id="hamburger-gantt">📅 Gantt</button>
         <button class="menu-item" id="hamburger-kanban">📋 Kanban</button>
+        <button class="menu-item" id="hamburger-board">🖼 Board</button>
+        <button class="menu-item" id="hamburger-vmorph">🧩 Morph</button>
         <button class="menu-item" id="hamburger-pugh-matrix">📊 Pugh Matrix</button>
         <button class="menu-item" id="hamburger-notes">📝 Notes</button>
         <button class="menu-item" id="hamburger-fast-note">🗒 Hide quick note button</button>
@@ -400,6 +404,8 @@
         <div class="zoom-btn" id="top-share-btn" title="Share / Manage access">👥</div>
         <div class="zoom-btn" id="top-gantt-btn" title="Gantt chart">📅</div>
         <div class="zoom-btn" id="top-kanban-btn" title="Kanban board">📋</div>
+        <div class="zoom-btn" id="top-board-btn" title="Idea boards">🖼</div>
+        <div class="zoom-btn" id="top-vmorph-btn" title="Visual morph matrix">🧩</div>
         <div class="zoom-btn" id="top-pugh-matrix-btn" title="Pugh Matrix">📊</div>
         <div class="zoom-btn" id="top-notes-btn" title="Notes">📝</div>
         <div class="zoom-btn" id="top-reset-view-btn" title="Reset View">⟲</div>
@@ -475,6 +481,8 @@
             <div class="reset-view-btn" id="share-btn" title="Share this flowchart / manage who has access">👥 Share</div>
             <div class="reset-view-btn" id="gantt-btn" title="Switch between the flowchart and its Gantt chart">📅 Gantt</div>
             <div class="reset-view-btn" id="kanban-btn" title="Switch between the flowchart and its Kanban board">📋 Kanban</div>
+            <div class="reset-view-btn" id="board-btn" title="Idea boards for brainstorming">🖼 Board</div>
+            <div class="reset-view-btn" id="vmorph-btn" title="Visual morph matrix: the criteria with idea pictures, and combinations">🧩 Morph</div>
             <div class="reset-view-btn" id="pugh-matrix-btn">📊 Pugh Matrix</div>
             <div class="reset-view-btn" id="notes-btn">📝 Notes</div>
             <div class="reset-view-btn" id="help-btn" title="Help">? Help</div>
@@ -902,6 +910,8 @@ grant execute on function get_db_size() to anon;</pre>
         'hamburger-share': 'share-btn',
         'hamburger-gantt': 'gantt-btn',
         'hamburger-kanban': 'kanban-btn',
+        'hamburger-board': 'board-btn',
+        'hamburger-vmorph': 'vmorph-btn',
         'hamburger-pugh-matrix': 'pugh-matrix-btn',
         'hamburger-notes': 'notes-btn',
         'hamburger-help': 'help-btn'

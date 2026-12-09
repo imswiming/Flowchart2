@@ -1,0 +1,1400 @@
+// ===== Idea boards and the visual morph matrix =====
+// Two more views beside the flowchart, Gantt and Kanban, each a whiteboard
+// canvas: zoom right out and in (wheel / pinch, 2% to 1200%), drag the empty
+// canvas to pan, drag pictures and notes around, the corner handle scales and
+// the round handle on top rotates (Shift snaps to 15 degrees; two fingers on a
+// selected item scale and rotate it on a phone). Clicking a selected picture
+// (or double-clicking one) shows it full screen. Paste (Ctrl+V), drop or
+// upload pictures.
+//
+// 🖼 Board - brainstorming boards, saved with the flowchart as
+//   boards = { list: [{ id, name, category, items: [item] }], active: id }
+//   "All boards" shows every board - this flowchart's and every other
+//   flowchart's - grouped by category, plus the pictures found in each
+//   flowchart's nodes. Double-click / tap a board's title there to open it.
+//
+// 🧩 Morph - a visual morphological matrix, saved as
+//   vmorph = { items: [item], combos: [{ id, name, picks: [item ids] }] }
+//   The flowchart's criteria (criteria.js) are the rows down the left, idea
+//   pictures go along each row. Combinations mode: tap pictures (any number
+//   per row) and "Save combination"; each combination is drawn under the
+//   matrix with the pictures that make it, and selecting it outlines those
+//   pictures in the matrix. Pictures pasted while a combination is selected
+//   (renders and the like) go into its frame (item.combo, placed relative to
+//   the frame).
+//
+// item = { id, type: 'img'|'note', x, y (centre), w, h, r (degrees),
+//          src (img), text, color (note), nodeId (linked node), crit, combo }
+//
+// Linking: "From nodes" adds pictures from the flowchart's nodes (linked to
+// their node); "Link node" links a picture to any node (and gives the node the
+// picture if it has none). A linked node shows a 🖼 badge in the flowchart
+// that opens the board / matrix at the picture; "Show node" goes the other way.
+(function () {
+    if (typeof FlowchartViewer === 'undefined') return;
+    const proto = FlowchartViewer.prototype;
+
+    const uid = p => `${p}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+    const num = (v, d) => (Number.isFinite(+v) ? +v : d);
+    const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+    const deep = v => (Array.isArray(v) ? v.map(deep) : (v && typeof v === 'object') ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, deep(x)])) : v);
+    const el = (tag, attrs, ...kids) => {
+        const e = document.createElement(tag);
+        if (attrs) Object.entries(attrs).forEach(([k, v]) => {
+            if (v === undefined || v === null || v === false) return;
+            if (k === 'text') e.textContent = v;
+            else if (k === 'html') e.innerHTML = v;
+            else if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
+            else e.setAttribute(k, v === true ? '' : v);
+        });
+        kids.flat().forEach(c => { if (c !== null && c !== undefined && c !== false) e.append(c); });
+        return e;
+    };
+    const MIN_K = 0.02;
+    const MAX_K = 12;
+    const NOTE_COLORS = ['#fff59d', '#ffcc80', '#f8bbd0', '#b3e5fc', '#c5e1a5', '#e1bee7', '#ffffff'];
+    const ROW_H = 260;     // a morph row's height
+    const LABEL_W = 280;   // the criteria column
+    const COMBO_H = 480;   // a combination's frame
+    const COMBO_GAP = 50;
+
+    // ----- Pictures -----
+    // Big pictures are scaled down (longest side 1600px) so the flowchart stays
+    // small enough to save and sync.
+    const readImage = blob => new Promise((resolve, reject) => {
+        const fr = new FileReader();
+        fr.onerror = reject;
+        fr.onload = () => {
+            const url = fr.result;
+            const im = new Image();
+            im.onerror = reject;
+            im.onload = () => {
+                const w = im.naturalWidth || 400;
+                const h = im.naturalHeight || 300;
+                const s = Math.min(1, 1600 / Math.max(w, h));
+                if (s === 1 && blob.size < 600000) { resolve({ src: url, w, h }); return; }
+                const c = document.createElement('canvas');
+                c.width = Math.max(1, Math.round(w * s));
+                c.height = Math.max(1, Math.round(h * s));
+                c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
+                const alpha = /png|gif|webp/.test(blob.type || '');
+                let out = c.toDataURL(alpha ? 'image/webp' : 'image/jpeg', 0.85);
+                if (alpha && !out.startsWith('data:image/webp')) out = c.toDataURL('image/png');
+                resolve({ src: out, w: c.width, h: c.height });
+            };
+            im.src = url;
+        };
+        fr.readAsDataURL(blob);
+    });
+    const sizeOf = src => new Promise((resolve) => {
+        const im = new Image();
+        im.onload = () => resolve({ w: im.naturalWidth || 300, h: im.naturalHeight || 300 });
+        im.onerror = () => resolve({ w: 300, h: 300 });
+        im.src = src;
+    });
+    // Fits a picture's size into a box `side` long (its longer side).
+    const fitSize = (w, h, side) => { const s = side / Math.max(w, h, 1); return { w: Math.round(w * s), h: Math.round(h * s) }; };
+    const pickFiles = (multiple) => new Promise((resolve) => {
+        const inp = el('input', { type: 'file', accept: 'image/*', style: 'display:none' });
+        if (multiple) inp.multiple = true;
+        inp.addEventListener('change', () => { resolve(Array.from(inp.files || [])); inp.remove(); });
+        document.body.append(inp);
+        inp.click();
+    });
+
+    // ----- Data -----
+    const cleanItem = (it) => {
+        if (!it || typeof it !== 'object' || typeof it.id !== 'string') return null;
+        const o = { id: it.id, type: it.type === 'note' ? 'note' : 'img', x: num(it.x, 0), y: num(it.y, 0), w: Math.max(4, num(it.w, 200)), h: Math.max(4, num(it.h, 200)) };
+        if (num(it.r, 0)) o.r = num(it.r, 0);
+        if (o.type === 'img') { if (typeof it.src !== 'string' || !it.src) return null; o.src = it.src; }
+        if (o.type === 'note') { o.text = typeof it.text === 'string' ? it.text : ''; o.color = typeof it.color === 'string' ? it.color : NOTE_COLORS[0]; }
+        if (typeof it.nodeId === 'string' && it.nodeId) o.nodeId = it.nodeId;
+        if (typeof it.crit === 'string') o.crit = it.crit;
+        if (typeof it.combo === 'string' && it.combo) o.combo = it.combo;
+        if (it.z) o.z = num(it.z, 0);
+        return o;
+    };
+    const cleanItems = arr => (Array.isArray(arr) ? arr.map(cleanItem).filter(Boolean) : []);
+
+    // ----- The canvas -----
+    // cfg: items(), pos(it), setPos(it, x, y), back(world) draws what's behind
+    // the items, decorate(it, node), tap(it, ev, wasSelected) -> true if used,
+    // bgTap(point, ev), dblBg(point), before() (for undo), changed(),
+    // dropped(items), bounds() -> {x0,y0,x1,y1} of the background, onSel().
+    function makeCanvas(host, cfg) {
+        const v = { x: 40, y: 40, k: 0.5 };
+        const sel = new Set();
+        const world = el('div', { class: 'ib-world' });
+        host.classList.add('ib-canvas');
+        host.append(world);
+        const api = { v, sel, host, world };
+        const byId = id => cfg.items().find(i => i.id === id);
+
+        const apply = () => {
+            world.style.transform = `translate(${v.x}px, ${v.y}px) scale(${v.k})`;
+            host.style.setProperty('--inv', String(1 / v.k));
+            const step = 28 * v.k;
+            host.style.backgroundSize = step < 6 ? '0 0' : `${step}px ${step}px`;
+            host.style.backgroundPosition = `${v.x}px ${v.y}px`;
+            if (cfg.onView) cfg.onView(v);
+        };
+        const toWorld = (cx, cy) => { const r = host.getBoundingClientRect(); return { x: (cx - r.left - v.x) / v.k, y: (cy - r.top - v.y) / v.k }; };
+        const zoomAt = (cx, cy, f) => {
+            const r = host.getBoundingClientRect();
+            const k2 = clamp(v.k * f, MIN_K, MAX_K);
+            const px = cx - r.left;
+            const py = cy - r.top;
+            v.x = px - (px - v.x) * (k2 / v.k);
+            v.y = py - (py - v.y) * (k2 / v.k);
+            v.k = k2;
+            apply();
+        };
+        api.zoomBy = (f) => { const r = host.getBoundingClientRect(); zoomAt(r.left + r.width / 2, r.top + r.height / 2, f); };
+        api.toWorld = toWorld;
+        api.center = () => { const r = host.getBoundingClientRect(); return toWorld(r.left + r.width / 2, r.top + r.height / 2); };
+
+        const boundsOf = (items) => {
+            let b = null;
+            const add = (x0, y0, x1, y1) => { if (!b) b = { x0, y0, x1, y1 }; else { b.x0 = Math.min(b.x0, x0); b.y0 = Math.min(b.y0, y0); b.x1 = Math.max(b.x1, x1); b.y1 = Math.max(b.y1, y1); } };
+            items.forEach((it) => { const p = cfg.pos(it); const s = it.r ? Math.hypot(it.w, it.h) / 2 : 0; const sx = s || it.w / 2; const sy = s || it.h / 2; add(p.x - sx, p.y - sy, p.x + sx, p.y + sy); });
+            return { b, add };
+        };
+        api.items = () => cfg.items();
+        api.fit = (only) => {
+            const { b: bi } = boundsOf(only || cfg.items());
+            let b = bi;
+            const bb = !only && cfg.bounds ? cfg.bounds() : null;
+            if (bb) b = bi ? { x0: Math.min(bi.x0, bb.x0), y0: Math.min(bi.y0, bb.y0), x1: Math.max(bi.x1, bb.x1), y1: Math.max(bi.y1, bb.y1) } : bb;
+            const W = host.clientWidth || 800;
+            const H = host.clientHeight || 600;
+            if (!b) { v.k = 0.6; v.x = W / 2; v.y = H / 2; apply(); return; }
+            const pad = 60;
+            const k = clamp(Math.min((W - pad * 2) / Math.max(1, b.x1 - b.x0), (H - pad * 2) / Math.max(1, b.y1 - b.y0)), MIN_K, only ? 1.5 : 2);
+            v.k = k;
+            v.x = (W - (b.x1 - b.x0) * k) / 2 - b.x0 * k;
+            v.y = (H - (b.y1 - b.y0) * k) / 2 - b.y0 * k;
+            apply();
+        };
+
+        const place = (node, it) => {
+            const p = cfg.pos(it);
+            node.style.left = `${p.x - it.w / 2}px`;
+            node.style.top = `${p.y - it.h / 2}px`;
+            node.style.width = `${it.w}px`;
+            node.style.height = `${it.h}px`;
+            node.style.transform = it.r ? `rotate(${it.r}deg)` : '';
+            if (it.type === 'note') node.style.fontSize = `${Math.max(6, it.w * 0.085)}px`;
+        };
+        api.render = () => {
+            world.innerHTML = '';
+            const backLayer = el('div', { class: 'ib-back' });
+            world.append(backLayer);
+            if (cfg.back) cfg.back(backLayer, api);
+            const items = cfg.items().slice().sort((a, b) => (a.z || 0) - (b.z || 0));
+            const ids = new Set(items.map(i => i.id));
+            Array.from(sel).forEach((id) => { if (!ids.has(id)) sel.delete(id); });
+            items.forEach((it) => {
+                const node = el('div', { class: `ib-item ib-${it.type}${sel.has(it.id) ? ' ib-sel' : ''}`, 'data-id': it.id });
+                if (it.type === 'img') {
+                    const src = cfg.srcOf ? cfg.srcOf(it.src) : it.src;
+                    node.append(src ? el('img', { src, draggable: 'false', alt: '' }) : el('div', { class: 'ib-missing', text: '…' }));
+                } else {
+                    node.style.background = it.color || NOTE_COLORS[0];
+                    node.append(el('div', { class: 'ib-note-text', text: it.text || '' }));
+                }
+                if (it.nodeId) node.append(el('div', { class: 'ib-linkdot', title: 'Linked to a flowchart node', text: '🔗' }));
+                if (sel.has(it.id) && sel.size === 1 && !cfg.readOnly) {
+                    node.append(el('div', { class: 'ib-h ib-h-scale', title: 'Drag to scale' }), el('div', { class: 'ib-h ib-h-rot', title: 'Drag to rotate (Shift: 15° steps)' }));
+                }
+                if (cfg.decorate) cfg.decorate(it, node);
+                place(node, it);
+                world.append(node);
+            });
+            apply();
+            if (cfg.onSel) cfg.onSel();
+        };
+        api.select = (ids) => { sel.clear(); (ids || []).forEach(id => sel.add(id)); api.render(); };
+        api.selected = () => Array.from(sel).map(byId).filter(Boolean);
+        api.nodeOf = id => world.querySelector(`.ib-item[data-id="${CSS.escape(id)}"]`);
+
+        // ----- Pointers -----
+        const pts = new Map();
+        let g = null;
+        const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+        const ang = (a, c) => Math.atan2(a.y - c.y, a.x - c.x);
+        const twoPts = () => Array.from(pts.values()).slice(0, 2);
+        host.addEventListener('pointerdown', (e) => {
+            if (e.target.closest('.ib-ui, [contenteditable="true"]')) return;
+            if (e.pointerType === 'mouse' && e.button !== 0 && e.button !== 1) return;
+            try { host.setPointerCapture(e.pointerId); } catch (err) { /* fine */ }
+            pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+            if (pts.size === 2) {
+                const [a, b] = twoPts();
+                const one = sel.size === 1 && !cfg.readOnly ? byId(Array.from(sel)[0]) : null;
+                const onItem = one && g && g.kind === 'move' && g.it === one;
+                if (onItem) {
+                    g = { kind: 'ipinch', it: one, d0: dist(a, b), a0: Math.atan2(b.y - a.y, b.x - a.x), w0: one.w, h0: one.h, r0: one.r || 0, started: !!g.moved };
+                    if (!g.started) cfg.before();
+                } else {
+                    g = { kind: 'pinch', d0: dist(a, b), c0: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, v0: { ...v } };
+                }
+                return;
+            }
+            if (pts.size > 2) return;
+            const wp = toWorld(e.clientX, e.clientY);
+            const handle = e.target.closest('.ib-h');
+            const itEl = e.target.closest('.ib-item');
+            if (e.button === 1) { g = { kind: 'pan', sx: e.clientX, sy: e.clientY, vx: v.x, vy: v.y, moved: true }; return; }
+            if (handle && itEl && !cfg.readOnly) {
+                const it = byId(itEl.dataset.id);
+                if (!it) return;
+                cfg.before();
+                const p0 = cfg.pos(it);
+                const c = { x: p0.x, y: p0.y };
+                g = { kind: handle.classList.contains('ib-h-rot') ? 'rot' : 'scale', it, c, w0: it.w, h0: it.h, r0: it.r || 0, d0: Math.max(1, dist(wp, c)), a0: ang(wp, c) };
+                e.preventDefault();
+                return;
+            }
+            if (itEl) {
+                const it = byId(itEl.dataset.id);
+                if (!it) return;
+                const was = sel.has(it.id);
+                if (e.shiftKey || e.ctrlKey || e.metaKey) { if (was) sel.delete(it.id); else sel.add(it.id); api.render(); g = { kind: 'none' }; return; }
+                if (!was) { sel.clear(); sel.add(it.id); api.render(); }
+                const start = new Map(api.selected().map((x) => { const p = cfg.pos(x); return [x.id, { x: p.x, y: p.y }]; }));
+                g = { kind: 'move', it, was, sx: e.clientX, sy: e.clientY, start, moved: false };
+                e.preventDefault();
+                return;
+            }
+            g = { kind: 'pan', sx: e.clientX, sy: e.clientY, vx: v.x, vy: v.y, moved: false, wp };
+        });
+        host.addEventListener('pointermove', (e) => {
+            if (!pts.has(e.pointerId)) return;
+            pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+            if (!g) return;
+            if (g.kind === 'pinch' && pts.size >= 2) {
+                const [a, b] = twoPts();
+                const c = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+                const r = host.getBoundingClientRect();
+                const k2 = clamp(g.v0.k * dist(a, b) / Math.max(1, g.d0), MIN_K, MAX_K);
+                // The world point under the first centre stays under the fingers.
+                const wx = (g.c0.x - r.left - g.v0.x) / g.v0.k;
+                const wy = (g.c0.y - r.top - g.v0.y) / g.v0.k;
+                v.k = k2;
+                v.x = c.x - r.left - wx * k2;
+                v.y = c.y - r.top - wy * k2;
+                apply();
+                return;
+            }
+            if (g.kind === 'ipinch' && pts.size >= 2) {
+                const [a, b] = twoPts();
+                const f = dist(a, b) / Math.max(1, g.d0);
+                g.it.w = Math.max(8, g.w0 * f);
+                g.it.h = Math.max(8, g.h0 * f);
+                g.it.r = Math.round((g.r0 + (Math.atan2(b.y - a.y, b.x - a.x) - g.a0) * 180 / Math.PI) * 10) / 10;
+                const n = api.nodeOf(g.it.id);
+                if (n) place(n, g.it);
+                return;
+            }
+            if (pts.size > 1) return;
+            if (g.kind === 'move') {
+                const dx = (e.clientX - g.sx) / v.k;
+                const dy = (e.clientY - g.sy) / v.k;
+                if (!g.moved) {
+                    if (Math.hypot(e.clientX - g.sx, e.clientY - g.sy) < 5 || cfg.readOnly) return;
+                    g.moved = true;
+                    cfg.before();
+                }
+                api.selected().forEach((x) => {
+                    const s = g.start.get(x.id);
+                    if (!s) return;
+                    cfg.setPos(x, s.x + dx, s.y + dy);
+                    const n = api.nodeOf(x.id);
+                    if (n) place(n, x);
+                });
+            } else if (g.kind === 'scale' || g.kind === 'rot') {
+                const wp = toWorld(e.clientX, e.clientY);
+                if (g.kind === 'scale') {
+                    const f = dist(wp, g.c) / g.d0;
+                    g.it.w = Math.max(8, g.w0 * f);
+                    g.it.h = Math.max(8, g.h0 * f);
+                } else {
+                    let r = g.r0 + (ang(wp, g.c) - g.a0) * 180 / Math.PI;
+                    if (e.shiftKey) r = Math.round(r / 15) * 15;
+                    r = ((r % 360) + 540) % 360 - 180;
+                    g.it.r = Math.round(r * 10) / 10;
+                }
+                const n = api.nodeOf(g.it.id);
+                if (n) place(n, g.it);
+            } else if (g.kind === 'pan') {
+                if (!g.moved && Math.hypot(e.clientX - g.sx, e.clientY - g.sy) < 5) return;
+                g.moved = true;
+                v.x = g.vx + (e.clientX - g.sx);
+                v.y = g.vy + (e.clientY - g.sy);
+                apply();
+            }
+        });
+        const up = (e) => {
+            if (!pts.has(e.pointerId)) return;
+            pts.delete(e.pointerId);
+            if (!g) return;
+            if (g.kind === 'pinch' || g.kind === 'ipinch') {
+                if (pts.size === 0) {
+                    if (g.kind === 'ipinch') { cfg.changed(); api.render(); }
+                    g = null;
+                } else if (g.kind === 'pinch') {
+                    // One finger left: carry on panning from here.
+                    const [a] = twoPts();
+                    g = { kind: 'pan', sx: a.x, sy: a.y, vx: v.x, vy: v.y, moved: true };
+                } else {
+                    cfg.changed(); api.render(); g = { kind: 'none' };
+                }
+                return;
+            }
+            if (pts.size) return;
+            const gg = g;
+            g = null;
+            if (gg.kind === 'move') {
+                if (gg.moved) {
+                    if (cfg.dropped) cfg.dropped(api.selected());
+                    cfg.changed();
+                    api.render();
+                } else {
+                    const used = cfg.tap && cfg.tap(gg.it, e, gg.was);
+                    if (!used && gg.was && sel.size === 1 && gg.it.type === 'img') api.preview(gg.it);
+                }
+            } else if (gg.kind === 'scale' || gg.kind === 'rot') {
+                cfg.changed();
+                api.render();
+            } else if (gg.kind === 'pan' && !gg.moved) {
+                if (sel.size) { sel.clear(); }
+                if (cfg.bgTap) cfg.bgTap(gg.wp, e);
+                api.render();
+            }
+        };
+        host.addEventListener('pointerup', up);
+        host.addEventListener('pointercancel', up);
+        host.addEventListener('wheel', (e) => {
+            if (e.target.closest('.ib-ui')) return;
+            e.preventDefault();
+            // Mouse wheel and trackpad pinch (ctrlKey) zoom; trackpad scrolling pans.
+            const mouse = e.deltaMode !== 0 || (Math.abs(e.deltaY) >= 40 && e.deltaX === 0 && Number.isInteger(e.deltaY));
+            if (e.ctrlKey || mouse) {
+                const d = e.deltaMode === 1 ? e.deltaY * 30 : e.deltaY;
+                zoomAt(e.clientX, e.clientY, Math.exp(-d * (e.ctrlKey ? 0.01 : 0.0018)));
+            } else {
+                v.x -= e.deltaX;
+                v.y -= e.deltaY;
+                apply();
+            }
+        }, { passive: false });
+        host.addEventListener('dblclick', (e) => {
+            const itEl = e.target.closest('.ib-item');
+            if (!itEl) { if (cfg.dblBg) cfg.dblBg(toWorld(e.clientX, e.clientY), e); return; }
+            const it = byId(itEl.dataset.id);
+            if (!it) return;
+            if (it.type === 'img') api.preview(it);
+            else if (!cfg.readOnly) api.editNote(it);
+        });
+
+        api.editNote = (it) => {
+            const node = api.nodeOf(it.id);
+            const t = node && node.querySelector('.ib-note-text');
+            if (!t) return;
+            t.contentEditable = 'true';
+            t.focus();
+            const r = document.createRange();
+            r.selectNodeContents(t);
+            r.collapse(false);
+            const s = window.getSelection();
+            s.removeAllRanges();
+            s.addRange(r);
+            t.addEventListener('keydown', (ev) => { ev.stopPropagation(); if (ev.key === 'Escape') t.blur(); });
+            t.addEventListener('blur', () => {
+                t.contentEditable = 'false';
+                const text = t.innerText.replace(/\n$/, '');
+                if (text !== (it.text || '')) { cfg.before(); it.text = text; cfg.changed(); }
+                api.render();
+            }, { once: true });
+        };
+
+        // ----- Full-screen preview (←/→ step through the pictures) -----
+        api.preview = (it) => {
+            const imgs = cfg.items().filter(x => x.type === 'img');
+            let i = Math.max(0, imgs.indexOf(it));
+            const ov = el('div', { class: 'ib-preview' });
+            const im = el('img', { alt: '' });
+            const cap = el('div', { class: 'ib-preview-cap' });
+            const show = () => { const x = imgs[i]; im.src = (cfg.srcOf ? cfg.srcOf(x.src) : x.src) || ''; cap.textContent = imgs.length > 1 ? `${i + 1} / ${imgs.length}` : ''; };
+            const close = () => { ov.remove(); document.removeEventListener('keydown', key, true); };
+            const key = (ev) => {
+                if (ev.key === 'Escape') { close(); }
+                else if (ev.key === 'ArrowRight') { i = (i + 1) % imgs.length; show(); }
+                else if (ev.key === 'ArrowLeft') { i = (i - 1 + imgs.length) % imgs.length; show(); }
+                else return;
+                ev.preventDefault();
+                ev.stopImmediatePropagation();
+            };
+            const nav = (d, label) => el('button', { class: 'ib-preview-nav', type: 'button', text: label, onclick: (ev) => { ev.stopPropagation(); i = (i + d + imgs.length) % imgs.length; show(); } });
+            ov.append(im, cap, el('button', { class: 'ib-preview-x', type: 'button', text: '✕', title: 'Close (Esc)', onclick: close }));
+            if (imgs.length > 1) ov.append(Object.assign(nav(-1, '‹'), { style: 'left:12px' }), Object.assign(nav(1, '›'), { style: 'right:12px' }));
+            ov.addEventListener('click', (ev) => { if (ev.target === ov || ev.target === im) close(); });
+            document.addEventListener('keydown', key, true);
+            document.body.append(ov);
+            show();
+        };
+
+        apply();
+        return api;
+    }
+
+    // ----- A picker of flowchart nodes -----
+    // photos: only nodes with a picture, several can be picked. Otherwise one
+    // node of any kind (search by name).
+    function pickNodes(app, { photos, title, onDone }) {
+        const list = [];
+        const walk = (n, depth) => {
+            if (!n || typeof n !== 'object') return;
+            const name = String(n.name || '').trim();
+            const scaffold = n._critG || n._critTop || n._colViewId;
+            if (depth > 0 && !scaffold && (n._nodePhotoUrl || (!photos && name && !app.isPlaceholderNodeData(n)))) {
+                if (!photos || n._nodePhotoUrl) list.push(n);
+            }
+            (n.children || []).forEach(c => walk(c, depth + 1));
+        };
+        const root = app._critView && app._critView.real ? app._critView.real : app.rootData;
+        walk(root, 0);
+        const ov = el('div', { class: 'ib-modal-back' });
+        const box = el('div', { class: 'ib-modal' });
+        const picked = new Set();
+        const search = el('input', { class: 'ib-search', type: 'search', placeholder: 'Search nodes' });
+        const grid = el('div', { class: photos ? 'ib-pick-grid' : 'ib-pick-list' });
+        const addBtn = el('button', { class: 'ib-btn ib-primary', type: 'button', text: 'Add' });
+        const close = () => ov.remove();
+        const draw = () => {
+            grid.innerHTML = '';
+            const q = search.value.trim().toLowerCase();
+            const shown = list.filter(n => !q || String(n.name || '').toLowerCase().includes(q));
+            if (!shown.length) grid.append(el('div', { class: 'ib-empty-note', text: photos ? 'No nodes with pictures in this flowchart yet.' : 'No nodes match.' }));
+            shown.slice(0, 400).forEach((n) => {
+                const tile = el('button', { class: `ib-pick${picked.has(n) ? ' on' : ''}`, type: 'button', title: n.name || '' },
+                    n._nodePhotoUrl ? el('img', { src: n._nodePhotoUrl, alt: '' }) : null,
+                    el('span', { text: String(n.name || '').trim() || '(picture)' }));
+                tile.addEventListener('click', () => {
+                    if (!photos) { close(); onDone([n]); return; }
+                    if (picked.has(n)) picked.delete(n); else picked.add(n);
+                    addBtn.textContent = picked.size ? `Add ${picked.size}` : 'Add';
+                    draw();
+                });
+                grid.append(tile);
+            });
+        };
+        addBtn.addEventListener('click', () => { if (!picked.size) return; close(); onDone(Array.from(picked)); });
+        search.addEventListener('input', draw);
+        search.addEventListener('keydown', e => e.stopPropagation());
+        box.append(el('div', { class: 'ib-modal-head' }, el('b', { text: title }), el('button', { class: 'ib-btn', type: 'button', text: '✕', onclick: close })), search, grid,
+            photos ? el('div', { class: 'ib-modal-foot' }, addBtn) : null);
+        ov.append(box);
+        ov.addEventListener('pointerdown', (e) => { if (e.target === ov) close(); });
+        document.body.append(ov);
+        draw();
+        setTimeout(() => search.focus(), 30);
+    }
+
+    const methods = {
+        // ----- Data in and out (called from script.js) -----
+        sanitizeBoards(raw) {
+            const list = (raw && Array.isArray(raw.list) ? raw.list : []).filter(b => b && typeof b.id === 'string').map(b => ({
+                id: b.id,
+                name: typeof b.name === 'string' && b.name.trim() ? b.name : 'Board',
+                category: typeof b.category === 'string' ? b.category : '',
+                items: cleanItems(b.items)
+            }));
+            if (!list.length) return null;
+            return { list, active: list.some(b => b.id === (raw && raw.active)) ? raw.active : list[0].id };
+        },
+        sanitizeVMorph(raw) {
+            if (!raw || typeof raw !== 'object') return null;
+            const items = cleanItems(raw.items);
+            const combos = (Array.isArray(raw.combos) ? raw.combos : []).filter(c => c && typeof c.id === 'string').map(c => ({
+                id: c.id,
+                name: typeof c.name === 'string' ? c.name : 'Combination',
+                picks: Array.isArray(c.picks) ? c.picks.filter(p => typeof p === 'string') : []
+            }));
+            if (!items.length && !combos.length) return null;
+            return { items, combos };
+        },
+
+        // ----- Switching views -----
+        setupIdeaViews() {
+            this._ibMode = null;
+            this._ibHist = { board: { undo: [], redo: [] }, morph: { undo: [], redo: [] } };
+            this._vmPick = new Set();
+            this._vmCombo = null;
+            this._vmComboMode = false;
+            this._vmTarget = null;
+            this._ibImg = new Map();
+            const panel = document.getElementById('flowchart-panel');
+            ['board', 'morph'].forEach((k) => {
+                if (panel && !document.getElementById(`ib-${k}-view`)) panel.insertBefore(el('div', { id: `ib-${k}-view`, class: 'ib-view', style: 'display:none;' }), panel.firstChild.nextSibling);
+            });
+            [['board-btn', 'board'], ['top-board-btn', 'board'], ['vmorph-btn', 'morph'], ['top-vmorph-btn', 'morph']].forEach(([id, k]) => {
+                const b = document.getElementById(id);
+                if (b) b.addEventListener('click', () => this.toggleIdeaView(k));
+            });
+            const saved = localStorage.getItem('flowchart-ib-mode');
+            if (saved === 'board' || saved === 'morph') setTimeout(() => this.toggleIdeaView(saved, true), 0);
+        },
+
+        toggleIdeaView(kind, on, quiet) {
+            const want = on === undefined ? this._ibMode !== kind : !!on;
+            const prev = this._ibMode;
+            if (want) {
+                if (this._critView && typeof this.exitCriteriaView === 'function') this.exitCriteriaView(false);
+                if (this._kanbanMode && typeof this.toggleKanbanMode === 'function') this.toggleKanbanMode(false, true);
+                if (this._ganttMode && typeof this.toggleGanttMode === 'function') this.toggleGanttMode(false);
+            }
+            if (!want && prev !== kind) return;
+            this._ibMode = want ? kind : null;
+            localStorage.setItem('flowchart-ib-mode', this._ibMode || '');
+            document.body.classList.toggle('ib-mode', want);
+            document.body.classList.toggle('ib-board-mode', this._ibMode === 'board');
+            document.body.classList.toggle('ib-morph-mode', this._ibMode === 'morph');
+            ['board', 'morph'].forEach((k) => {
+                const view = document.getElementById(`ib-${k}-view`);
+                if (view) view.style.display = this._ibMode === k ? 'flex' : 'none';
+            });
+            const chart = document.getElementById('flowchart');
+            if (chart) chart.style.display = want ? 'none' : '';
+            this.ibLabelButtons();
+            if (want) {
+                if (this.selectedNode && typeof this.deselectNode === 'function') this.deselectNode();
+                this.selectedNode = null;
+                this.ibSyncLinkedPhotos();
+                this.renderIdeaView(true);
+            } else if (prev && !quiet && this.rootData) {
+                this.renderFlowchart(this.rootData);
+            }
+            this.updateUndoRedoButtons();
+        },
+
+        ibLabelButtons() {
+            const set = (ids, topId, mine, icon, label, title) => {
+                document.querySelectorAll(ids).forEach((b) => { if (mine) window.flowIconLabel(b, 'Flowchart'); else b.textContent = `${icon} ${label}`; });
+                const top = document.getElementById(topId);
+                if (top) { if (mine) window.flowIconLabel(top, ''); else top.textContent = icon; top.title = mine ? 'Back to the flowchart' : title; }
+            };
+            set('#board-btn, #hamburger-board', 'top-board-btn', this._ibMode === 'board', '🖼', 'Board', 'Idea boards');
+            set('#vmorph-btn, #hamburger-vmorph', 'top-vmorph-btn', this._ibMode === 'morph', '🧩', 'Morph', 'Visual morph matrix');
+        },
+
+        renderIdeaView(first) {
+            if (this._ibMode === 'board') this.renderBoardView(first);
+            else if (this._ibMode === 'morph') this.renderMorphView(first);
+        },
+
+        // ----- Undo -----
+        ibSnap(kind) { return deep(kind === 'board' ? this.boards || null : this.vmorph || null); },
+        ibBefore(kind) {
+            const h = this._ibHist[kind];
+            h.undo.push(this.ibSnap(kind));
+            if (h.undo.length > 60) h.undo.shift();
+            h.redo = [];
+        },
+        ibChanged() {
+            this.autosave();
+            this.updateUndoRedoButtons();
+            if (this._ibMode === 'board') this.renderBoardBar();
+            else if (this._ibMode === 'morph') this.renderMorphBar();
+        },
+        ibStep(dir) {
+            const kind = this._ibMode;
+            if (!kind) return;
+            const h = this._ibHist[kind];
+            const from = dir < 0 ? h.undo : h.redo;
+            const to = dir < 0 ? h.redo : h.undo;
+            if (!from.length) return;
+            to.push(this.ibSnap(kind));
+            const s = from.pop();
+            if (kind === 'board') this.boards = s; else this.vmorph = s;
+            this.autosave();
+            this.renderIdeaView();
+            this.updateUndoRedoButtons();
+        },
+        ibResetHistory() { this._ibHist = { board: { undo: [], redo: [] }, morph: { undo: [], redo: [] } }; },
+
+        // ----- Links to nodes -----
+        ibAllNodes() {
+            const out = new Map();
+            const root = this._critView && this._critView.real ? this._critView.real : this.rootData;
+            const walk = (n, trail) => { if (!n || typeof n !== 'object') return; if (n._id) out.set(n._id, { n, trail }); (n.children || []).forEach(c => walk(c, [...trail, n])); };
+            walk(root, []);
+            return out;
+        },
+        ibLinkedItems() {
+            const out = [];
+            if (this.boards) this.boards.list.forEach(b => b.items.forEach((it) => { if (it.nodeId) out.push({ kind: 'board', board: b.id, it }); }));
+            if (this.vmorph) this.vmorph.items.forEach((it) => { if (it.nodeId) out.push({ kind: 'morph', it }); });
+            return out;
+        },
+        // A linked node's picture changed in the flowchart: its board pictures follow.
+        ibSyncLinkedPhotos() {
+            const nodes = this.ibAllNodes();
+            let changed = false;
+            this.ibLinkedItems().forEach(({ it }) => {
+                const f = nodes.get(it.nodeId);
+                if (it.type === 'img' && f && f.n._nodePhotoUrl && f.n._nodePhotoUrl !== it.src && !String(f.n._nodePhotoUrl).startsWith('@img:')) { it.src = f.n._nodePhotoUrl; changed = true; }
+            });
+            if (changed) this.autosave();
+        },
+        ibShowNode(nodeId) {
+            const f = this.ibAllNodes().get(nodeId);
+            if (!f) { this.showNotification('That node is no longer in the flowchart.'); return; }
+            this.toggleIdeaView(this._ibMode, false, true);
+            f.trail.forEach((a) => { a._collapsed = false; });
+            this.renderFlowchart(this.rootData);
+            setTimeout(() => { if (typeof this.critFocusNode === 'function') this.critFocusNode(f.n); }, 60);
+        },
+        ibOpenLink(link) {
+            if (link.kind === 'board') { this.boards.active = link.board; this._ibOverview = false; }
+            this.toggleIdeaView(link.kind, true);
+            const cv = link.kind === 'board' ? this._ibBoardCv : this._ibMorphCv;
+            if (cv) { cv.select([link.it.id]); cv.fit([link.it]); }
+        },
+        // Links the selected picture to a node; a node without a picture gets it.
+        ibLinkToNode(it) {
+            pickNodes(this, {
+                photos: false,
+                title: 'Link this picture to a node',
+                onDone: ([n]) => {
+                    if (!n._id && typeof FlowchartMerge !== 'undefined') FlowchartMerge.ensureIds(this.rootData);
+                    if (!n._id) return;
+                    this.ibBefore(this._ibMode);
+                    it.nodeId = n._id;
+                    if (it.type === 'img') {
+                        if (!n._nodePhotoUrl) { n._nodePhotoUrl = it.src; n._nodePhotoIsDrawing = false; }
+                        else if (n._nodePhotoUrl !== it.src && confirm(`"${String(n.name || 'The node').trim()}" already has a picture. Replace it with this one?`)) n._nodePhotoUrl = it.src;
+                    }
+                    this.ibChanged();
+                    this.renderIdeaView();
+                    this.showNotification(`Linked to "${String(n.name || '').trim() || 'node'}"`);
+                }
+            });
+        },
+        // Pictures from nodes, linked to them. Returns new items (unplaced).
+        async ibFromNodes(nodes) {
+            if (!nodes.length) return [];
+            if (typeof FlowchartMerge !== 'undefined') FlowchartMerge.ensureIds(this.rootData);
+            const out = [];
+            for (const n of nodes) {
+                const src = n._nodePhotoUrl;
+                if (!src) continue;
+                const s = await sizeOf(src);
+                out.push({ id: uid('it'), type: 'img', src, nodeId: n._id, ...fitSize(s.w, s.h, 300), x: 0, y: 0 });
+            }
+            return out;
+        },
+        async ibImagesFrom(list) {
+            const out = [];
+            for (const f of list) {
+                if (!f || !/^image\//.test(f.type || '')) continue;
+                try { const r = await readImage(f); out.push({ id: uid('it'), type: 'img', src: r.src, ...fitSize(r.w, r.h, 320), x: 0, y: 0 }); } catch (e) { console.error('Picture not read:', e); }
+            }
+            return out;
+        },
+        ibToolbarBtn(label, title, fn, cls) {
+            return el('button', { class: `ib-btn${cls ? ' ' + cls : ''}`, type: 'button', title, html: label, onclick: (e) => { e.stopPropagation(); fn(e); } });
+        },
+        ibSelBar(cv, extra) {
+            const bar = el('div', { class: 'ib-selbar ib-ui' });
+            const sel = cv.selected();
+            if (!sel.length) return bar;
+            const one = sel.length === 1 ? sel[0] : null;
+            const kind = this._ibMode;
+            const B = (l, t, f, c) => bar.append(this.ibToolbarBtn(l, t, f, c));
+            if (one && one.type === 'img') B('⛶', 'Full-screen preview', () => cv.preview(one));
+            if (one && one.type === 'note') {
+                B('✎', 'Edit text', () => cv.editNote(one));
+                NOTE_COLORS.forEach(c => bar.append(el('button', { class: 'ib-swatch', type: 'button', style: `background:${c}`, title: 'Note colour', onclick: () => { this.ibBefore(kind); one.color = c; this.ibChanged(); cv.render(); } })));
+            }
+            if (one && one.type === 'img') B('🔗', 'Link to a flowchart node', () => this.ibLinkToNode(one));
+            if (one && one.nodeId) B(`${window.FLOW_ICON_SVG}`, 'Show the linked node in the flowchart', () => this.ibShowNode(one.nodeId));
+            if (one && one.nodeId) B('⛓✕', 'Unlink from the node', () => { this.ibBefore(kind); delete one.nodeId; this.ibChanged(); cv.render(); });
+            B('⟳', 'Reset rotation', () => { this.ibBefore(kind); sel.forEach((x) => { delete x.r; }); this.ibChanged(); cv.render(); });
+            B('⬆', 'Bring to front', () => { this.ibBefore(kind); const top = Math.max(0, ...cv.items().map(x => x.z || 0)); sel.forEach((x, i) => { x.z = top + 1 + i; }); this.ibChanged(); cv.render(); });
+            B('⧉', 'Duplicate (Ctrl+D)', () => this.ibDuplicate(cv));
+            if (extra) extra(bar, sel);
+            B('🗑', 'Delete (Del)', () => this.ibDelete(cv), 'ib-danger');
+            return bar;
+        },
+        ibDuplicate(cv) {
+            const sel = cv.selected();
+            if (!sel.length) return;
+            this.ibBefore(this._ibMode);
+            const copies = sel.map(x => Object.assign(deep(x), { id: uid('it'), x: x.x + 30, y: x.y + 30 }));
+            const arr = cv.items();
+            copies.forEach(c => arr.push(c));
+            this.ibChanged();
+            cv.select(copies.map(c => c.id));
+        },
+        ibDelete(cv) {
+            const ids = new Set(cv.selected().map(x => x.id));
+            if (!ids.size) return;
+            this.ibBefore(this._ibMode);
+            const arr = cv.items();
+            for (let i = arr.length - 1; i >= 0; i--) if (ids.has(arr[i].id)) arr.splice(i, 1);
+            if (this._ibMode === 'morph' && this.vmorph) this.vmorph.combos.forEach((c) => { c.picks = c.picks.filter(p => !ids.has(p)); });
+            ids.forEach(id => this._vmPick && this._vmPick.delete(id));
+            this.ibChanged();
+            cv.select([]);
+        },
+        // Pastes / drops go into whichever view is showing.
+        async ibAddFiles(files, at) {
+            const items = await this.ibImagesFrom(files);
+            if (!items.length) return;
+            if (this._ibMode === 'board') this.boardAddItems(items, at);
+            else if (this._ibMode === 'morph') this.morphAddItems(items, at);
+        },
+
+        // ===== Boards =====
+        ibBoard() {
+            if (!this.boards) return null;
+            return this.boards.list.find(b => b.id === this.boards.active) || this.boards.list[0] || null;
+        },
+        boardNew(name, category) {
+            if (!this.boards) this.boards = { list: [], active: null };
+            const b = { id: uid('bd'), name: name || `Board ${this.boards.list.length + 1}`, category: category || '', items: [] };
+            this.boards.list.push(b);
+            this.boards.active = b.id;
+            return b;
+        },
+        boardAddItems(items, at) {
+            this.ibBefore('board');
+            const b = this.ibBoard() || this.boardNew();
+            const cv = this._ibBoardCv;
+            const c = at || (cv ? cv.center() : { x: 0, y: 0 });
+            // Laid out in a row around the point.
+            let x = c.x - (items.reduce((s, i) => s + i.w + 30, -30)) / 2;
+            items.forEach((it) => { it.x = x + it.w / 2; it.y = c.y; x += it.w + 30; b.items.push(it); });
+            this._ibOverview = false;
+            this.ibChanged();
+            this.renderBoardView();
+            if (cv) cv.select(items.map(i => i.id));
+        },
+        boardCategories() {
+            const cats = new Set();
+            (this.boards ? this.boards.list : []).forEach(b => cats.add(b.category || ''));
+            return Array.from(cats).sort((a, b) => (a || '￿').localeCompare(b || '￿'));
+        },
+        renderBoardBar() {
+            const view = document.getElementById('ib-board-view');
+            const bar = view && view.querySelector('.ib-bar');
+            if (!bar) return;
+            bar.innerHTML = '';
+            const B = (l, t, f, c) => { const b = this.ibToolbarBtn(l, t, f, c); bar.append(b); return b; };
+            B(window.FLOW_ICON_SVG, 'Back to the flowchart', () => this.toggleIdeaView('board', false));
+            const board = this.ibBoard();
+            const pick = el('select', { class: 'ib-select ib-ui', title: 'Board' });
+            if (!this.boards) pick.append(el('option', { value: '', text: 'No boards yet' }));
+            else {
+                this.boardCategories().forEach((cat) => {
+                    const grp = el('optgroup', { label: cat || 'No category' });
+                    this.boards.list.filter(b => (b.category || '') === cat).forEach(b => grp.append(el('option', { value: b.id, text: b.name, selected: !this._ibOverview && board && b.id === board.id })));
+                    pick.append(grp);
+                });
+            }
+            pick.append(el('option', { value: '__all', text: '▦ All boards', selected: !!this._ibOverview }));
+            pick.addEventListener('change', () => {
+                if (pick.value === '__all') this._ibOverview = true;
+                else if (pick.value) { this.boards.active = pick.value; this._ibOverview = false; }
+                this.renderBoardView(true);
+            });
+            bar.append(pick);
+            B('＋ Board', 'New board', () => {
+                const name = prompt('Name of the new board', `Board ${(this.boards ? this.boards.list.length : 0) + 1}`);
+                if (name === null) return;
+                const cat = prompt('Category (optional)', board ? board.category : '');
+                this.ibBefore('board');
+                this.boardNew(name.trim(), (cat || '').trim());
+                this._ibOverview = false;
+                this.ibChanged();
+                this.renderBoardView(true);
+            });
+            if (board && !this._ibOverview) {
+                B('✎', 'Rename this board', () => { const n = prompt('Board name', board.name); if (n === null || !n.trim()) return; this.ibBefore('board'); board.name = n.trim(); this.ibChanged(); });
+                B('🏷', `Category: ${board.category || 'none'}`, () => {
+                    const cats = this.boardCategories().filter(Boolean);
+                    const n = prompt(`Category for "${board.name}"${cats.length ? ` (in use: ${cats.join(', ')})` : ''}`, board.category || '');
+                    if (n === null) return;
+                    this.ibBefore('board'); board.category = n.trim(); this.ibChanged();
+                });
+                B('🗑', 'Delete this board', () => {
+                    if (!confirm(`Delete the board "${board.name}" and everything on it?`)) return;
+                    this.ibBefore('board');
+                    this.boards.list = this.boards.list.filter(b => b !== board);
+                    if (!this.boards.list.length) this.boards = null; else this.boards.active = this.boards.list[0].id;
+                    this.ibChanged();
+                    this.renderBoardView(true);
+                }, 'ib-danger');
+                bar.append(el('span', { class: 'ib-sep' }));
+                B('🗒 Note', 'Add a sticky note', () => {
+                    const c = this._ibBoardCv.center();
+                    this.boardAddItems([{ id: uid('it'), type: 'note', text: '', color: NOTE_COLORS[0], w: 220, h: 220, x: c.x, y: c.y }], c);
+                    setTimeout(() => { const it = this.ibBoard().items[this.ibBoard().items.length - 1]; this._ibBoardCv.editNote(it); }, 30);
+                });
+                B('🖼 Picture', 'Add pictures (or paste / drop them)', async () => { const f = await pickFiles(true); this.ibAddFiles(f); });
+                B('🌿 From nodes', 'Add pictures from the flowchart\'s nodes (linked to them)', () => pickNodes(this, { photos: true, title: 'Pictures in the flowchart\'s nodes', onDone: async ns => this.boardAddItems(await this.ibFromNodes(ns)) }));
+            }
+            bar.append(el('span', { class: 'ib-sep' }));
+            this.ibZoomButtons(bar, this._ibBoardCv);
+            if (this._ibBoardCv && !this._ibOverview) bar.append(this.ibSelBar(this._ibBoardCv));
+        },
+        ibZoomButtons(bar, cv) {
+            if (!cv) return;
+            bar.append(
+                this.ibToolbarBtn('−', 'Zoom out', () => cv.zoomBy(1 / 1.3)),
+                el('span', { class: 'ib-zoom', text: `${Math.round(cv.v.k * 100)}%` }),
+                this.ibToolbarBtn('+', 'Zoom in', () => cv.zoomBy(1.3)),
+                this.ibToolbarBtn('⤢', 'Fit everything', () => cv.fit())
+            );
+        },
+        ibHost(view, kind) {
+            if (view.querySelector('.ib-host')) return view.querySelector('.ib-host');
+            view.innerHTML = '';
+            const bar = el('div', { class: 'ib-bar ib-ui' });
+            const host = el('div', { class: 'ib-host' });
+            const hint = el('div', { class: 'ib-hint ib-ui' });
+            view.append(host, bar, hint);
+            host.addEventListener('dragover', (e) => { e.preventDefault(); });
+            host.addEventListener('drop', (e) => {
+                e.preventDefault();
+                const files = Array.from((e.dataTransfer && e.dataTransfer.files) || []);
+                if (files.length && this._ibMode === kind) this.ibAddFiles(files, (kind === 'board' ? this._ibBoardCv : this._ibMorphCv).toWorld(e.clientX, e.clientY));
+            });
+            return host;
+        },
+        ibSrc(src) {
+            if (typeof src !== 'string') return '';
+            if (!src.startsWith('@img:')) return src;
+            const hit = this._ibImg.get(src.slice(5));
+            if (hit) return hit;
+            this.ibFetchImages([src.slice(5)]);
+            return '';
+        },
+        // Pictures of flowcharts that aren't open come from this device's store.
+        ibFetchImages(hashes) {
+            const want = hashes.filter(h => !this._ibImg.has(h));
+            if (!want.length || typeof this.imageDbGetMany !== 'function') return;
+            want.forEach(h => this._ibImg.set(h, ''));
+            clearTimeout(this._ibImgTimer);
+            this._ibImgWant = (this._ibImgWant || []).concat(want);
+            this._ibImgTimer = setTimeout(async () => {
+                const list = this._ibImgWant;
+                this._ibImgWant = [];
+                try {
+                    const got = await this.imageDbGetMany(list);
+                    Object.entries(got || {}).forEach(([h, url]) => this._ibImg.set(h, url));
+                    if (this._ibMode) this.renderIdeaView();
+                } catch (e) { /* stays blank */ }
+            }, 30);
+        },
+        renderBoardView(first) {
+            const view = document.getElementById('ib-board-view');
+            if (!view || this._ibMode !== 'board') return;
+            const host = this.ibHost(view, 'board');
+            if (!this._ibBoardCv) {
+                const app = this;
+                this._ibBoardCv = makeCanvas(host, {
+                    items: () => (app._ibOverview ? [] : ((app.ibBoard() || {}).items || [])),
+                    pos: it => it,
+                    setPos: (it, x, y) => { it.x = x; it.y = y; },
+                    srcOf: s => app.ibSrc(s),
+                    before: () => app.ibBefore('board'),
+                    changed: () => app.ibChanged(),
+                    back: (layer) => { if (app._ibOverview) app.boardOverview(layer); else if (!app.ibBoard() || !app.ibBoard().items.length) layer.append(el('div', { class: 'ib-empty', style: 'left:-260px;top:-60px;width:520px', html: app.ibBoard() ? '<b>Empty board</b><br>Paste or drop pictures, or use 🗒 Note, 🖼 Picture and 🌿 From nodes.<br>Double-click the canvas for a note.' : '<b>No boards yet</b><br>＋ Board makes one - or paste a picture to start.' })); },
+                    bounds: () => (app._ibOverview ? app._ibOverviewBounds : null),
+                    dblBg: (p) => { if (app._ibOverview) { app.boardOverviewOpen(p); return; } app.boardAddItems([{ id: uid('it'), type: 'note', text: '', color: NOTE_COLORS[0], w: 220, h: 220, x: p.x, y: p.y }], p); setTimeout(() => { const b = app.ibBoard(); app._ibBoardCv.editNote(b.items[b.items.length - 1]); }, 30); },
+                    bgTap: (p, e) => { if (app._ibOverview && e.pointerType !== 'mouse') app.boardOverviewOpen(p); },
+                    onSel: () => app.renderBoardBar(),
+                    onView: (v) => { const z = view.querySelector('.ib-zoom'); if (z) z.textContent = `${Math.round(v.k * 100)}%`; }
+                });
+            }
+            this._ibBoardCv.render();
+            const hint = view.querySelector('.ib-hint');
+            if (hint) hint.textContent = this._ibOverview ? 'Double-click (tap) a board to open it' : 'Wheel / pinch zoom · drag to move · corner scales · top handle rotates · click a selected picture for full screen';
+            if (first) this._ibBoardCv.fit();
+        },
+        // Every board of every flowchart, a row per category, and each
+        // flowchart's node pictures.
+        boardOverview(layer) {
+            const FW = 640;
+            const FH = 440;
+            const GAP = 60;
+            const groups = new Map();
+            const add = (cat, entry) => { if (!groups.has(cat)) groups.set(cat, []); groups.get(cat).push(entry); };
+            const cur = this.currentSlotIndex;
+            const fromData = (data) => {
+                if (!data) return null;
+                if (!this._ibParse) this._ibParse = new Map();
+                const hit = this._ibParse.get(data.length + ':' + data.slice(0, 64));
+                if (hit && hit.src === data) return hit.v;
+                let v = null;
+                try { v = JSON.parse(data); } catch (e) { v = null; }
+                this._ibParse.set(data.length + ':' + data.slice(0, 64), { src: data, v });
+                return v;
+            };
+            const photosOf = (tree) => {
+                const out = [];
+                const walk = (n) => { if (!n) return; if (n._nodePhotoUrl) out.push(n._nodePhotoUrl); (n.children || []).forEach(walk); };
+                walk(tree);
+                return out;
+            };
+            (this.flowchartList || []).forEach((fc, i) => {
+                const mine = i === cur;
+                const d = mine ? null : fromData(typeof fc.data === 'string' ? fc.data : null);
+                const boards = mine ? (this.boards ? this.boards.list : []) : ((d && d.boards && Array.isArray(d.boards.list)) ? d.boards.list : []);
+                boards.forEach(b => add(b.category || '', { title: b.name, sub: mine ? '' : fc.title, items: cleanItems(b.items), open: { fc: i, board: b.id } }));
+                const photos = mine ? photosOf(this.rootData) : photosOf(d && d.tree);
+                if (photos.length) add('\u0001nodes', { title: `Node pictures`, sub: fc.title, photos, open: { fc: i, nodes: true } });
+            });
+            const cats = Array.from(groups.keys()).sort((a, b) => (a === '\u0001nodes') - (b === '\u0001nodes') || (a || '￿').localeCompare(b || '￿'));
+            this._ibFrames = [];
+            let y = 0;
+            cats.forEach((cat) => {
+                layer.append(el('div', { class: 'ib-cat', style: `left:0;top:${y}px`, text: cat === '\u0001nodes' ? 'Pictures in flowchart nodes' : (cat || 'No category') }));
+                y += 70;
+                groups.get(cat).forEach((g, j) => {
+                    const x = j * (FW + GAP);
+                    const frame = el('div', { class: `ib-frame${g.open.fc === cur && g.open.board === (this.boards && this.boards.active) ? ' cur' : ''}`, style: `left:${x}px;top:${y}px;width:${FW}px;height:${FH}px` },
+                        el('div', { class: 'ib-frame-head' }, el('b', { text: g.title }), g.sub ? el('span', { text: ` · ${g.sub}` }) : null));
+                    const body = el('div', { class: 'ib-frame-body' });
+                    frame.append(body);
+                    if (g.photos) {
+                        const n = g.photos.length;
+                        const cols = Math.ceil(Math.sqrt(n * 1.5));
+                        const cell = Math.min(160, (FW - 20) / cols);
+                        g.photos.slice(0, 200).forEach((s, k) => body.append(el('img', { class: 'ib-ov-photo', src: this.ibSrc(s) || '', alt: '', style: `left:${10 + (k % cols) * cell}px;top:${10 + Math.floor(k / cols) * cell}px;width:${cell - 8}px;height:${cell - 8}px` })));
+                    } else if (g.items.length) {
+                        let b = null;
+                        g.items.forEach((it) => { const s = Math.max(it.w, it.h) / 2; const r = { x0: it.x - s, y0: it.y - s, x1: it.x + s, y1: it.y + s }; b = b ? { x0: Math.min(b.x0, r.x0), y0: Math.min(b.y0, r.y0), x1: Math.max(b.x1, r.x1), y1: Math.max(b.y1, r.y1) } : r; });
+                        const bw = FW - 20;
+                        const bh = FH - 64;
+                        const k = Math.min(bw / Math.max(1, b.x1 - b.x0), bh / Math.max(1, b.y1 - b.y0), 1.5);
+                        const inner = el('div', { class: 'ib-ov-inner', style: `transform:translate(${10 + (bw - (b.x1 - b.x0) * k) / 2 - b.x0 * k}px, ${10 + (bh - (b.y1 - b.y0) * k) / 2 - b.y0 * k}px) scale(${k})` });
+                        g.items.slice().sort((p, q) => (p.z || 0) - (q.z || 0)).forEach((it) => {
+                            const n = el('div', { class: `ib-item ib-${it.type}`, style: `left:${it.x - it.w / 2}px;top:${it.y - it.h / 2}px;width:${it.w}px;height:${it.h}px;${it.r ? `transform:rotate(${it.r}deg);` : ''}` });
+                            if (it.type === 'img') n.append(el('img', { src: this.ibSrc(it.src) || '', alt: '' }));
+                            else { n.style.background = it.color; n.style.fontSize = `${Math.max(6, it.w * 0.085)}px`; n.append(el('div', { class: 'ib-note-text', text: it.text || '' })); }
+                            inner.append(n);
+                        });
+                        body.append(inner);
+                    } else body.append(el('div', { class: 'ib-empty-note', text: 'Empty' }));
+                    layer.append(frame);
+                    this._ibFrames.push({ x0: x, y0: y, x1: x + FW, y1: y + FH, open: g.open });
+                });
+                y += FH + 80;
+            });
+            if (!cats.length) layer.append(el('div', { class: 'ib-empty', style: 'left:0;top:0;width:520px', html: '<b>No boards anywhere yet</b><br>＋ Board makes one.' }));
+            const maxW = Math.max(FW, ...Array.from(groups.values()).map(a => a.length * (FW + GAP)));
+            this._ibOverviewBounds = { x0: -40, y0: -40, x1: maxW, y1: Math.max(200, y) };
+        },
+        boardOverviewOpen(p) {
+            const f = (this._ibFrames || []).find(r => p.x >= r.x0 && p.x <= r.x1 && p.y >= r.y0 && p.y <= r.y1);
+            if (!f) return;
+            const go = () => {
+                this._ibOverview = false;
+                if (f.open.nodes) {
+                    // Node pictures: back to the flowchart.
+                    this.toggleIdeaView('board', false);
+                    return;
+                }
+                if (this.boards) this.boards.active = f.open.board;
+                this.renderBoardView(true);
+            };
+            if (f.open.fc !== this.currentSlotIndex) {
+                const fc = this.flowchartList[f.open.fc];
+                if (!fc || !confirm(`That board is in the flowchart "${fc.title}". Open that flowchart?`)) return;
+                this.loadFlowchartFromList(f.open.fc);
+                setTimeout(go, 50);
+                return;
+            }
+            go();
+        },
+
+        // ===== Visual morph matrix =====
+        vmRows() {
+            const crit = (this.criteria || []).map(c => ({ id: c.id, name: c.name }));
+            const known = new Set(crit.map(c => c.id));
+            const items = this.vmorph ? this.vmorph.items : [];
+            if (items.some(it => !it.combo && !known.has(it.crit || ''))) crit.push({ id: '', name: 'Not in a criterion', loose: true });
+            return crit;
+        },
+        vmRowIndex(it) { const rows = this.vmRows(); const i = rows.findIndex(r => r.id === (it.crit || '')); return i < 0 ? rows.length - 1 : i; },
+        vmWidth() {
+            let w = 1600;
+            (this.vmorph ? this.vmorph.items : []).forEach((it) => { if (!it.combo) w = Math.max(w, it.x + Math.max(it.w, it.h) / 2 + 200); });
+            return w;
+        },
+        vmCombosTop() { return Math.max(1, this.vmRows().length) * ROW_H + 140; },
+        vmComboY(id) { const i = (this.vmorph ? this.vmorph.combos : []).findIndex(c => c.id === id); return this.vmCombosTop() + 60 + Math.max(0, i) * (COMBO_H + COMBO_GAP); },
+        vmEnsure() { if (!this.vmorph) this.vmorph = { items: [], combos: [] }; return this.vmorph; },
+        morphAddItems(items, at) {
+            this.ibBefore('morph');
+            const vm = this.vmEnsure();
+            const rows = this.vmRows();
+            // Where they go: the selected combination, a row clicked or dropped on, or the first row.
+            let combo = null;
+            let rowId = null;
+            if (at && at.y > this.vmCombosTop()) {
+                combo = vm.combos.find(c => { const y0 = this.vmComboY(c.id); return at.y >= y0 && at.y <= y0 + COMBO_H; }) || null;
+            } else if (at) {
+                const r = rows[clamp(Math.floor(at.y / ROW_H), 0, rows.length - 1)];
+                rowId = r ? r.id : null;
+            }
+            if (!at) {
+                if (this._vmCombo && vm.combos.some(c => c.id === this._vmCombo)) combo = vm.combos.find(c => c.id === this._vmCombo);
+                else if (this._vmTarget !== null && this._vmTarget !== undefined && rows.some(r => r.id === this._vmTarget)) rowId = this._vmTarget;
+                else rowId = rows[0] ? rows[0].id : '';
+            }
+            if (combo) {
+                const W = this.vmWidth();
+                const exist = vm.items.filter(it => it.combo === combo.id);
+                let x = Math.max(W * 0.45 + 60, ...exist.map(it => it.x + it.w / 2 + 30));
+                items.forEach((it) => { const s = fitSize(it.w, it.h, 340); Object.assign(it, s, { combo: combo.id, x: x + s.w / 2, y: COMBO_H / 2 + 20 }); x += s.w + 30; vm.items.push(it); });
+            } else {
+                const ri = Math.max(0, rows.findIndex(r => r.id === (rowId || '')));
+                const inRow = vm.items.filter(it => !it.combo && this.vmRowIndex(it) === ri);
+                let x = Math.max(LABEL_W + 40, ...inRow.map(it => it.x + it.w / 2 + 30));
+                if (at && !combo && at.x > LABEL_W) x = at.x - (items[0] ? fitSize(items[0].w, items[0].h, 200).w / 2 : 0);
+                items.forEach((it) => { const s = fitSize(it.w, it.h, 200); Object.assign(it, s, { crit: rows[ri] ? rows[ri].id : '', x: x + s.w / 2, y: ri * ROW_H + ROW_H / 2 }); x += s.w + 24; vm.items.push(it); });
+            }
+            this.ibChanged();
+            this.renderMorphView();
+            if (this._ibMorphCv) this._ibMorphCv.select(items.map(i => i.id));
+        },
+        vmSaveCombo() {
+            const vm = this.vmEnsure();
+            const picks = Array.from(this._vmPick).filter(id => vm.items.some(it => it.id === id && !it.combo));
+            if (!picks.length) { this.showNotification('Tap pictures in the matrix to pick them first.'); return; }
+            this.ibBefore('morph');
+            const editing = this._vmEditCombo && vm.combos.find(c => c.id === this._vmEditCombo);
+            if (editing) editing.picks = picks;
+            else {
+                const c = { id: uid('cb'), name: `Combination ${vm.combos.length + 1}`, picks };
+                vm.combos.push(c);
+                this._vmCombo = c.id;
+            }
+            this._vmEditCombo = null;
+            this._vmPick.clear();
+            this._vmComboMode = false;
+            this.ibChanged();
+            this.renderMorphView();
+            this.showNotification(editing ? 'Combination updated' : 'Combination saved - it is under the matrix');
+        },
+        renderMorphBar() {
+            const view = document.getElementById('ib-morph-view');
+            const bar = view && view.querySelector('.ib-bar');
+            if (!bar) return;
+            bar.innerHTML = '';
+            const vm = this.vmorph;
+            const B = (l, t, f, c) => { const b = this.ibToolbarBtn(l, t, f, c); bar.append(b); return b; };
+            B(window.FLOW_ICON_SVG, 'Back to the flowchart', () => this.toggleIdeaView('morph', false));
+            bar.append(el('b', { class: 'ib-title', text: 'Morph matrix' }));
+            B(this._vmComboMode ? '✓ Combinations' : '🔀 Combinations', 'Combinations mode: tap pictures to pick them (any number per row), then save the combination', () => {
+                this._vmComboMode = !this._vmComboMode;
+                if (!this._vmComboMode) { this._vmPick.clear(); this._vmEditCombo = null; }
+                this.renderMorphView();
+            }, this._vmComboMode ? 'ib-on' : '');
+            if (this._vmComboMode) {
+                B(this._vmEditCombo ? `💾 Update combination (${this._vmPick.size})` : `💾 Save combination (${this._vmPick.size})`, 'Save the picked pictures as a combination', () => this.vmSaveCombo(), 'ib-primary');
+                if (this._vmPick.size) B('Clear picks', 'Unpick everything', () => { this._vmPick.clear(); this.renderMorphView(); });
+            }
+            bar.append(el('span', { class: 'ib-sep' }));
+            const target = this._vmCombo && vm && vm.combos.find(c => c.id === this._vmCombo);
+            B('🖼 Picture', target ? `Add pictures to "${target.name}"` : 'Add pictures to the selected row (or paste / drop them)', async () => { const f = await pickFiles(true); this.ibAddFiles(f); });
+            B('🌿 From nodes', 'Pictures from the flowchart\'s nodes (linked to them)', () => pickNodes(this, { photos: true, title: 'Pictures in the flowchart\'s nodes', onDone: async ns => this.morphAddItems(await this.ibFromNodes(ns)) }));
+            B('＋ Criterion', 'Add a criterion (a row) - the same list as the flowchart\'s criteria', () => {
+                const n = prompt('New criterion');
+                if (!n || !n.trim()) return;
+                if (!Array.isArray(this.criteria)) this.criteria = [];
+                this.criteria.push({ id: `cr-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`, name: n.trim() });
+                this.autosave();
+                this.renderMorphView();
+            });
+            if (target) {
+                bar.append(el('span', { class: 'ib-sep' }));
+                bar.append(el('span', { class: 'ib-chip', text: target.name }));
+                B('✎', 'Rename the combination', () => { const n = prompt('Combination name', target.name); if (n === null || !n.trim()) return; this.ibBefore('morph'); target.name = n.trim(); this.ibChanged(); this.renderMorphView(); });
+                B('Edit picks', 'Change which pictures make this combination', () => { this._vmComboMode = true; this._vmEditCombo = target.id; this._vmPick = new Set(target.picks); this.renderMorphView(); });
+                B('🗑', 'Delete the combination (and the pictures added to it)', () => {
+                    if (!confirm(`Delete "${target.name}"?`)) return;
+                    this.ibBefore('morph');
+                    vm.combos = vm.combos.filter(c => c !== target);
+                    vm.items = vm.items.filter(it => it.combo !== target.id);
+                    this._vmCombo = null;
+                    this.ibChanged();
+                    this.renderMorphView();
+                }, 'ib-danger');
+            }
+            bar.append(el('span', { class: 'ib-sep' }));
+            this.ibZoomButtons(bar, this._ibMorphCv);
+            if (this._ibMorphCv) bar.append(this.ibSelBar(this._ibMorphCv));
+        },
+        renderMorphView(first) {
+            const view = document.getElementById('ib-morph-view');
+            if (!view || this._ibMode !== 'morph') return;
+            const host = this.ibHost(view, 'morph');
+            if (!this._ibMorphCv) {
+                const app = this;
+                const comboY = id => app.vmComboY(id);
+                this._ibMorphCv = makeCanvas(host, {
+                    items: () => (app.vmorph ? app.vmorph.items : []),
+                    pos: it => (it.combo ? { x: it.x, y: it.y + comboY(it.combo) } : it),
+                    setPos: (it, x, y) => { it.x = x; it.y = it.combo ? y - comboY(it.combo) : y; },
+                    srcOf: s => app.ibSrc(s),
+                    before: () => app.ibBefore('morph'),
+                    changed: () => app.ibChanged(),
+                    back: layer => app.morphBack(layer),
+                    bounds: () => { const vm = app.vmorph; const n = vm ? vm.combos.length : 0; return { x0: -20, y0: -20, x1: app.vmWidth(), y1: app.vmCombosTop() + 60 + n * (COMBO_H + COMBO_GAP) }; },
+                    decorate: (it, node) => {
+                        if (app._vmPick.has(it.id)) node.classList.add('ib-pick');
+                        const c = app._vmCombo && app.vmorph && app.vmorph.combos.find(x => x.id === app._vmCombo);
+                        if (c && c.picks.includes(it.id)) node.classList.add('ib-combo-hl');
+                    },
+                    tap: (it) => {
+                        if (app._vmComboMode && !it.combo) {
+                            if (app._vmPick.has(it.id)) app._vmPick.delete(it.id); else app._vmPick.add(it.id);
+                            app._ibMorphCv.sel.clear();
+                            app.renderMorphView();
+                            return true;
+                        }
+                        return false;
+                    },
+                    dropped: (items) => {
+                        const rows = app.vmRows();
+                        items.forEach((it) => {
+                            if (it.combo) {
+                                // Kept inside its frame.
+                                it.x = clamp(it.x, 20, app.vmWidth() - 20);
+                                it.y = clamp(it.y, 60, COMBO_H - 20);
+                                return;
+                            }
+                            const ri = clamp(Math.floor(it.y / ROW_H), 0, Math.max(0, rows.length - 1));
+                            if (rows[ri]) it.crit = rows[ri].id;
+                            it.y = clamp(it.y, ri * ROW_H + 30, (ri + 1) * ROW_H - 30);
+                            it.x = Math.max(LABEL_W + 20, it.x);
+                        });
+                    },
+                    bgTap: (p) => {
+                        const vm = app.vmorph;
+                        if (p.y > app.vmCombosTop()) {
+                            const c = vm && vm.combos.find(x => { const y0 = comboY(x.id); return p.y >= y0 && p.y <= y0 + COMBO_H; });
+                            app._vmCombo = c ? c.id : null;
+                        } else {
+                            const rows = app.vmRows();
+                            const r = rows[clamp(Math.floor(p.y / ROW_H), 0, Math.max(0, rows.length - 1))];
+                            app._vmTarget = r ? r.id : null;
+                            app._vmCombo = null;
+                        }
+                        app.renderMorphBar();
+                    },
+                    dblBg: p => app.morphRenameAt(p),
+                    onSel: () => app.renderMorphBar(),
+                    onView: (v) => { const z = view.querySelector('.ib-zoom'); if (z) z.textContent = `${Math.round(v.k * 100)}%`; }
+                });
+            }
+            this._ibMorphCv.render();
+            const hint = view.querySelector('.ib-hint');
+            if (hint) hint.textContent = this._vmComboMode ? 'Tap pictures to pick them for the combination · then 💾 Save' : 'Click a row (or a combination) then paste pictures into it · drag to move · corner scales · top handle rotates';
+            if (first) this._ibMorphCv.fit();
+        },
+        morphRenameAt(p) {
+            if (p.x > LABEL_W || p.y > this.vmCombosTop()) return;
+            const rows = this.vmRows();
+            const r = rows[Math.floor(p.y / ROW_H)];
+            const c = r && (this.criteria || []).find(x => x.id === r.id);
+            if (!c) return;
+            const n = prompt('Criterion', c.name);
+            if (n === null || !n.trim()) return;
+            c.name = n.trim();
+            this.autosave();
+            this.renderMorphView();
+        },
+        morphBack(layer) {
+            const rows = this.vmRows();
+            const W = this.vmWidth();
+            const vm = this.vmorph;
+            if (!rows.length) {
+                layer.append(el('div', { class: 'ib-empty', style: `left:0;top:0;width:${W}px`, html: '<b>No criteria yet</b><br>The rows are the flowchart\'s criteria (🎯 on a node, or ＋ Criterion here).' }));
+            }
+            rows.forEach((r, i) => {
+                const y = i * ROW_H;
+                const on = !this._vmCombo && this._vmTarget === r.id;
+                layer.append(el('div', { class: `ib-row${i % 2 ? ' alt' : ''}${on ? ' on' : ''}`, style: `left:0;top:${y}px;width:${W}px;height:${ROW_H}px` }));
+                const lab = el('div', { class: `ib-rowlabel${r.loose ? ' loose' : ''}`, style: `left:0;top:${y}px;width:${LABEL_W}px;height:${ROW_H}px` }, el('span', { text: r.name || '(no name)' }));
+                const add = el('button', { class: 'ib-btn ib-rowadd ib-ui', type: 'button', text: '＋ picture', title: `Add pictures to "${r.name}"` });
+                add.addEventListener('pointerdown', e => e.stopPropagation());
+                add.addEventListener('click', async (e) => { e.stopPropagation(); this._vmTarget = r.id; this._vmCombo = null; const f = await pickFiles(true); this.ibAddFiles(f); });
+                if (!r.loose) lab.append(add);
+                layer.append(lab);
+            });
+            const top = this.vmCombosTop();
+            const combos = vm ? vm.combos : [];
+            layer.append(el('div', { class: 'ib-cat', style: `left:0;top:${top}px`, text: combos.length ? 'Combinations' : 'Combinations - turn on 🔀 Combinations, tap pictures, then 💾 Save' }));
+            const byId = new Map((vm ? vm.items : []).map(it => [it.id, it]));
+            const PW = Math.min(W * 0.45, 900);
+            combos.forEach((c) => {
+                const y = this.vmComboY(c.id);
+                const frame = el('div', { class: `ib-frame ib-combo${this._vmCombo === c.id ? ' cur' : ''}`, style: `left:0;top:${y}px;width:${W}px;height:${COMBO_H}px` },
+                    el('div', { class: 'ib-frame-head' }, el('b', { text: c.name }), el('span', { text: ` · ${c.picks.length} picture${c.picks.length === 1 ? '' : 's'}` })));
+                // The pictures that make it, by row.
+                const picks = c.picks.map(id => byId.get(id)).filter(Boolean).sort((a, b) => this.vmRowIndex(a) - this.vmRowIndex(b));
+                const n = Math.max(1, picks.length);
+                const cols = Math.ceil(Math.sqrt(n * (PW / (COMBO_H - 70))));
+                const cell = Math.min(200, (PW - 20) / cols, (COMBO_H - 80) / Math.ceil(n / cols));
+                picks.forEach((it, k) => {
+                    const row = rows[this.vmRowIndex(it)];
+                    const tile = el('div', { class: 'ib-combo-pick', style: `left:${12 + (k % cols) * cell}px;top:${60 + Math.floor(k / cols) * cell}px;width:${cell - 10}px;height:${cell - 10}px` },
+                        it.type === 'img' ? el('img', { src: this.ibSrc(it.src) || '', alt: '' }) : el('div', { class: 'ib-note-text', style: `background:${it.color}`, text: it.text || '' }),
+                        el('span', { text: row ? row.name : '' }));
+                    frame.append(tile);
+                });
+                frame.append(el('div', { class: 'ib-combo-split', style: `left:${PW}px` }));
+                if (!(vm.items.some(it => it.combo === c.id))) frame.append(el('div', { class: 'ib-combo-drop', style: `left:${PW + 30}px`, text: 'Select this frame, then paste or drop renders and sketches of this idea here' }));
+                layer.append(frame);
+            });
+        },
+
+        // ===== Badges on linked nodes in the flowchart =====
+        paintIdeaBadges() {
+            if (typeof d3 === 'undefined') return;
+            const links = new Map();
+            this.ibLinkedItems().forEach((l) => { if (!links.has(l.it.nodeId)) links.set(l.it.nodeId, []); links.get(l.it.nodeId).push(l); });
+            const app = this;
+            d3.selectAll('#flowchart g.node').each(function (d) {
+                const old = this.querySelector('.ib-node-badge');
+                if (old) old.remove();
+                const id = d && d.data && d.data._id;
+                const ls = id && links.get(id);
+                if (!ls) return;
+                const rect = this.querySelector('rect');
+                if (!rect) return;
+                const x = +rect.getAttribute('x') + 4;
+                const y = +rect.getAttribute('y') + 4;
+                const g = d3.select(this).append('g').attr('class', 'ib-node-badge').style('cursor', 'pointer');
+                g.append('title').text(ls.map(l => (l.kind === 'board' ? `Board: ${((app.boards.list.find(b => b.id === l.board) || {}).name) || ''}` : 'Morph matrix')).join('\n'));
+                g.append('circle').attr('cx', x).attr('cy', y).attr('r', 9).attr('fill', '#2b3343').attr('stroke', 'rgba(255,255,255,0.35)');
+                g.append('text').attr('x', x).attr('y', y + 3.5).attr('text-anchor', 'middle').style('font-size', '10px').text(ls[0].kind === 'board' ? '🖼' : '🧩');
+                g.on('mousedown', ev => ev.stopPropagation()).on('pointerdown', ev => ev.stopPropagation()).on('click', (ev) => { ev.stopPropagation(); app.ibOpenLink(ls[0]); });
+            });
+        }
+    };
+    Object.assign(proto, methods);
+
+    // ----- Hooks into the rest of the app -----
+    const wrap = (name, fn) => { const orig = proto[name]; if (!orig) return; proto[name] = function (...args) { return fn.call(this, orig, args); }; };
+
+    // Opening the Gantt chart or the Kanban board leaves these views.
+    ['toggleGanttMode', 'toggleKanbanMode'].forEach((name) => {
+        wrap(name, function (orig, args) {
+            const flag = name === 'toggleGanttMode' ? this._ganttMode : this._kanbanMode;
+            const want = args[0] === undefined ? !flag : !!args[0];
+            if (want && this._ibMode) this.toggleIdeaView(this._ibMode, false, true);
+            return orig.apply(this, args);
+        });
+    });
+    wrap('renderFlowchart', function (orig, args) {
+        const r = orig.apply(this, args);
+        try { this.paintIdeaBadges(); } catch (e) { /* drawn next time */ }
+        return r;
+    });
+    wrap('loadFlowchartFromList', function (orig, args) {
+        const before = this.currentSlotIndex;
+        const r = orig.apply(this, args);
+        if (before !== this.currentSlotIndex) { this.ibResetHistory(); this._vmPick = new Set(); this._vmCombo = null; this._vmEditCombo = null; }
+        if (this._ibMode) this.renderIdeaView(before !== this.currentSlotIndex);
+        return r;
+    });
+    wrap('createNewFlowchart', function (orig, args) {
+        const r = orig.apply(this, args);
+        this.ibResetHistory();
+        if (this._ibMode) this.renderIdeaView(true);
+        return r;
+    });
+    wrap('undo', function (orig, args) { if (this._ibMode) return this.ibStep(-1); return orig.apply(this, args); });
+    wrap('redo', function (orig, args) { if (this._ibMode) return this.ibStep(1); return orig.apply(this, args); });
+    wrap('updateUndoRedoButtons', function (orig, args) {
+        if (!this._ibMode || !this._ibHist) return orig.apply(this, args);
+        const h = this._ibHist[this._ibMode];
+        [[this.undoBtn, h.undo.length], [this.topUndoBtn, h.undo.length], [this.redoBtn, h.redo.length], [this.topRedoBtn, h.redo.length]].forEach(([b, on]) => {
+            if (!b) return;
+            b.style.opacity = on ? '1' : '0.5';
+            b.style.pointerEvents = on ? 'auto' : 'none';
+        });
+        return undefined;
+    });
+
+    // Keys while a view shows: on the window (ahead of the flowchart's and the
+    // board's own handlers, which would act on hidden nodes).
+    window.addEventListener('keydown', (e) => {
+        const app = window.__flowchartApp;
+        if (!app || !app._ibMode) return;
+        if (document.querySelector('.ib-modal-back, .ib-preview')) return;
+        const a = document.activeElement;
+        const typing = a && ((a.tagName === 'INPUT' && !['checkbox', 'radio', 'button'].includes(a.type)) || a.tagName === 'TEXTAREA' || a.tagName === 'SELECT' || a.isContentEditable);
+        if (typing) return;
+        // Not while the notes panel has the keyboard.
+        if (a && a.closest && a.closest('#reflection-panel')) return;
+        const cv = app._ibMode === 'board' ? app._ibBoardCv : app._ibMorphCv;
+        if (!cv) return;
+        const k = (e.key || '').toLowerCase();
+        const mod = e.ctrlKey || e.metaKey;
+        let used = true;
+        if (e.key === 'Delete' || e.key === 'Backspace') app.ibDelete(cv);
+        else if (e.key === 'Escape') { cv.select([]); if (app._vmComboMode) { app._vmComboMode = false; app._vmPick.clear(); app.renderMorphView(); } }
+        else if (mod && k === 'z' && !e.shiftKey) app.ibStep(-1);
+        else if (mod && (k === 'y' || (k === 'z' && e.shiftKey))) app.ibStep(1);
+        else if (mod && k === 'd') app.ibDuplicate(cv);
+        else if (mod && k === 'a') cv.select(cv.selected().length ? [] : (app._ibMode === 'board' ? ((app.ibBoard() || {}).items || []) : (app.vmorph ? app.vmorph.items : [])).map(i => i.id));
+        else if (e.key === 'Tab' && !e.shiftKey && !mod) app.toggleIdeaView(app._ibMode, false);
+        else if (!mod && (k === '+' || k === '=')) cv.zoomBy(1.25);
+        else if (!mod && (k === '-' || k === '_')) cv.zoomBy(0.8);
+        else if (!mod && k === '0') cv.fit();
+        else used = false;
+        if (used) { e.preventDefault(); e.stopImmediatePropagation(); }
+    }, true);
+
+    // Pasted pictures (and text, as a note on a board).
+    window.addEventListener('paste', (e) => {
+        const app = window.__flowchartApp;
+        if (!app || !app._ibMode) return;
+        const a = document.activeElement;
+        if (a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.isContentEditable)) return;
+        if (a && a.closest && a.closest('#reflection-panel')) return;
+        const files = Array.from((e.clipboardData && e.clipboardData.files) || []).filter(f => /^image\//.test(f.type));
+        if (files.length) {
+            e.preventDefault();
+            e.stopImmediatePropagation();
+            app.ibAddFiles(files);
+            return;
+        }
+        const text = e.clipboardData && e.clipboardData.getData('text/plain');
+        if (text && text.trim() && app._ibMode === 'board' && !app._ibOverview) {
+            e.preventDefault();
+            e.stopImmediatePropagation();
+            app.boardAddItems([{ id: uid('it'), type: 'note', text: text.trim().slice(0, 2000), color: NOTE_COLORS[0], w: 240, h: 240, x: 0, y: 0 }]);
+        }
+    }, true);
+
+    // Started once the app exists (script.js makes it on DOMContentLoaded).
+    const start = () => {
+        const app = window.__flowchartApp;
+        if (!app) { setTimeout(start, 50); return; }
+        if (app._ibStarted) return;
+        app._ibStarted = true;
+        app.setupIdeaViews();
+    };
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => setTimeout(start, 0));
+    else setTimeout(start, 0);
+})();

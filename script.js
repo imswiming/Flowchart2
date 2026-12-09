@@ -1145,6 +1145,7 @@ class FlowchartViewer {
         // Gantt chart view (gantt.js) and Kanban board (kanban.js).
         this.gantt = null;
         this.kanban = null;
+        this.boards = null; this.vmorph = null;
         this.criteria = [];
         this.criteriaOptions = [];
         this.fastNoteFavs = []; this.fastNoteLast = {};
@@ -2948,6 +2949,7 @@ class FlowchartViewer {
                         if (this.flowchartList.length === 0) {
                             this.gantt = null;
                             this.kanban = null;
+                            this.boards = null; this.vmorph = null;
                             this.criteria = [];
                             this.criteriaOptions = [];
                             this.fastNoteFavs = []; this.fastNoteLast = {};
@@ -2996,6 +2998,7 @@ class FlowchartViewer {
         this.resetReflectionState();
         this.gantt = null;
         this.kanban = null;
+        this.boards = null; this.vmorph = null;
         this.criteria = [];
         this.criteriaOptions = [];
         this.fastNoteFavs = []; this.fastNoteLast = {};
@@ -3129,6 +3132,9 @@ class FlowchartViewer {
                 this.gantt = typeof this.sanitizeGantt === 'function' ? this.sanitizeGantt(parsed.gantt) : (parsed.gantt || null);
                 // ... and its Kanban board (kanban.js).
                 this.kanban = typeof this.sanitizeKanban === 'function' ? this.sanitizeKanban(parsed.kanban) : (parsed.kanban || null);
+                // ... its idea boards and visual morph matrix (ideaboard.js).
+                this.boards = typeof this.sanitizeBoards === 'function' ? this.sanitizeBoards(parsed.boards) : (parsed.boards || null);
+                this.vmorph = typeof this.sanitizeVMorph === 'function' ? this.sanitizeVMorph(parsed.vmorph) : (parsed.vmorph || null);
                 // ... and its criteria (criteria.js).
                 this.criteria = typeof this.sanitizeCriteria === 'function' ? this.sanitizeCriteria(parsed.criteria) : [];
                 this.criteriaOptions = typeof this.sanitizeCriteriaOptions === 'function' ? this.sanitizeCriteriaOptions(parsed.criteriaOptions) : [];
@@ -13446,6 +13452,9 @@ class FlowchartViewer {
             notesImages: this.notesImages,
             gantt: this.gantt || undefined,
             kanban: this.kanban || undefined,
+            // Idea boards and the visual morph matrix (ideaboard.js).
+            boards: this.boards || undefined,
+            vmorph: this.vmorph || undefined,
             // The criteria every node's criteria view shows (criteria.js).
             criteria: (this.criteria && this.criteria.length) ? this.criteria : undefined,
             // Options added in the global criteria group (criteria.js).
