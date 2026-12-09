@@ -61,6 +61,7 @@
     const COMBO_H = 480;   // a combination's frame
     const COMBO_SHUT = 48; // folded: its title bar
     const COMBO_GAP = 50;
+    const NEW_IDEA = 'New idea';   // an idea's text until something is typed
     const ROW_GAP = 30;    // between pictures in a morph row, edge to edge
     const PUGH_ROW = 120;  // the Pugh matrix: its rows, columns and totals
     const PUGH_COL = 220;
@@ -450,7 +451,7 @@
             t.focus();
             const r = document.createRange();
             r.selectNodeContents(t);
-            r.collapse(false);
+            if (it.text !== NEW_IDEA) r.collapse(false);   // else typing replaces it
             const s = window.getSelection();
             s.removeAllRanges();
             s.addRange(r);
@@ -1517,6 +1518,11 @@
             B('🖼 Picture', target ? `Add pictures to "${target.name}"` : 'Add pictures to the selected row (or paste / drop them)', async () => { const f = await pickFiles(true); this.ibAddFiles(f); });
             B('🌿 From nodes', 'Pictures from the flowchart\'s nodes (linked to them)', () => pickNodes(this, { photos: true, title: 'Pictures in the flowchart\'s nodes', onDone: async ns => this.morphAddItems(await this.ibFromNodes(ns)) }));
             B('＋ Criterion', 'Add a criterion (a row), also in the flowchart', () => this.vmAddCriterion());
+            const idea = B('＋ Idea', 'New idea (a picture, a drawing or text) under a criterion, also in the flowchart', () => {
+                const q = idea.getBoundingClientRect();
+                const at = { clientX: q.left, clientY: q.bottom + 6 };
+                pickRow(this, 'Which criterion does the new idea belong to?', (id, name) => this.vmPughAdd(at, { id, name }));
+            });
             if (target) {
                 bar.append(el('span', { class: 'ib-sep' }));
                 bar.append(el('span', { class: 'ib-chip', text: target.name }));
@@ -1712,6 +1718,8 @@
             if (!host) { host = { id: VM_HOST, name: 'Morph matrix', color: '#00a67e', _crit: {} }; this.criteriaOptions.push(host); }
             if (!host._crit || typeof host._crit !== 'object') host._crit = {};
             fresh.forEach((it) => {
+                // One left blank too, so that every idea is in the flowchart.
+                if (it.type === 'note' && !String(it.text || '').trim() && !it.pic) it.text = NEW_IDEA;
                 const text = it.type === 'note' ? String(it.text || '').trim() : String(it.label || it.name || '').trim();
                 const photo = it.type === 'img' ? it.src : it.pic;
                 if (!text && !photo) return;
@@ -1962,7 +1970,13 @@
         },
         // Under the combinations, its middle under theirs.
         vmPughX() { return Math.round((this.vmWidth() - (this.vmPughSize().w - PUGH_ADD)) / 2); },
-        vmPughY() { return this.vmComboY() + 120; },
+        // ＋ combination, under the last one.
+        vmComboAddY() {
+            const c = this.vmorph ? this.vmorph.combos : [];
+            const last = c[c.length - 1];
+            return last ? this.vmComboY(last.id) + this.vmComboH(last) + 10 : this.vmCombosTop();
+        },
+        vmPughY() { return this.vmComboAddY() + 56 + 160; },
         vmOnPugh(p) { return !!this._vmPugh && p.y > this.vmPughY() - 90; },
         vmPughSize() {
             const ideas = this.vmIdeas();
@@ -2108,7 +2122,7 @@
                 frame.append(f);
             });
             // A new idea: an empty square after the last one (its criterion is asked for).
-            const add = button(el('button', { class: 'ib-rowslot ib-ui', type: 'button', text: '＋', title: 'New idea: choose the criterion it belongs to' }));
+            const add = button(el('button', { class: 'ib-rowslot ib-ui', type: 'button', text: '＋ idea', title: 'New idea: choose the criterion it belongs to' }));
             add.addEventListener('click', (e) => { e.stopPropagation(); pickRow(this, 'Which criterion does the new idea belong to?', (id, name) => this.vmPughAdd(e, { id, name })); });
             add.style.cssText = `left:${TW + 14}px;top:${PUGH_HEAD - 184}px;width:170px;height:170px`;
             frame.append(add);
@@ -2430,7 +2444,7 @@
                     tools.append(ren);
                     lab.append(tools);
                 }
-                // An empty square with ＋ after the row's last picture (on hover).
+                // An empty square, ＋ idea, after the row's last picture.
                 let end = LABEL_W;
                 (vm ? vm.items : []).forEach((it) => {
                     if (it.combo || this.vmRowIndex(it) !== i) return;
@@ -2438,7 +2452,7 @@
                     end = Math.max(end, it.x + (Math.abs(it.w * Math.cos(rr)) + Math.abs(it.h * Math.sin(rr))) / 2);
                 });
                 const S = 160;
-                const slot = el('div', { class: 'ib-rowslot ib-ui', title: `Add to "${r.name}"`, style: `left:${end + ROW_GAP}px;top:${y + (ROW_H - S) / 2}px;width:${S}px;height:${S}px`, text: '＋' });
+                const slot = el('div', { class: 'ib-rowslot ib-ui', title: `New idea under "${r.name}": a picture, a drawing or text`, style: `left:${end + ROW_GAP}px;top:${y + (ROW_H - S) / 2}px;width:${S}px;height:${S}px`, text: '＋ idea' });
                 slot.addEventListener('pointerdown', e => e.stopPropagation());
                 slot.addEventListener('click', (e) => {
                     e.stopPropagation();
@@ -2459,7 +2473,21 @@
             layer.append(addRow);
             const CX = this.vmComboX();
             const combos = vm ? vm.combos : [];
-            layer.append(el('div', { class: 'ib-cat', style: `left:${CX}px;top:${this.vmCombosTop() - 64}px`, text: combos.length ? 'Combinations' : 'Combinations - turn on 🔀 Combinations, tap pictures, then 💾 Save' }));
+            layer.append(el('div', { class: 'ib-cat', style: `left:${CX}px;top:${this.vmCombosTop() - 64}px`, text: 'Combinations' }));
+            const n = this._vmPick.size;
+            const save = this._vmComboMode && n > 0;
+            const addCombo = el('button', { class: `ib-addrow ib-ui${save ? ' on' : ''}`, type: 'button', text: save ? `💾 save (${n})` : this._vmComboMode ? 'pick ideas' : '＋ combination',
+                title: save ? 'Save the picked ideas as a combination' : this._vmComboMode ? 'Click ideas in the matrix to pick them (click here to cancel)' : 'New combination: click the ideas that make it, then save', style: `left:${CX}px;top:${this.vmComboAddY()}px;width:${LABEL_W}px` });
+            addCombo.addEventListener('pointerdown', e => e.stopPropagation());
+            addCombo.addEventListener('click', (e) => {
+                e.stopPropagation();
+                if (save) { this.vmSaveCombo(); return; }
+                this._vmComboMode = !this._vmComboMode;
+                this._vmEditCombo = null;
+                this.renderMorphView();
+                if (this._vmComboMode) this.showNotification('Click the ideas that make the combination, then save it');
+            });
+            layer.append(addCombo);
             if (combos.length > 1) {
                 const open = combos.some(c => !c.shut);
                 const all = el('button', { class: 'ib-btn ib-ui ib-combo-all', type: 'button', text: open ? 'Fold all' : 'Unfold all', title: open ? 'Fold every combination' : 'Unfold every combination', style: `left:${CX + this.vmComboW() - 110}px;top:${this.vmCombosTop() - 52}px` });
