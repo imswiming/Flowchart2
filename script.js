@@ -14268,7 +14268,14 @@ class FlowchartViewer {
 
         this.setupZoom(svg, g);
 
+        // While ranking (ideaboard.js) only the two nodes being compared are drawn,
+        // with the way down to them. What's hidden stays in the data.
+        const only = typeof this.isolatedNodes === 'function' ? this.isolatedNodes() : null;
         const childrenAccessor = d => {
+            if (only && only.path.has(d)) {
+                return (d.children || []).filter(c => only.path.has(c) || only.whole.has(c) || c === this._pendingEditData
+                    || Boolean(this.nodeBeingEdited && c === this.nodeBeingEdited.data));
+            }
             if (d._collapsed) return null;
             if (!d.children) return null;
             // The root placeholder (the tree's own top node) is never filtered here since this

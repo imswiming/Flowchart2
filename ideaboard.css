@@ -187,6 +187,12 @@ html.theme-paper body {
 @media (hover: none) { .ib-picbtn { opacity: 1; } }
 .ib-combo .ib-frame-head { background: var(--ib-surface-2); }
 .ib-combo.cur { border-color: var(--ib-combo); }
+.ib-combo-pugh.ib-btn { position: absolute; right: 8px; top: 6px; }
+/* A combination as an idea: its pictures in a little grid, its name under them */
+.ib-th-parts { flex: 1 1 0; min-height: 0; width: 100%; display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); grid-auto-rows: minmax(0, 1fr); gap: 4px; }
+.ib-th-parts img { width: 100%; height: 100%; min-height: 0; object-fit: contain; }
+.ib-th-parts span { display: flex; align-items: center; justify-content: center; overflow: hidden; padding: 3px; font-size: 11px; line-height: 1.2; text-align: center; background: var(--ib-surface); color: var(--ib-text); border-radius: 4px; }
+.ib-th-combo .ib-th-text { flex: none; max-height: 30%; font-weight: 600; }
 .ib-combo-pick { position: absolute; border-radius: 8px; overflow: hidden; background: var(--ib-surface-2); }
 .ib-combo-pick img { width: 100%; height: calc(100% - 22px); object-fit: cover; display: block; }
 .ib-combo-pick .ib-note-text { height: calc(100% - 22px); padding: 6px; box-sizing: border-box; font-size: 12px; color: #1f2430; }
@@ -196,6 +202,7 @@ html.theme-paper body {
 
 /* Pugh mode: criteria rows, idea columns, the score above each idea, totals underneath */
 .ib-pugh-cell { position: absolute; box-sizing: border-box; display: flex; align-items: center; justify-content: center; }
+.ib-pugh-cell.own { background: color-mix(in srgb, var(--ib-crit) 20%, transparent); }
 .ib-score { flex: none; min-width: 52px; height: 36px; padding: 0 12px; border: 1px solid var(--ib-line); border-radius: 18px; background: var(--ib-surface-2); color: var(--ib-text); font: inherit; font-size: 22px; font-weight: 700; line-height: 1; cursor: pointer; }
 .ib-score:hover { border-color: var(--ib-sel); }
 .ib-score.best { background: var(--ib-accent); border-color: var(--ib-accent); color: #fff; }
