@@ -200,6 +200,7 @@
                     node.append(src ? el('img', { src, draggable: 'false', alt: '' }) : el('div', { class: 'ib-missing', text: '…' }));
                 } else {
                     node.style.background = it.color || NOTE_COLORS[0];
+                    if (String(it.color).toLowerCase() === '#ffffff') node.classList.add('ib-textbox');
                     node.append(el('div', { class: 'ib-note-text', text: it.text || '' }));
                 }
                 if (it.nodeId) node.append(el('div', { class: 'ib-linkdot', title: 'Linked to a flowchart node', text: '🔗' }));
@@ -388,6 +389,11 @@
                 apply();
             }
         }, { passive: false });
+        host.addEventListener('contextmenu', (e) => {
+            if (e.target.closest('.ib-ui, [contenteditable="true"]') || !cfg.contextMenu || cfg.readOnly) return;
+            e.preventDefault();
+            cfg.contextMenu(e, toWorld(e.clientX, e.clientY));
+        });
         host.addEventListener('dblclick', (e) => {
             const itEl = e.target.closest('.ib-item');
             if (!itEl) { if (cfg.dblBg) cfg.dblBg(toWorld(e.clientX, e.clientY), e); return; }
@@ -965,6 +971,7 @@
                     dblBg: (p) => { if (app._ibOverview) { app.boardOverviewOpen(p); return; } app.boardAddItems([{ id: uid('it'), type: 'note', text: '', color: NOTE_COLORS[0], w: 220, h: 220, x: p.x, y: p.y }], p); setTimeout(() => { const b = app.ibBoard(); app._ibBoardCv.editNote(b.items[b.items.length - 1]); }, 30); },
                     bgTap: (p, e) => { if (app._ibOverview && e.pointerType !== 'mouse') app.boardOverviewOpen(p); },
                     onSel: () => app.renderBoardBar(),
+                    contextMenu: (e, p) => app.ibInsertMenu(e, p),
                     onView: (v) => { const z = view.querySelector('.ib-zoom'); if (z) z.textContent = `${Math.round(v.k * 100)}%`; }
                 });
             }
@@ -1109,12 +1116,15 @@
                 const W = this.vmWidth();
                 const exist = vm.items.filter(it => it.combo === combo.id);
                 let x = Math.max(W * 0.45 + 60, ...exist.map(it => it.x + it.w / 2 + 30));
-                items.forEach((it) => { const s = fitSize(it.w, it.h, 340); Object.assign(it, s, { combo: combo.id, x: x + s.w / 2, y: COMBO_H / 2 + 20 }); x += s.w + 30; vm.items.push(it); });
+                // Right where it was asked for (a right-click or a drop), else after the others.
+                const y0 = this.vmComboY(combo.id);
+                if (at) x = at.x - (items[0] ? fitSize(items[0].w, items[0].h, 340).w / 2 : 0);
+                items.forEach((it) => { const s = fitSize(it.w, it.h, 340); Object.assign(it, s, { combo: combo.id, x: x + s.w / 2, y: at ? clamp(at.y - y0, 60 + s.h / 2, COMBO_H - 10 - s.h / 2) : COMBO_H / 2 + 20 }); x += s.w + 30; vm.items.push(it); });
             } else {
                 const ri = Math.max(0, rows.findIndex(r => r.id === (rowId || '')));
                 const inRow = vm.items.filter(it => !it.combo && this.vmRowIndex(it) === ri);
                 let x = Math.max(LABEL_W + 40, ...inRow.map(it => it.x + it.w / 2 + 30));
-                if (at && !combo && at.x > LABEL_W) x = at.x - (items[0] ? fitSize(items[0].w, items[0].h, 200).w / 2 : 0);
+                if (at) x = Math.max(LABEL_W + 20, at.x - (items[0] ? fitSize(items[0].w, items[0].h, 200).w / 2 : 0));
                 items.forEach((it) => { const s = fitSize(it.w, it.h, 200); Object.assign(it, s, { crit: rows[ri] ? rows[ri].id : '', x: x + s.w / 2, y: ri * ROW_H + ROW_H / 2 }); x += s.w + 24; vm.items.push(it); });
             }
             this.ibChanged();
@@ -1204,7 +1214,7 @@
                     before: () => app.ibBefore('morph'),
                     changed: () => app.ibChanged(),
                     back: layer => app.morphBack(layer),
-                    bounds: () => { const vm = app.vmorph; const n = vm ? vm.combos.length : 0; return { x0: -20, y0: -20, x1: app.vmWidth(), y1: app.vmCombosTop() + 60 + n * (COMBO_H + COMBO_GAP) }; },
+                    bounds: () => { const vm = app.vmorph; const n = vm ? vm.combos.length : 0; return { x0: -20, y0: -80, x1: app.vmWidth(), y1: app.vmCombosTop() + 60 + n * (COMBO_H + COMBO_GAP) }; },
                     decorate: (it, node) => {
                         if (app._vmPick.has(it.id)) node.classList.add('ib-pick');
                         const c = app._vmCombo && app.vmorph && app.vmorph.combos.find(x => x.id === app._vmCombo);
@@ -1250,6 +1260,7 @@
                     },
                     dblBg: p => app.morphRenameAt(p),
                     onSel: () => app.renderMorphBar(),
+                    contextMenu: (e, p) => app.ibInsertMenu(e, p),
                     onView: (v) => { const z = view.querySelector('.ib-zoom'); if (z) z.textContent = `${Math.round(v.k * 100)}%`; }
                 });
             }
@@ -1259,6 +1270,75 @@
             const hint = view.querySelector('.ib-hint');
             if (hint) hint.textContent = this._vmComboMode ? 'Tap pictures to pick them for the combination · then 💾 Save' : 'Click a row (or a combination) then paste pictures into it · drag to move · corner scales · top handle rotates';
             if (first) this._ibMorphCv.fit();
+        },
+        // A criterion's node in the flowchart (the global criteria group).
+        ibShowCriterion(id) {
+            if (this._ibMode) this.toggleIdeaView(this._ibMode, false, true);
+            const find = () => {
+                const ds = typeof d3 !== 'undefined' ? d3.select('#flowchart').selectAll('g.node').data() : [];
+                return ds.find(d => d && d.data && d.data._critId === id && d.data._critG) || ds.find(d => d && d.data && d.data._critId === id);
+            };
+            this.renderFlowchart(this.rootData);
+            let d = find();
+            if (!d) {
+                // Folded away: open the branch down to it.
+                const path = [];
+                const walk = (n, trail) => { if (!n || typeof n !== 'object') return false; if (n._critId === id) { path.push(...trail); return true; } return (n.children || []).some(c => walk(c, [...trail, n])); };
+                walk(this.rootData, []);
+                path.forEach((n) => { n._collapsed = false; });
+                this.renderFlowchart(this.rootData);
+                d = find();
+            }
+            if (!d) { this.showNotification('That criterion isn\'t shown in the flowchart.'); return; }
+            setTimeout(() => { if (typeof this.critFocusNode === 'function') this.critFocusNode(d.data); }, 60);
+        },
+        // New things where the canvas was right-clicked.
+        ibInsertMenu(e, p) {
+            document.querySelectorAll('.ib-menu').forEach(m => m.remove());
+            const kind = this._ibMode;
+            if (kind === 'board' && this._ibOverview) return;
+            if (kind === 'morph') {
+                // The row / combination under the click becomes the target.
+                const vm = this.vmorph;
+                if (p.y > this.vmCombosTop()) {
+                    const c = vm && vm.combos.find(x => { const y0 = this.vmComboY(x.id); return p.y >= y0 && p.y <= y0 + COMBO_H; });
+                    if (!c) return;
+                    this._vmCombo = c.id;
+                } else {
+                    const rows = this.vmRows();
+                    if (!rows.length) return;
+                    const r = rows[clamp(Math.floor(p.y / ROW_H), 0, rows.length - 1)];
+                    this._vmTarget = r ? r.id : null;
+                    this._vmCombo = null;
+                }
+                this.renderMorphView();
+            }
+            const add = items => (kind === 'board' ? this.boardAddItems(items, p) : this.morphAddItems(items, p));
+            const cv = kind === 'board' ? this._ibBoardCv : this._ibMorphCv;
+            const menu = el('div', { class: 'ib-menu' });
+            const close = () => { menu.remove(); document.removeEventListener('pointerdown', away, true); };
+            const away = (ev) => { if (!menu.contains(ev.target)) close(); };
+            const item = (label, fn) => menu.append(el('button', { type: 'button', text: label, onclick: () => { close(); fn(); } }));
+            item('🖼 Insert picture', async () => { const f = await pickFiles(true); const items = await this.ibImagesFrom(f); if (items.length) add(items); });
+            item('🎨 Drawing', () => this.ibDraw(url => sizeOf(url).then(s => add([{ id: uid('it'), type: 'img', src: url, ...fitSize(s.w, s.h, 360), x: 0, y: 0 }]))));
+            item(kind === 'board' ? '🗒 Sticky note' : '🔤 Text', () => {
+                const note = kind === 'board'
+                    ? { id: uid('it'), type: 'note', text: '', color: NOTE_COLORS[0], w: 220, h: 220, x: 0, y: 0 }
+                    : { id: uid('it'), type: 'note', text: '', color: '#ffffff', w: 240, h: 180, x: 0, y: 0 };
+                add([note]);
+                setTimeout(() => cv.editNote(note), 30);
+            });
+            if (kind === 'board') item('🔤 Text box', () => { const note = { id: uid('it'), type: 'note', text: '', color: '#ffffff', w: 260, h: 180, x: 0, y: 0 }; add([note]); setTimeout(() => cv.editNote(note), 30); });
+            document.body.append(menu);
+            menu.style.left = `${Math.min(e.clientX, window.innerWidth - menu.offsetWidth - 8)}px`;
+            menu.style.top = `${Math.min(e.clientY, window.innerHeight - menu.offsetHeight - 8)}px`;
+            setTimeout(() => document.addEventListener('pointerdown', away, true), 0);
+        },
+        // The app's drawing overlay, its Done handing the picture back here.
+        ibDraw(done) {
+            if (typeof this.openDrawingOverlay !== 'function' || !this.drawingOverlay) { this.showNotification('Drawing isn\'t available here.'); return; }
+            this._ibDrawDone = done;
+            this.openDrawingOverlay(null, null);
         },
         morphRenameAt(p) {
             if (p.x > LABEL_W || p.y > this.vmCombosTop()) return;
@@ -1276,18 +1356,26 @@
             const rows = this.vmRows();
             const W = this.vmWidth();
             const vm = this.vmorph;
+            layer.append(el('div', { class: 'ib-cat', style: 'left:0;top:-64px', text: 'Morph matrix' }));
             if (!rows.length) {
                 layer.append(el('div', { class: 'ib-empty', style: `left:0;top:0;width:${W}px`, html: '<b>No criteria yet</b><br>The rows are the flowchart\'s criteria (🎯 on a node, or ＋ Criterion here).' }));
             }
             rows.forEach((r, i) => {
                 const y = i * ROW_H;
                 const on = !this._vmCombo && this._vmTarget === r.id;
-                layer.append(el('div', { class: `ib-row${i % 2 ? ' alt' : ''}${on ? ' on' : ''}`, style: `left:0;top:${y}px;width:${W}px;height:${ROW_H}px` }));
+                const band = el('div', { class: `ib-row${i % 2 ? ' alt' : ''}${on ? ' on' : ''}`, style: `left:0;top:${y}px;width:${W}px;height:${ROW_H}px` });
+                layer.append(band);
                 const lab = el('div', { class: `ib-rowlabel${r.loose ? ' loose' : ''}`, style: `left:0;top:${y}px;width:${LABEL_W}px;height:${ROW_H}px` }, el('span', { text: r.name || '(no name)' }));
-                const add = el('button', { class: 'ib-btn ib-rowadd ib-ui', type: 'button', text: '＋ picture', title: `Add pictures to "${r.name}"` });
-                add.addEventListener('pointerdown', e => e.stopPropagation());
+                // Shown while the mouse is over the row (always on touch screens).
+                const tools = el('div', { class: 'ib-rowtools ib-ui' });
+                const add = el('button', { class: 'ib-btn ib-rowadd', type: 'button', text: '＋ picture', title: `Add pictures to "${r.name}"` });
                 add.addEventListener('click', async (e) => { e.stopPropagation(); this._vmTarget = r.id; this._vmCombo = null; const f = await pickFiles(true); this.ibAddFiles(f); });
-                if (!r.loose) lab.append(add);
+                const go = el('button', { class: 'ib-btn ib-rowadd', type: 'button', html: window.FLOW_ICON_SVG, title: `Show "${r.name}" in the flowchart` });
+                go.addEventListener('click', (e) => { e.stopPropagation(); this.ibShowCriterion(r.id); });
+                tools.addEventListener('pointerdown', e => e.stopPropagation());
+                if (!r.loose) { tools.append(add, go); lab.append(tools); }
+                const hov = on2 => lab.classList.toggle('hov', on2);
+                [band, lab].forEach((x) => { x.addEventListener('mouseenter', () => hov(true)); x.addEventListener('mouseleave', () => hov(false)); });
                 layer.append(lab);
             });
             const top = this.vmCombosTop();
@@ -1397,6 +1485,20 @@
         if (this._ibMode) this.renderIdeaView(true);
         return r;
     });
+    // A drawing started from a board / the matrix comes back here on Done.
+    wrap('closeDrawingOverlay', function (orig, args) {
+        const done = this._ibDrawDone;
+        if (!done) return orig.apply(this, args);
+        this._ibDrawDone = null;
+        if (!args[0]) return orig.call(this, false);
+        return (async () => {
+            const raw = this.drawingCanvas.toDataURL('image/png');
+            const url = typeof this.compressImageDataUrl === 'function' ? await this.compressImageDataUrl(raw, { maxDim: 2000 }) : raw;
+            if (this._drawingState) this._drawingState.nodeTarget = null;
+            this.drawingOverlay.style.display = 'none';
+            done(url);
+        })();
+    });
     wrap('undo', function (orig, args) { if (this._ibMode) return this.ibStep(-1); return orig.apply(this, args); });
     wrap('redo', function (orig, args) { if (this._ibMode) return this.ibStep(1); return orig.apply(this, args); });
     wrap('updateUndoRedoButtons', function (orig, args) {
@@ -1416,6 +1518,8 @@
         const app = window.__flowchartApp;
         if (!app || !app._ibMode) return;
         if (document.querySelector('.ib-modal-back, .ib-preview')) return;
+        if (app.drawingOverlay && app.drawingOverlay.style.display === 'block') return;
+        if (e.key === 'Escape') document.querySelectorAll('.ib-menu').forEach(m => m.remove());
         const a = document.activeElement;
         const typing = a && ((a.tagName === 'INPUT' && !['checkbox', 'radio', 'button'].includes(a.type)) || a.tagName === 'TEXTAREA' || a.tagName === 'SELECT' || a.isContentEditable);
         if (typing) return;
@@ -1444,6 +1548,7 @@
     window.addEventListener('paste', (e) => {
         const app = window.__flowchartApp;
         if (!app || !app._ibMode) return;
+        if (app.drawingOverlay && app.drawingOverlay.style.display === 'block') return;
         const a = document.activeElement;
         if (a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.isContentEditable)) return;
         if (a && a.closest && a.closest('#reflection-panel')) return;
@@ -1459,6 +1564,13 @@
             e.preventDefault();
             e.stopImmediatePropagation();
             app.boardAddItems([{ id: uid('it'), type: 'note', text: text.trim().slice(0, 2000), color: NOTE_COLORS[0], w: 240, h: 240, x: 0, y: 0 }]);
+        } else if (text && text.trim() && app._ibMode === 'morph') {
+            // A text box in the row (or combination) last clicked; double-click edits it.
+            e.preventDefault();
+            e.stopImmediatePropagation();
+            const t = text.trim().slice(0, 2000);
+            const w = clamp(Math.round(Math.sqrt(t.length) * 34), 200, 420);
+            app.morphAddItems([{ id: uid('it'), type: 'note', text: t, color: '#ffffff', w, h: Math.round(w * 0.75), x: 0, y: 0 }]);
         }
     }, true);
 
