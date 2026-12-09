@@ -502,7 +502,55 @@
         setTimeout(() => search.focus(), 30);
     }
 
+    // ----- A picker of morph rows (the criteria), with a new one at the end -----
+    function pickRow(app, title, onDone) {
+        const rows = app.vmRows().filter(r => !r.loose);
+        const ov = el('div', { class: 'ib-modal-back' });
+        const close = () => ov.remove();
+        const list = el('div', { class: 'ib-pick-list' });
+        rows.forEach(r => list.append(el('button', { class: 'ib-pick', type: 'button', onclick: () => { close(); onDone(r.id, r.name); } }, el('span', { text: `🟨 ${r.name || '(no name)'}` }))));
+        list.append(el('button', { class: 'ib-pick', type: 'button', onclick: () => {
+            const n = prompt('New criterion (a row in the morph matrix)');
+            if (!n || !n.trim()) return;
+            if (!Array.isArray(app.criteria)) app.criteria = [];
+            const c = { id: `cr-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`, name: n.trim() };
+            app.criteria.push(c);
+            app.autosave();
+            close();
+            onDone(c.id, c.name);
+        } }, el('span', { text: '＋ New criterion…' })));
+        const box = el('div', { class: 'ib-modal' },
+            el('div', { class: 'ib-modal-head' }, el('b', { text: title }), el('button', { class: 'ib-btn', type: 'button', text: '✕', onclick: close })),
+            rows.length ? null : el('div', { class: 'ib-empty-note', text: 'No criteria yet - make the first row.' }),
+            list);
+        ov.append(box);
+        ov.addEventListener('pointerdown', (e) => { if (e.target === ov) close(); });
+        document.body.append(ov);
+    }
+
     const methods = {
+        // Copies of pictures (from a board or a node) into a morph row.
+        ibSendToMorph(items, title) {
+            const imgs = items.filter(it => it.type === 'img' && it.src);
+            if (!imgs.length) return;
+            pickRow(this, title || `Add ${imgs.length === 1 ? 'the picture' : `${imgs.length} pictures`} to which row?`, (rowId, rowName) => {
+                const copies = imgs.map((it) => {
+                    const o = { id: uid('it'), type: 'img', src: it.src, w: it.w, h: it.h, x: 0, y: 0 };
+                    if (it.nodeId) o.nodeId = it.nodeId;
+                    return o;
+                });
+                this._vmTarget = rowId;
+                this._vmCombo = null;
+                this.morphAddItems(copies);
+                this.showNotification(`Added to "${rowName}" in the morph matrix`);
+            });
+        },
+        // 🧩 on a selected node that has a picture.
+        async ibNodeToMorph(data) {
+            const items = await this.ibFromNodes([data]);
+            if (items.length) this.ibSendToMorph(items, `Add "${String(data.name || '').trim() || 'this picture'}" to which morph row?`);
+        },
+
         // ----- Data in and out (called from script.js) -----
         sanitizeBoards(raw) {
             const list = (raw && Array.isArray(raw.list) ? raw.list : []).filter(b => b && typeof b.id === 'string').map(b => ({
@@ -723,6 +771,7 @@
             if (one && one.nodeId) B('⛓✕', 'Unlink from the node', () => { this.ibBefore(kind); delete one.nodeId; this.ibChanged(); cv.render(); });
             B('⟳', 'Reset rotation', () => { this.ibBefore(kind); sel.forEach((x) => { delete x.r; }); this.ibChanged(); cv.render(); });
             B('⬆', 'Bring to front', () => { this.ibBefore(kind); const top = Math.max(0, ...cv.items().map(x => x.z || 0)); sel.forEach((x, i) => { x.z = top + 1 + i; }); this.ibChanged(); cv.render(); });
+            if (kind === 'board' && sel.some(x => x.type === 'img')) B('🧩 To Morph', 'Add the selected pictures to a row of the morph matrix', () => this.ibSendToMorph(sel));
             B('⧉', 'Duplicate (Ctrl+D)', () => this.ibDuplicate(cv));
             if (extra) extra(bar, sel);
             B('🗑', 'Delete (Del)', () => this.ibDelete(cv), 'ib-danger');
@@ -1320,6 +1369,16 @@
             if (want && this._ibMode) this.toggleIdeaView(this._ibMode, false, true);
             return orig.apply(this, args);
         });
+    });
+    // 🧩 on the selected node's button row - only for a node with a picture.
+    wrap('criteriaRowButton', function (orig, args) {
+        const r = orig.apply(this, args);
+        const d = args[0];
+        const data = d && d.data;
+        if (this._critView || !data || !data._nodePhotoUrl || data._critG || data._critId) return r;
+        const btn = { label: '🧩', title: 'Add this picture to the morph matrix', activate: () => this.ibNodeToMorph(data), fontSize: 18 };
+        if (!r) return btn;
+        return Array.isArray(r) ? [...r, btn] : [r, btn];
     });
     wrap('renderFlowchart', function (orig, args) {
         const r = orig.apply(this, args);
