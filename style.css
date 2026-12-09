@@ -2929,12 +2929,8 @@ input[type="range"]::-moz-range-progress {
     }
 }
 
-/* Reset View sits in the top-right icon column on a phone, in place of the ?
-   (Help is in the menu there); everywhere else it's the other way round. */
-#top-reset-view-btn {
-    display: none !important;
-}
-
+/* Reset View sits in the top-right icon column; on a phone in place of the ?
+   (Help is in the menu there). */
 @media (max-width: 600px) {
     #top-reset-view-btn {
         display: flex !important;

@@ -8,7 +8,10 @@
 // upload pictures.
 //
 // 🖼 Board - brainstorming boards, saved with the flowchart as
-//   boards = { list: [{ id, name, category, items: [item] }], active: id }
+//   boards = { list: [{ id, name, category, items: [item], frames }], active: id }
+//   frames = [{ id, crit, x, y, w, h }]: a border per criterion. Pictures inside
+//   one are put in that criterion's row of the morph matrix (vmBoardSync); the
+//   matrix item keeps the board picture's id (from), its board and criterion.
 //   "All boards" shows every board - this flowchart's and every other
 //   flowchart's - grouped by category, plus the pictures found in each
 //   flowchart's nodes. Double-click / tap a board's title there to open it.
@@ -131,6 +134,8 @@
             if (Object.keys(sc).length) o.scores = sc;
         }
         if (it.fold) o.fold = true; // folded in the Pugh matrix
+        // Comes from a picture in a criterion's border on a board.
+        if (typeof it.from === 'string' && it.from) { o.from = it.from; o.fromB = String(it.fromB || ''); o.fromC = String(it.fromC || ''); }
         if (it.z) o.z = num(it.z, 0);
         return o;
     };
@@ -293,7 +298,8 @@
                 const it = byId(itEl.dataset.id);
                 if (!it) return;
                 const was = sel.has(it.id);
-                if (e.shiftKey || e.ctrlKey || e.metaKey) { if (was) sel.delete(it.id); else sel.add(it.id); api.render(); g = { kind: 'none' }; return; }
+                // (While picking for a combination, Shift + click picks like a click.)
+                if ((e.shiftKey || e.ctrlKey || e.metaKey) && !(cfg.picking && cfg.picking())) { if (was) sel.delete(it.id); else sel.add(it.id); api.render(); g = { kind: 'none' }; return; }
                 if (!was) { sel.clear(); sel.add(it.id); api.render(); }
                 const start = new Map(api.selected().map((x) => { const p = cfg.pos(x); return [x.id, { x: p.x, y: p.y }]; }));
                 g = { kind: 'move', it, was, sx: e.clientX, sy: e.clientY, start, moved: false };
@@ -595,7 +601,8 @@
                 id: b.id,
                 name: typeof b.name === 'string' && b.name.trim() ? b.name : 'Board',
                 category: typeof b.category === 'string' ? b.category : '',
-                items: cleanItems(b.items)
+                items: cleanItems(b.items),
+                frames: (Array.isArray(b.frames) ? b.frames : []).filter(f => f && typeof f.crit === 'string').map(f => ({ id: typeof f.id === 'string' ? f.id : uid('fr'), crit: f.crit, x: num(f.x, 0), y: num(f.y, 0), w: Math.max(160, num(f.w, 900)), h: Math.max(120, num(f.h, 520)) }))
             }));
             if (!list.length) return null;
             return { list, active: list.some(b => b.id === (raw && raw.active)) ? raw.active : list[0].id };
@@ -621,8 +628,12 @@
             });
             // Criterion nodes taken out of the matrix by hand (not brought back).
             const skip = Array.isArray(raw.skip) ? raw.skip.filter(s => typeof s === 'string') : [];
-            if (!items.length && !combos.length && !skip.length) return null;
-            return skip.length ? { items, combos, skip } : { items, combos };
+            // Board pictures taken out of the matrix by hand ("board item|criterion").
+            const out = Array.isArray(raw.out) ? raw.out.filter(s => typeof s === 'string') : [];
+            // The name given to the row of what's in no criterion.
+            const loose = typeof raw.loose === 'string' ? raw.loose.trim() : '';
+            if (!items.length && !combos.length && !skip.length && !out.length && !loose) return null;
+            return Object.assign({ items, combos }, loose ? { loose } : null, skip.length ? { skip } : null, out.length ? { out } : null);
         },
 
         // ----- Switching views -----
@@ -703,6 +714,7 @@
             h.redo = [];
         },
         ibChanged() {
+            if (this._ibMode === 'board') this.vmBoardPut();
             this.autosave();
             this.updateUndoRedoButtons();
             if (this._ibMode === 'board') this.renderBoardBar();
@@ -833,7 +845,7 @@
             const sel = cv.selected();
             if (!sel.length) return;
             this.ibBefore(this._ibMode);
-            const copies = sel.map(x => { const c = Object.assign(deep(x), { id: uid('it'), x: x.x + 30, y: x.y + 30 }); delete c.cnode; delete c.scores; delete c.fold; return c; });
+            const copies = sel.map(x => { const c = Object.assign(deep(x), { id: uid('it'), x: x.x + 30, y: x.y + 30 }); delete c.cnode; delete c.scores; delete c.fold; delete c.from; delete c.fromB; delete c.fromC; return c; });
             const arr = cv.items();
             copies.forEach(c => arr.push(c));
             this.ibChanged();
@@ -856,6 +868,7 @@
                     const e = idx.get(x.cnode);
                     if (e && e.host && e.host.id === VM_HOST) { const at = e.arr.indexOf(e.node); if (at >= 0) e.arr.splice(at, 1); } else gone.push(x.cnode);
                 });
+                this.vmBoardOut(sel);
                 if (gone.length) this.vmorph.skip = Array.from(new Set([...(this.vmorph.skip || []), ...gone]));
             }
             ids.forEach(id => this._vmPick && this._vmPick.delete(id));
@@ -871,6 +884,232 @@
         },
 
         // ===== Boards =====
+        // ----- Criterion borders -----
+        // Pictures inside a criterion's border, on any board, are in that
+        // criterion's row of the matrix: put in, moved to another row and taken out
+        // again as they're moved on the board.
+        vmBoardSync() {
+            const boards = this.boards ? this.boards.list : [];
+            const crits = new Set((this.criteria || []).map(c => c.id));
+            const inside = new Map();
+            boards.forEach((b) => {
+                const fr = (b.frames || []).filter(f => crits.has(f.crit)).reverse();
+                if (!fr.length) return;
+                b.items.forEach((it) => {
+                    if (it.type !== 'img' || !it.src) return;
+                    const f = fr.find(q => it.x >= q.x && it.x <= q.x + q.w && it.y >= q.y && it.y <= q.y + q.h);
+                    if (f) inside.set(it.id, { it, crit: f.crit, board: b.id });
+                });
+            });
+            const linked = this.vmorph ? this.vmorph.items.filter(x => x.from) : [];
+            if (!inside.size && !linked.length) return 0;
+            const vm = this.vmEnsure();
+            let n = 0;
+            if (vm.out) {
+                vm.out = vm.out.filter((k) => { const [id, c] = k.split('|'); const e = inside.get(id); return e && e.crit === c; });
+                if (!vm.out.length) delete vm.out;
+            }
+            const have = new Set();
+            const free = (m) => { delete m.from; delete m.fromB; delete m.fromC; };
+            const idx = linked.length ? this.vmCritIndex() : null;
+            linked.forEach((m) => {
+                const e = inside.get(m.from);
+                if (e) {
+                    have.add(m.from);
+                    if (e.crit !== m.fromC) { m.crit = e.crit; m.fromC = e.crit; m.fromB = e.board; m.x = 1e6; this.vmCritWriteBack(m); n++; }
+                    // Kept with the picture too, so taking it out and back loses nothing.
+                    if (m.scores) e.it.scores = deep(m.scores); else delete e.it.scores;
+                    return;
+                }
+                n++;
+                // Taken out of its border: out of the matrix - unless its board is gone,
+                // it's in a combination, or its node is the flowchart's or has more under it.
+                const c = m.cnode && idx.get(m.cnode);
+                const more = c && (c.node.children || []).some(k => k && (String(k.name || '').trim() || k._nodePhotoUrl));
+                if (!boards.some(b => b.id === m.fromB) || more || (c && !(c.host && c.host.id === VM_HOST)) || vm.combos.some(q => q.picks.includes(m.id))) { free(m); return; }
+                if (c) { const at = c.arr.indexOf(c.node); if (at >= 0) c.arr.splice(at, 1); }
+                vm.items.splice(vm.items.indexOf(m), 1);
+            });
+            let x = 2e6;
+            inside.forEach((e, id) => {
+                if (have.has(id) || (vm.out || []).includes(`${id}|${e.crit}`)) return;
+                // There already (sent by hand, or back after an undo): that one.
+                let m = vm.items.find(q => !q.combo && !q.from && q.type === 'img' && q.crit === e.crit && q.src === e.it.src);
+                if (!m) {
+                    m = { id: uid('it'), type: 'img', src: e.it.src, ...fitSize(e.it.w, e.it.h, 200), crit: e.crit, x: x++, y: 0 };
+                    if (e.it.nodeId) m.nodeId = e.it.nodeId;
+                    if (e.it.scores) m.scores = deep(e.it.scores);
+                    vm.items.push(m);
+                }
+                m.from = id;
+                m.fromB = e.board;
+                m.fromC = e.crit;
+                n++;
+            });
+            return n;
+        },
+        // With the flowchart's nodes: what's there first, then what's new.
+        vmBoardPut() {
+            if (!this.boards && !(this.vmorph && this.vmorph.items.some(x => x.from))) return;
+            this.vmSyncCrit();
+            if (!this.vmBoardSync()) return;
+            this.vmSyncCrit();
+            this.vmLayout();
+            this.autosave();
+        },
+        // Taken out of the matrix (or the flowchart) by hand: not put back while it stays in that border.
+        vmBoardOut(items) {
+            const l = items.filter(m => m.from).map(m => `${m.from}|${m.fromC}`);
+            if (l.length) this.vmorph.out = Array.from(new Set([...(this.vmorph.out || []), ...l]));
+        },
+        // A border for every criterion that has none on this board; all there: a new criterion.
+        boardAddFrames(only) {
+            const has = new Set(((this.ibBoard() || {}).frames || []).map(f => f.crit));
+            let need = only || (this.criteria || []).filter(c => !has.has(c.id));
+            if (!need.length) {
+                const n = prompt('New criterion');
+                if (!n || !n.trim()) return;
+                if (!Array.isArray(this.criteria)) this.criteria = [];
+                const c = { id: `cr-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`, name: n.trim() };
+                this.criteria.push(c);
+                need = [c];
+            }
+            this.ibBefore('board');
+            const b = this.ibBoard() || this.boardNew();
+            if (!b.frames) b.frames = [];
+            // At the right of what's on the board; new ones under the others.
+            const last = b.frames[b.frames.length - 1];
+            let x = 0;
+            let y = 0;
+            if (last) { x = last.x; y = Math.max(...b.frames.map(f => f.y + f.h)) + 60; } else if (b.items.length) {
+                x = Math.max(...b.items.map(it => it.x + Math.hypot(it.w, it.h) / 2)) + 80;
+                y = Math.min(...b.items.map(it => it.y - it.h / 2));
+            }
+            need.forEach((c) => { b.frames.push({ id: uid('fr'), crit: c.id, x, y, w: 1100, h: 420 }); y += 480; });
+            if (only) return;
+            this.ibChanged();
+            this.renderBoardView(true);
+        },
+        // From the matrix: the board at a criterion's border (made if there is none),
+        // with the row's pictures in it.
+        ibShowBoard(critId, item) {
+            const crit = (this.criteria || []).find(c => c.id === critId);
+            if (!crit) return;
+            const list = this.boards ? this.boards.list : [];
+            const frameOf = b => b && (b.frames || []).find(f => f.crit === critId);
+            const cur = this.ibBoard();
+            const b = (item && item.from && list.find(q => q.id === item.fromB)) || (frameOf(cur) ? cur : list.find(frameOf)) || cur;
+            if (b) this.boards.active = b.id;
+            this._ibOverview = false;
+            const made = !frameOf(b);
+            if (made) this.boardAddFrames([crit]);
+            const board = this.ibBoard();
+            const f = frameOf(board);
+            // The row's pictures that are on no board yet, in the border's free places.
+            const add = (this.vmorph ? this.vmorph.items : []).filter(m => !m.combo && m.type === 'img' && m.src && m.crit === critId && !m.from).sort((p, q) => p.x - q.x);
+            if (add.length) {
+                if (!made) this.ibBefore('board');
+                let cell = 260;
+                let spots = [];
+                for (; cell > 40; cell *= 0.85) {
+                    spots = [];
+                    for (let y = f.y + 56; y + cell <= f.y + f.h; y += cell) {
+                        for (let x = f.x + 12; x + cell <= f.x + f.w; x += cell) {
+                            const hit = board.items.some(it => x < it.x + it.w / 2 && x + cell > it.x - it.w / 2 && y < it.y + it.h / 2 && y + cell > it.y - it.h / 2);
+                            if (!hit) spots.push({ x: x + cell / 2, y: y + cell / 2 });
+                        }
+                    }
+                    if (spots.length >= add.length) break;
+                }
+                add.forEach((m, i) => {
+                    const at = spots[i] || { x: f.x + f.w / 2, y: f.y + f.h / 2 };
+                    const it = { id: uid('it'), type: 'img', src: m.src, ...fitSize(m.w, m.h, cell - 24), x: at.x, y: at.y };
+                    if (m.nodeId) it.nodeId = m.nodeId;
+                    board.items.push(it);
+                    m.from = it.id;
+                    m.fromB = board.id;
+                    m.fromC = critId;
+                });
+                this.autosave();
+            }
+            this.toggleIdeaView('board', true);
+            const cv = this._ibBoardCv;
+            if (!cv) return;
+            cv.select(item && item.from ? [item.from] : []);
+            cv.fit([{ x: f.x + f.w / 2, y: f.y + f.h / 2, w: f.w, h: f.h }]);
+        },
+        boardFrames(layer) {
+            const b = this.ibBoard();
+            const cv = this._ibBoardCv;
+            (b && b.frames ? b.frames : []).forEach((f) => {
+                const crit = (this.criteria || []).find(c => c.id === f.crit);
+                if (!crit) return;
+                const box = el('div', { class: 'ib-crit-frame' });
+                const put = () => { box.style.cssText = `left:${f.x}px;top:${f.y}px;width:${f.w}px;height:${f.h}px`; };
+                put();
+                const head = el('div', { class: 'ib-crit-head ib-ui', title: 'Drag to move the border with its pictures · double-click to rename' }, el('span', { text: crit.name || '(no name)' }));
+                const off = el('button', { class: 'ib-btn', type: 'button', text: '✕', title: 'Remove this border (its pictures stay here and in the morph matrix)' });
+                off.addEventListener('pointerdown', e => e.stopPropagation());
+                off.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    this.ibBefore('board');
+                    const ids = new Set(b.items.map(it => it.id));
+                    (this.vmorph ? this.vmorph.items : []).forEach((m) => { if (m.from && m.fromC === f.crit && ids.has(m.from)) { delete m.from; delete m.fromB; delete m.fromC; } });
+                    b.frames.splice(b.frames.indexOf(f), 1);
+                    this.ibChanged();
+                    this.renderBoardView();
+                });
+                head.append(off);
+                const size = el('div', { class: 'ib-crit-size ib-ui', title: 'Drag to resize' });
+                // move(dx, dy) in canvas units, from where the drag began.
+                const drag = (node, begin) => node.addEventListener('pointerdown', (e) => {
+                    if (e.button !== 0) return;
+                    e.stopPropagation();
+                    e.preventDefault();
+                    const p0 = cv.toWorld(e.clientX, e.clientY);
+                    const move = begin();
+                    let moved = false;
+                    const mv = (ev) => {
+                        const p = cv.toWorld(ev.clientX, ev.clientY);
+                        if (!moved && Math.hypot(p.x - p0.x, p.y - p0.y) * cv.v.k < 4) return;
+                        if (!moved) { moved = true; this.ibBefore('board'); }
+                        move(p.x - p0.x, p.y - p0.y);
+                        put();
+                    };
+                    const end = () => {
+                        window.removeEventListener('pointermove', mv);
+                        window.removeEventListener('pointerup', end);
+                        window.removeEventListener('pointercancel', end);
+                        if (moved) { this.ibChanged(); cv.render(); }
+                    };
+                    window.addEventListener('pointermove', mv);
+                    window.addEventListener('pointerup', end);
+                    window.addEventListener('pointercancel', end);
+                });
+                drag(head, () => {
+                    const x = f.x;
+                    const y = f.y;
+                    const inn = b.items.filter(it => it.x >= x && it.x <= x + f.w && it.y >= y && it.y <= y + f.h).map(it => ({ it, x: it.x, y: it.y, n: cv.nodeOf(it.id) }));
+                    return (dx, dy) => {
+                        f.x = x + dx;
+                        f.y = y + dy;
+                        inn.forEach((q) => { q.it.x = q.x + dx; q.it.y = q.y + dy; if (q.n) { q.n.style.left = `${q.it.x - q.it.w / 2}px`; q.n.style.top = `${q.it.y - q.it.h / 2}px`; } });
+                    };
+                });
+                drag(size, () => { const w = f.w; const h = f.h; return (dx, dy) => { f.w = Math.max(160, w + dx); f.h = Math.max(120, h + dy); }; });
+                head.addEventListener('dblclick', (e) => {
+                    e.stopPropagation();
+                    const n = prompt('Criterion', crit.name);
+                    if (n === null || !n.trim()) return;
+                    crit.name = n.trim();
+                    if (typeof this.critSpread === 'function') this.critSpread(crit.id);
+                    this.ibChanged();
+                    this.renderBoardView();
+                });
+                box.append(head, size);
+                layer.append(box);
+            });
+        },
         ibBoard() {
             if (!this.boards) return null;
             return this.boards.list.find(b => b.id === this.boards.active) || this.boards.list[0] || null;
@@ -958,6 +1197,8 @@
                 });
                 B('🖼 Picture', 'Add pictures (or paste / drop them)', async () => { const f = await pickFiles(true); this.ibAddFiles(f); });
                 B('🌿 From nodes', 'Add pictures from the flowchart\'s nodes (linked to them)', () => pickNodes(this, { photos: true, title: 'Pictures in the flowchart\'s nodes', onDone: async ns => this.boardAddItems(await this.ibFromNodes(ns)) }));
+                const all = (this.criteria || []).length > 0 && this.criteria.every(c => (board.frames || []).some(f => f.crit === c.id));
+                B(all ? '▭ ＋ Criterion border' : '▭ Criterion borders', all ? 'A new criterion, with its border' : 'A border for each criterion: pictures inside it go to its row in the morph matrix', () => this.boardAddFrames());
             }
             bar.append(el('span', { class: 'ib-sep' }));
             this.ibZoomButtons(bar, this._ibBoardCv);
@@ -1026,8 +1267,12 @@
                     before: () => app.ibBefore('board'),
                     addPic: it => app.ibAddPic(it),
                     changed: () => app.ibChanged(),
-                    back: (layer) => { if (app._ibOverview) app.boardOverview(layer); else if (!app.ibBoard() || !app.ibBoard().items.length) layer.append(el('div', { class: 'ib-empty', style: 'left:-260px;top:-60px;width:520px', html: app.ibBoard() ? '<b>Empty board</b><br>Paste or drop pictures, or use 🗒 Note, 🖼 Picture and 🌿 From nodes.<br>Double-click the canvas for a note.' : '<b>No boards yet</b><br>＋ Board makes one - or paste a picture to start.' })); },
-                    bounds: () => (app._ibOverview ? app._ibOverviewBounds : null),
+                    back: (layer) => { if (app._ibOverview) { app.boardOverview(layer); return; } app.boardFrames(layer); if (!app.ibBoard() || !(app.ibBoard().items.length || (app.ibBoard().frames || []).length)) layer.append(el('div', { class: 'ib-empty', style: 'left:-260px;top:-60px;width:520px', html: app.ibBoard() ? '<b>Empty board</b><br>Paste or drop pictures, or use 🗒 Note, 🖼 Picture and 🌿 From nodes.<br>Double-click the canvas for a note.' : '<b>No boards yet</b><br>＋ Board makes one - or paste a picture to start.' })); },
+                    bounds: () => {
+                        if (app._ibOverview) return app._ibOverviewBounds;
+                        const fr = (app.ibBoard() || {}).frames || [];
+                        return fr.length ? { x0: Math.min(...fr.map(f => f.x)) - 10, y0: Math.min(...fr.map(f => f.y)) - 10, x1: Math.max(...fr.map(f => f.x + f.w)) + 10, y1: Math.max(...fr.map(f => f.y + f.h)) + 10 } : null;
+                    },
                     dblBg: (p) => { if (app._ibOverview) { app.boardOverviewOpen(p); return; } app.boardAddItems([{ id: uid('it'), type: 'note', text: '', color: NOTE_COLORS[0], w: 220, h: 220, x: p.x, y: p.y }], p); setTimeout(() => { const b = app.ibBoard(); app._ibBoardCv.editNote(b.items[b.items.length - 1]); }, 30); },
                     bgTap: (p, e) => { if (app._ibOverview && e.pointerType !== 'mouse') app.boardOverviewOpen(p); },
                     onSel: () => app.renderBoardBar(),
@@ -1035,6 +1280,7 @@
                     onView: (v) => { const z = view.querySelector('.ib-zoom'); if (z) z.textContent = `${Math.round(v.k * 100)}%`; }
                 });
             }
+            this.vmBoardPut();
             this._ibBoardCv.render();
             const hint = view.querySelector('.ib-hint');
             if (hint) hint.textContent = this._ibOverview ? 'Double-click (tap) a board to open it' : 'Wheel / pinch zoom · drag to move · corner scales · top handle rotates · click a selected picture for full screen';
@@ -1142,7 +1388,7 @@
             const crit = (this.criteria || []).map(c => ({ id: c.id, name: c.name }));
             const known = new Set(crit.map(c => c.id));
             const items = this.vmorph ? this.vmorph.items : [];
-            if (items.some(it => !it.combo && !known.has(it.crit || ''))) crit.push({ id: '', name: 'Not in a criterion', loose: true });
+            if (items.some(it => !it.combo && !known.has(it.crit || ''))) crit.push({ id: '', name: (this.vmorph && this.vmorph.loose) || 'Not in a criterion', loose: true });
             return crit;
         },
         vmRowIndex(it) { const rows = this.vmRows(); const i = rows.findIndex(r => r.id === (it.crit || '')); return i < 0 ? rows.length - 1 : i; },
@@ -1314,7 +1560,15 @@
                         if (app._vmPick.has(it.id)) node.classList.add('ib-pick');
                         const c = app._vmCombo && app.vmorph && app.vmorph.combos.find(x => x.id === app._vmCombo);
                         if (c && c.picks.includes(it.id)) node.classList.add('ib-combo-hl');
+                        // On hover: this picture on the board, in its criterion's border.
+                        if (it.type === 'img' && !it.combo && (app.criteria || []).some(q => q.id === it.crit)) {
+                            const brd = el('button', { class: 'ib-brdbtn ib-ui', type: 'button', text: '🖼 Board', title: 'Show it on the idea board' });
+                            brd.addEventListener('pointerdown', e => e.stopPropagation());
+                            brd.addEventListener('click', (e) => { e.stopPropagation(); app.ibShowBoard(it.crit, it); });
+                            node.append(brd);
+                        }
                     },
+                    picking: () => Boolean(app._vmComboMode),
                     tap: (it) => {
                         if (app._vmComboMode && !it.combo) {
                             if (app._vmPick.has(it.id)) app._vmPick.delete(it.id); else app._vmPick.add(it.id);
@@ -1363,10 +1617,11 @@
             // The nodes under the criteria in the flowchart come across, then every
             // row is laid out.
             this.vmSyncCrit();
+            if (this.vmBoardSync()) { this.vmSyncCrit(); this.autosave(); }
             this.vmLayout();
             this._ibMorphCv.render();
             const hint = view.querySelector('.ib-hint');
-            if (hint) hint.textContent = this._vmPugh && !this._vmComboMode ? '🏆 Rank compares two at a time · click a score to type one · lowest total is best' : this._vmComboMode ? 'Tap pictures to pick them for the combination · then 💾 Save' : 'Click a row (or a combination) then paste pictures into it · drag to move · corner scales · top handle rotates';
+            if (hint) hint.textContent = this._vmPugh && !this._vmComboMode ? '🏆 Rank compares two at a time · click a score to type one · lowest total is best · Shift + click images to combine them' : this._vmComboMode ? 'Tap pictures to pick them for the combination · then 💾 Save' : 'Click a row (or a combination) then paste pictures into it · drag to move · corner scales · top handle rotates';
             if (first) this._ibMorphCv.fit();
         },
         // Each row: on its middle line, left to right in the order they sit,
@@ -1480,7 +1735,7 @@
             // Gone from the flowchart: gone from the matrix.
             for (let i = v.items.length - 1; i >= 0; i--) {
                 const it = v.items[i];
-                if (it.cnode && !idx.has(it.cnode)) { v.items.splice(i, 1); have.delete(it.cnode); changed = true; }
+                if (it.cnode && !idx.has(it.cnode)) { this.vmBoardOut([it]); v.items.splice(i, 1); have.delete(it.cnode); changed = true; }
             }
             const rows = this.vmRows();
             idx.forEach((e, id) => {
@@ -1637,10 +1892,20 @@
             this._ibDrawDone = done;
             this.openDrawingOverlay(null, null);
         },
+        // The row of what's in no criterion: a name of its own (empty: the usual one).
+        vmRenameLoose() {
+            const n = prompt('Name of this row', this.vmorph.loose || 'Not in a criterion');
+            if (n === null) return;
+            this.ibBefore('morph');
+            if (n.trim() && n.trim() !== 'Not in a criterion') this.vmorph.loose = n.trim(); else delete this.vmorph.loose;
+            this.ibChanged();
+            this.renderMorphView();
+        },
         morphRenameAt(p) {
             if (p.x > LABEL_W || p.y > this.vmRowsEnd()) return;
             const rows = this.vmRows();
             const r = rows[Math.floor(p.y / ROW_H)];
+            if (r && r.loose) { this.vmRenameLoose(); return; }
             const c = r && (this.criteria || []).find(x => x.id === r.id);
             if (!c) return;
             const n = prompt('Criterion', c.name);
@@ -1722,6 +1987,19 @@
             });
             return el('div', { class: `ib-th ib-th-combo${cls ? ` ${cls}` : ''}` }, parts.length ? grid : null, el('div', { class: 'ib-th-text', text: c.name }));
         },
+        // An idea's image in the Pugh matrix picked for a combination (Shift + click,
+        // or a click in Combinations mode). A combination: all its pictures.
+        vmPickIdea(it, shift) {
+            const ids = it.picks ? it.picks.filter(id => this.vmorph.items.some(x => x.id === id)) : [it.id];
+            if (!ids.length) { this.showNotification('That combination has no pictures to pick.'); return; }
+            if (!this._vmComboMode) { this._vmPick.clear(); this._vmEditCombo = null; this._vmComboMode = true; }
+            const on = !ids.every(id => this._vmPick.has(id));
+            ids.forEach((id) => { if (on) this._vmPick.add(id); else this._vmPick.delete(id); });
+            // The last one unpicked: done with it.
+            if (shift && !this._vmPick.size && !this._vmEditCombo) this._vmComboMode = false;
+            if (this._ibMorphCv) this._ibMorphCv.sel.clear();
+            this.renderMorphView();
+        },
         vmThumb(it, cls) {
             if (it.picks) return this.vmComboThumb(it, cls);
             const t = el('div', { class: `ib-th${it.type === 'note' ? ' ib-th-note' : ''}${cls ? ` ${cls}` : ''}` });
@@ -1782,7 +2060,14 @@
                 const f = button(el('button', { class: 'ib-btn ib-ui', type: 'button', text: '⇥ Fold', title: 'Fold this idea away (not ranked while folded)' }));
                 f.addEventListener('click', (e) => { e.stopPropagation(); this.vmFold([it], true); });
                 foldBtns[k] = f;
-                head.append(overCol(box('ib-pugh-fold col', LABEL_W + k * PUGH_COL, 0, PUGH_COL, PUGH_HEAD, f, this.vmThumb(it)), k));
+                const ids = it.picks ? it.picks.filter(id => this.vmorph.items.some(x => x.id === id)) : [it.id];
+                const picked = this._vmComboMode && ids.length && ids.every(id => this._vmPick.has(id));
+                const th = this.vmThumb(it, `ib-th-idea${this._vmComboMode ? ' picking' : ''}${picked ? ' picked' : ''}`);
+                th.title = this._vmComboMode ? 'Click to pick it for the combination' : 'Shift + click to pick it for a combination';
+                const picks = e => e.button === 0 && (e.shiftKey || this._vmComboMode);
+                th.addEventListener('pointerdown', (e) => { if (picks(e)) { e.stopPropagation(); e.preventDefault(); } });
+                th.addEventListener('click', (e) => { if (picks(e)) { e.stopPropagation(); this.vmPickIdea(it, e.shiftKey); } });
+                head.append(overCol(box('ib-pugh-fold col', LABEL_W + k * PUGH_COL, 0, PUGH_COL, PUGH_HEAD, f, th), k));
             });
             frame.append(head);
             // The criterion each idea comes from (a combination: its pictures' ones).
@@ -2125,7 +2410,7 @@
             rows.forEach((r, i) => {
                 const y = i * ROW_H;
                 const on = !this._vmCombo && this._vmTarget === r.id;
-                const band = el('div', { class: `ib-row${i % 2 ? ' alt' : ''}${on ? ' on' : ''}`, style: `left:0;top:${y}px;width:${W}px;height:${ROW_H}px` });
+                const band = el('div', { class: `ib-row${i % 2 ? ' alt' : ''}${r.loose ? ' loose' : ''}${on ? ' on' : ''}`, style: `left:0;top:${y}px;width:${W}px;height:${ROW_H}px` });
                 layer.append(band);
                 const lab = el('div', { class: `ib-rowlabel${r.loose ? ' loose' : ''}`, style: `left:0;top:${y}px;width:${LABEL_W}px;height:${ROW_H}px` }, el('span', { text: r.name || '(no name)' }));
                 // Shown while the mouse is over the row (always on touch screens).
@@ -2137,7 +2422,14 @@
                 tools.addEventListener('pointerdown', e => e.stopPropagation());
                 const crit = el('button', { class: 'ib-btn ib-rowadd', type: 'button', text: '＋ criterion', title: `New criterion below "${r.name}"` });
                 crit.addEventListener('click', (e) => { e.stopPropagation(); this.vmAddCriterion(r.id); });
-                if (!r.loose) { tools.append(add, go, crit); lab.append(tools); }
+                const brd = el('button', { class: 'ib-btn ib-rowadd', type: 'button', text: '🖼 Board', title: `Show "${r.name}" on the idea board` });
+                brd.addEventListener('click', (e) => { e.stopPropagation(); this.ibShowBoard(r.id); });
+                if (!r.loose) { tools.append(add, go, brd, crit); lab.append(tools); } else {
+                    const ren = el('button', { class: 'ib-btn ib-rowadd', type: 'button', text: '✎ Rename', title: 'Give this row another name' });
+                    ren.addEventListener('click', (e) => { e.stopPropagation(); this.vmRenameLoose(); });
+                    tools.append(ren);
+                    lab.append(tools);
+                }
                 // An empty square with ＋ after the row's last picture (on hover).
                 let end = LABEL_W;
                 (vm ? vm.items : []).forEach((it) => {
@@ -2276,6 +2568,20 @@
         // The cards being ranked follow the flowchart's edits.
         if (this._vmRank) { clearTimeout(this._vmRankTimer); this._vmRankTimer = setTimeout(() => { if (this._vmRank) this._vmRank.sync(); }, 60); }
         return r;
+    });
+    // ⤢ Reset view: whatever is showing, all of it fitted on the screen.
+    wrap('resetView', function (orig, args) {
+        if (this._ibMode) { const cv = this._ibMode === 'board' ? this._ibBoardCv : this._ibMorphCv; if (cv) cv.fit(); return undefined; }
+        if (this._kanbanMode) {
+            const view = document.getElementById('kanban-view');
+            const sc = view && (view.querySelector('.kb-rows') || view.querySelector('.kb-board'));
+            if (sc) sc.scrollTo({ left: 0, top: 0, behavior: 'smooth' });
+            if (view) view.querySelectorAll('.kb-cell').forEach((c) => { c.scrollTop = 0; });
+            return undefined;
+        }
+        if (this._ganttMode && typeof this.fitGantt === 'function') return this.fitGantt();
+        if (this._vmRank) { this.vmRankFocus(this._vmRank.critId); return undefined; }
+        return orig.apply(this, args);
     });
     wrap('loadFlowchartFromList', function (orig, args) {
         const before = this.currentSlotIndex;
