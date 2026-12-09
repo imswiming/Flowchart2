@@ -1182,7 +1182,8 @@
                             }
                             const ri = clamp(Math.floor(it.y / ROW_H), 0, Math.max(0, rows.length - 1));
                             if (rows[ri]) it.crit = rows[ri].id;
-                            it.y = clamp(it.y, ri * ROW_H + 30, (ri + 1) * ROW_H - 30);
+                            // Snapped to the middle of its row.
+                            it.y = ri * ROW_H + ROW_H / 2;
                             it.x = Math.max(LABEL_W + 20, it.x);
                         });
                     },
@@ -1204,6 +1205,8 @@
                     onView: (v) => { const z = view.querySelector('.ib-zoom'); if (z) z.textContent = `${Math.round(v.k * 100)}%`; }
                 });
             }
+            // Every picture in the matrix sits on the middle line of its row.
+            (this.vmorph ? this.vmorph.items : []).forEach((it) => { if (!it.combo) it.y = this.vmRowIndex(it) * ROW_H + ROW_H / 2; });
             this._ibMorphCv.render();
             const hint = view.querySelector('.ib-hint');
             if (hint) hint.textContent = this._vmComboMode ? 'Tap pictures to pick them for the combination · then 💾 Save' : 'Click a row (or a combination) then paste pictures into it · drag to move · corner scales · top handle rotates';
