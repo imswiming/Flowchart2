@@ -57,6 +57,8 @@
     const LABEL_W = 280;   // the criteria column
     const COMBO_H = 480;   // a combination's frame
     const COMBO_GAP = 50;
+    const ROW_GAP = 30;    // between pictures in a morph row, edge to edge
+    const VM_HOST = 'vm-host'; // the criteria option holding nodes made in the matrix
 
     // ----- Pictures -----
     // Big pictures are scaled down (longest side 1600px) so the flowchart stays
@@ -112,6 +114,10 @@
         if (typeof it.nodeId === 'string' && it.nodeId) o.nodeId = it.nodeId;
         if (typeof it.crit === 'string') o.crit = it.crit;
         if (typeof it.combo === 'string' && it.combo) o.combo = it.combo;
+        // A node written under a criterion in the flowchart (its _vmId).
+        if (typeof it.cnode === 'string' && it.cnode) o.cnode = it.cnode;
+        // A text box's picture, shown above its text.
+        if (o.type === 'note' && typeof it.pic === 'string' && it.pic) o.pic = it.pic;
         if (it.z) o.z = num(it.z, 0);
         return o;
     };
@@ -201,9 +207,21 @@
                 } else {
                     node.style.background = it.color || NOTE_COLORS[0];
                     if (String(it.color).toLowerCase() === '#ffffff') node.classList.add('ib-textbox');
+                    // A picture above the text.
+                    if (it.pic) {
+                        node.classList.add('ib-haspic');
+                        const ps = cfg.srcOf ? cfg.srcOf(it.pic) : it.pic;
+                        node.append(el('div', { class: 'ib-note-pic' }, ps ? el('img', { src: ps, draggable: 'false', alt: '' }) : null));
+                    }
                     node.append(el('div', { class: 'ib-note-text', text: it.text || '' }));
+                    if (cfg.addPic && !cfg.readOnly) {
+                        const b = el('button', { class: 'ib-picbtn ib-ui', type: 'button', text: it.pic ? '🖼' : '＋🖼', title: it.pic ? 'Change the picture' : 'Add a picture above the text' });
+                        b.addEventListener('pointerdown', e => e.stopPropagation());
+                        b.addEventListener('click', (e) => { e.stopPropagation(); cfg.addPic(it); });
+                        node.append(b);
+                    }
                 }
-                if (it.nodeId) node.append(el('div', { class: 'ib-linkdot', title: 'Linked to a flowchart node', text: '🔗' }));
+                if (it.nodeId || it.cnode) node.append(el('div', { class: 'ib-linkdot', title: 'Linked to a flowchart node', text: '🔗' }));
                 if (sel.has(it.id) && sel.size === 1 && !cfg.readOnly) {
                     node.append(el('div', { class: 'ib-h ib-h-scale', title: 'Drag to scale' }), el('div', { class: 'ib-h ib-h-rot', title: 'Drag to rotate (Shift: 15° steps)' }));
                 }
@@ -419,7 +437,7 @@
             t.addEventListener('blur', () => {
                 t.contentEditable = 'false';
                 const text = t.innerText.replace(/\n$/, '');
-                if (text !== (it.text || '')) { cfg.before(); it.text = text; cfg.changed(); }
+                if (text !== (it.text || '')) { cfg.before(); it.text = text; if (cfg.noteEdited) cfg.noteEdited(it); cfg.changed(); }
                 api.render();
             }, { once: true });
         };
@@ -575,8 +593,10 @@
                 name: typeof c.name === 'string' ? c.name : 'Combination',
                 picks: Array.isArray(c.picks) ? c.picks.filter(p => typeof p === 'string') : []
             }));
-            if (!items.length && !combos.length) return null;
-            return { items, combos };
+            // Criterion nodes taken out of the matrix by hand (not brought back).
+            const skip = Array.isArray(raw.skip) ? raw.skip.filter(s => typeof s === 'string') : [];
+            if (!items.length && !combos.length && !skip.length) return null;
+            return skip.length ? { items, combos, skip } : { items, combos };
         },
 
         // ----- Switching views -----
@@ -786,19 +806,31 @@
             const sel = cv.selected();
             if (!sel.length) return;
             this.ibBefore(this._ibMode);
-            const copies = sel.map(x => Object.assign(deep(x), { id: uid('it'), x: x.x + 30, y: x.y + 30 }));
+            const copies = sel.map(x => { const c = Object.assign(deep(x), { id: uid('it'), x: x.x + 30, y: x.y + 30 }); delete c.cnode; return c; });
             const arr = cv.items();
             copies.forEach(c => arr.push(c));
             this.ibChanged();
             cv.select(copies.map(c => c.id));
         },
         ibDelete(cv) {
-            const ids = new Set(cv.selected().map(x => x.id));
+            const sel = cv.selected();
+            const ids = new Set(sel.map(x => x.id));
             if (!ids.size) return;
             this.ibBefore(this._ibMode);
             const arr = cv.items();
             for (let i = arr.length - 1; i >= 0; i--) if (ids.has(arr[i].id)) arr.splice(i, 1);
-            if (this._ibMode === 'morph' && this.vmorph) this.vmorph.combos.forEach((c) => { c.picks = c.picks.filter(p => !ids.has(p)); });
+            if (this._ibMode === 'morph' && this.vmorph) {
+                this.vmorph.combos.forEach((c) => { c.picks = c.picks.filter(p => !ids.has(p)); });
+                // A node from the flowchart taken out here stays out (it stays in the flowchart).
+                // One made here goes from the flowchart too.
+                const idx = this.vmCritIndex();
+                const gone = [];
+                sel.filter(x => x.cnode).forEach((x) => {
+                    const e = idx.get(x.cnode);
+                    if (e && e.host && e.host.id === VM_HOST) { const at = e.arr.indexOf(e.node); if (at >= 0) e.arr.splice(at, 1); } else gone.push(x.cnode);
+                });
+                if (gone.length) this.vmorph.skip = Array.from(new Set([...(this.vmorph.skip || []), ...gone]));
+            }
             ids.forEach(id => this._vmPick && this._vmPick.delete(id));
             this.ibChanged();
             cv.select([]);
@@ -965,6 +997,7 @@
                     setPos: (it, x, y) => { it.x = x; it.y = y; },
                     srcOf: s => app.ibSrc(s),
                     before: () => app.ibBefore('board'),
+                    addPic: it => app.ibAddPic(it),
                     changed: () => app.ibChanged(),
                     back: (layer) => { if (app._ibOverview) app.boardOverview(layer); else if (!app.ibBoard() || !app.ibBoard().items.length) layer.append(el('div', { class: 'ib-empty', style: 'left:-260px;top:-60px;width:520px', html: app.ibBoard() ? '<b>Empty board</b><br>Paste or drop pictures, or use 🗒 Note, 🖼 Picture and 🌿 From nodes.<br>Double-click the canvas for a note.' : '<b>No boards yet</b><br>＋ Board makes one - or paste a picture to start.' })); },
                     bounds: () => (app._ibOverview ? app._ibOverviewBounds : null),
@@ -1212,7 +1245,10 @@
                     setPos: (it, x, y) => { it.x = x; it.y = it.combo ? y - comboY(it.combo) : y; },
                     srcOf: s => app.ibSrc(s),
                     before: () => app.ibBefore('morph'),
-                    changed: () => app.ibChanged(),
+                    // Rows laid out again before the canvas redraws.
+                    changed: () => { app.vmLayout(); app.ibChanged(); },
+                    addPic: it => app.ibAddPic(it),
+                    noteEdited: it => app.vmCritWriteBack(it),
                     back: layer => app.morphBack(layer),
                     bounds: () => { const vm = app.vmorph; const n = vm ? vm.combos.length : 0; return { x0: -20, y0: -80, x1: app.vmWidth(), y1: app.vmCombosTop() + 60 + n * (COMBO_H + COMBO_GAP) }; },
                     decorate: (it, node) => {
@@ -1239,10 +1275,11 @@
                                 return;
                             }
                             const ri = clamp(Math.floor(it.y / ROW_H), 0, Math.max(0, rows.length - 1));
-                            if (rows[ri]) it.crit = rows[ri].id;
-                            // Snapped to the middle of its row.
+                            if (rows[ri] && !rows[ri].loose) it.crit = rows[ri].id;
+                            // A node from the flowchart moves to that criterion there too.
+                            if (it.cnode) app.vmCritWriteBack(it);
+                            // Snapped to the middle of its row (the spacing: vmLayout).
                             it.y = ri * ROW_H + ROW_H / 2;
-                            it.x = Math.max(LABEL_W + 20, it.x);
                         });
                     },
                     bgTap: (p) => {
@@ -1264,12 +1301,190 @@
                     onView: (v) => { const z = view.querySelector('.ib-zoom'); if (z) z.textContent = `${Math.round(v.k * 100)}%`; }
                 });
             }
-            // Every picture in the matrix sits on the middle line of its row.
-            (this.vmorph ? this.vmorph.items : []).forEach((it) => { if (!it.combo) it.y = this.vmRowIndex(it) * ROW_H + ROW_H / 2; });
+            // The nodes under the criteria in the flowchart come across, then every
+            // row is laid out.
+            this.vmSyncCrit();
+            this.vmLayout();
             this._ibMorphCv.render();
             const hint = view.querySelector('.ib-hint');
             if (hint) hint.textContent = this._vmComboMode ? 'Tap pictures to pick them for the combination · then 💾 Save' : 'Click a row (or a combination) then paste pictures into it · drag to move · corner scales · top handle rotates';
             if (first) this._ibMorphCv.fit();
+        },
+        // Each row: on its middle line, left to right in the order they sit,
+        // the same gap between one's edge and the next (a rotated one counts by
+        // the box around it).
+        vmLayout() {
+            const vm = this.vmorph;
+            if (!vm) return;
+            const rows = new Map();
+            vm.items.forEach((it) => {
+                if (it.combo) return;
+                const ri = this.vmRowIndex(it);
+                if (!rows.has(ri)) rows.set(ri, []);
+                rows.get(ri).push(it);
+            });
+            rows.forEach((list, ri) => {
+                list.sort((a, b) => a.x - b.x);
+                let x = LABEL_W + ROW_GAP;
+                list.forEach((it) => {
+                    const r = (it.r || 0) * Math.PI / 180;
+                    const bw = Math.abs(it.w * Math.cos(r)) + Math.abs(it.h * Math.sin(r));
+                    it.x = x + bw / 2;
+                    it.y = ri * ROW_H + ROW_H / 2;
+                    x += bw + ROW_GAP;
+                });
+            });
+        },
+        // ----- Nodes written under the criteria in the flowchart -----
+        // Every node directly under a criterion (host._crit[criterion id], see
+        // criteria.js), by its _vmId (given here; kept when saved).
+        vmCritIndex() {
+            const out = new Map();
+            const crits = this.criteria || [];
+            if (!crits.length) return out;
+            const add = (host) => {
+                const c = host && host._crit;
+                if (!c || typeof c !== 'object') return;
+                crits.forEach((cr) => {
+                    const arr = c[cr.id];
+                    if (!Array.isArray(arr)) return;
+                    arr.forEach((n) => {
+                        if (!n || typeof n !== 'object') return;
+                        const name = String(n.name || '').replace(/<[^>]*>/g, '').replace(/\s*\(Simplify\?\)\s*$/, '').trim();
+                        if (!name && !n._nodePhotoUrl) return;
+                        if (!n._vmId) n._vmId = uid('vm');
+                        out.set(n._vmId, { node: n, host, crit: cr.id, arr, name });
+                    });
+                });
+            };
+            const walk = (n) => {
+                if (!n || typeof n !== 'object' || n._critG || n._critId || n._colViewId) return;
+                add(n);
+                const kids = n._critOn ? n._critSaved : n._kbColView ? n._kbColSaved : n.children;
+                (Array.isArray(kids) ? kids : []).forEach(walk);
+            };
+            walk(this.rootData);
+            (this.criteriaOptions || []).forEach(add);
+            return out;
+        },
+        // The matrix follows them: a text box for a node with text (its picture
+        // above the text if it has one), a picture for a picture-only node. True
+        // if anything changed.
+        // A picture or text box made in a criterion's row becomes a node under
+        // that criterion in the flowchart (kept under a "Morph matrix" option,
+        // which shows under every criterion there).
+        vmCritCreate() {
+            const vm = this.vmorph;
+            const crits = new Set((this.criteria || []).map(c => c.id));
+            const fresh = vm ? vm.items.filter(it => !it.combo && !it.cnode && crits.has(it.crit)) : [];
+            if (!fresh.length) return;
+            if (!Array.isArray(this.criteriaOptions)) this.criteriaOptions = [];
+            let host = this.criteriaOptions.find(o => o && o.id === VM_HOST);
+            if (!host) { host = { id: VM_HOST, name: 'Morph matrix', color: '#00a67e', _crit: {} }; this.criteriaOptions.push(host); }
+            if (!host._crit || typeof host._crit !== 'object') host._crit = {};
+            fresh.forEach((it) => {
+                const text = it.type === 'note' ? String(it.text || '').trim() : String(it.label || it.name || '').trim();
+                const photo = it.type === 'img' ? it.src : it.pic;
+                if (!text && !photo) return;
+                const node = { name: text, color: '#0074d9', children: [], _vmId: uid('vm') };
+                if (photo) node._nodePhotoUrl = photo;
+                if (!Array.isArray(host._crit[it.crit])) host._crit[it.crit] = [];
+                host._crit[it.crit].push(node);
+                it.cnode = node._vmId;
+            });
+        },
+        vmSyncCrit() {
+            this.vmCritCreate();
+            const idx = this.vmCritIndex();
+            const vm = this.vmorph;
+            if (!idx.size && !(vm && vm.items.some(it => it.cnode))) return false;
+            const v = this.vmEnsure();
+            const skip = new Set(v.skip || []);
+            let changed = false;
+            const have = new Map();
+            v.items.forEach((it) => { if (it.cnode) have.set(it.cnode, it); });
+            // Gone from the flowchart: gone from the matrix.
+            for (let i = v.items.length - 1; i >= 0; i--) {
+                const it = v.items[i];
+                if (it.cnode && !idx.has(it.cnode)) { v.items.splice(i, 1); have.delete(it.cnode); changed = true; }
+            }
+            const rows = this.vmRows();
+            idx.forEach((e, id) => {
+                if (skip.has(id)) return;
+                const photo = e.node._nodePhotoUrl && !String(e.node._nodePhotoUrl).startsWith('@img:') ? e.node._nodePhotoUrl : '';
+                let it = have.get(id);
+                if (!it) {
+                    const ri = Math.max(0, rows.findIndex(r => r.id === e.crit));
+                    const inRow = v.items.filter(x => !x.combo && this.vmRowIndex(x) === ri);
+                    const x0 = Math.max(LABEL_W + 40, ...inRow.map(x => x.x + x.w / 2 + 24));
+                    it = e.name
+                        ? { id: uid('it'), type: 'note', text: e.name, color: '#ffffff', w: 200, h: photo ? 200 : 120, cnode: id, crit: e.crit }
+                        : { id: uid('it'), type: 'img', src: photo, w: 200, h: 200, cnode: id, crit: e.crit };
+                    if (it.type === 'note' && photo) it.pic = photo;
+                    it.x = x0 + it.w / 2;
+                    it.y = ri * ROW_H + ROW_H / 2;
+                    v.items.push(it);
+                    changed = true;
+                    return;
+                }
+                // The flowchart's edits come across.
+                if (it.crit !== e.crit) { it.crit = e.crit; changed = true; }
+                if (it.type === 'note') {
+                    if (e.name && it.text !== e.name) { it.text = e.name; changed = true; }
+                    if (photo && it.pic !== photo) { it.pic = photo; changed = true; }
+                } else if (photo && it.src !== photo) { it.src = photo; changed = true; }
+            });
+            if (changed) this.autosave();
+            return changed;
+        },
+        // ... and the matrix's edits go to the node: its text, its picture, and
+        // the criterion it's under (moved to another row).
+        vmCritWriteBack(it) {
+            if (!it || !it.cnode) return;
+            const e = this.vmCritIndex().get(it.cnode);
+            if (!e) return;
+            if (it.type === 'note' && typeof it.text === 'string' && it.text.trim()) e.node.name = it.text.trim();
+            if (it.type === 'note' && it.pic) { e.node._nodePhotoUrl = it.pic; e.node._nodePhotoIsDrawing = false; }
+            if (it.crit && it.crit !== e.crit && (this.criteria || []).some(c => c.id === it.crit)) {
+                const at = e.arr.indexOf(e.node);
+                if (at >= 0) e.arr.splice(at, 1);
+                if (!e.host._crit[it.crit] || !Array.isArray(e.host._crit[it.crit])) e.host._crit[it.crit] = [];
+                e.host._crit[it.crit].push(e.node);
+            }
+        },
+        // A picture above a text box's text.
+        async ibAddPic(it) {
+            const f = await pickFiles(false);
+            const got = await this.ibImagesFrom(f);
+            if (!got.length) return;
+            this.ibSetPic(it, got[0].src);
+        },
+        ibSetPic(it, src) {
+            const kind = this._ibMode;
+            this.ibBefore(kind);
+            const had = !!it.pic;
+            it.pic = src;
+            // Room for the picture above the text.
+            if (!had) it.h = Math.max(it.h, it.w * 0.75 + it.h);
+            if (kind === 'morph') this.vmCritWriteBack(it);
+            this.ibChanged();
+            this.renderIdeaView();
+        },
+        ibShowCritNode(vmId) {
+            if (this._ibMode) this.toggleIdeaView(this._ibMode, false, true);
+            this.renderFlowchart(this.rootData);
+            const find = () => (typeof d3 !== 'undefined' ? d3.select('#flowchart').selectAll('g.node').data().find(d => d && d.data && d.data._vmId === vmId) : null);
+            let d = find();
+            if (!d) {
+                const path = [];
+                const walk = (n, trail) => { if (!n || typeof n !== 'object') return false; if (n._vmId === vmId) { path.push(...trail); return true; } return (n.children || []).some(c => walk(c, [...trail, n])); };
+                walk(this.rootData, []);
+                path.forEach((n) => { n._collapsed = false; });
+                this.renderFlowchart(this.rootData);
+                d = find();
+            }
+            if (!d) { this.showNotification('That node isn\'t shown in the flowchart.'); return; }
+            setTimeout(() => { if (typeof this.critFocusNode === 'function') this.critFocusNode(d.data); }, 60);
         },
         // A criterion's node in the flowchart (the global criteria group).
         ibShowCriterion(id) {
@@ -1374,7 +1589,25 @@
                 go.addEventListener('click', (e) => { e.stopPropagation(); this.ibShowCriterion(r.id); });
                 tools.addEventListener('pointerdown', e => e.stopPropagation());
                 if (!r.loose) { tools.append(add, go); lab.append(tools); }
-                const hov = on2 => lab.classList.toggle('hov', on2);
+                // An empty square with ＋ after the row's last picture (on hover).
+                let end = LABEL_W;
+                (vm ? vm.items : []).forEach((it) => {
+                    if (it.combo || this.vmRowIndex(it) !== i) return;
+                    const rr = (it.r || 0) * Math.PI / 180;
+                    end = Math.max(end, it.x + (Math.abs(it.w * Math.cos(rr)) + Math.abs(it.h * Math.sin(rr))) / 2);
+                });
+                const S = 160;
+                const slot = el('div', { class: 'ib-rowslot ib-ui', title: `Add to "${r.name}"`, style: `left:${end + ROW_GAP}px;top:${y + (ROW_H - S) / 2}px;width:${S}px;height:${S}px`, text: '＋' });
+                slot.addEventListener('pointerdown', e => e.stopPropagation());
+                slot.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    this._vmTarget = r.id; this._vmCombo = null;
+                    this.ibInsertMenu(e, { x: end + ROW_GAP + S / 2, y: y + ROW_H / 2 });
+                });
+                if (!r.loose) layer.append(slot);
+                const hov = (on2) => { lab.classList.toggle('hov', on2); slot.classList.toggle('hov', on2); };
+                slot.addEventListener('mouseenter', () => hov(true));
+                slot.addEventListener('mouseleave', () => hov(false));
                 [band, lab].forEach((x) => { x.addEventListener('mouseenter', () => hov(true)); x.addEventListener('mouseleave', () => hov(false)); });
                 layer.append(lab);
             });

@@ -112,6 +112,8 @@
         if (Array.isArray(n._links) && n._links.length) o._links = n._links;
         if (n._nodePhotoUrl) o._nodePhotoUrl = n._nodePhotoUrl;
         if (n._nodePhotoUrl && n._nodePhotoIsDrawing) o._nodePhotoIsDrawing = true;
+        // Its place in the visual morph matrix (ideaboard.js).
+        if (typeof n._vmId === 'string' && n._vmId) o._vmId = n._vmId;
         if (kids.length) o.children = kids;
         return o;
     };
