@@ -402,6 +402,7 @@ const NODE_BTN_ICONS = {
     P: { title: 'Delete, keeping its children', tone: 'red', text: '✂️' },
     H: { title: 'Highlight the node (yellow outline) - again to take it off', tone: 'yellow', text: '🖍️' },
     '🔗': { title: 'Links and files', text: '🔗' },
+    '📝': { title: 'Edit the notes of this card', text: '📝' },
     '📷': { title: 'Picture from the clipboard', text: '📷' },
     '🎨': { title: 'Drawing', text: '🎨' },
     '🎯': { title: 'Criteria view', tone: 'yellow', text: '🎯' },
@@ -5882,40 +5883,7 @@ class FlowchartViewer {
     // otherwise the mobile toggle button would vanish since there'd be nothing left
     // to toggle to. Notes has no active flag of its own since it's always visible
     // alongside whichever view is open.
-    // Phone: where the cursor was in each note when Notes was closed, so
-    // reopening Notes goes back there.
-    rememberNotesPlace() {
-        const editor = this.notesEditor;
-        const ref = editor && editor._noteTabRef;
-        if (!ref || editor.state === 'destroyed') return;
-        try {
-            const pos = editor.model.document.selection.getFirstPosition();
-            if (!this._notesLastPlace) this._notesLastPlace = {};
-            this._notesLastPlace[ref.scope + ':' + ref.tabId] = pos.path.slice();
-        } catch (e) { /* nowhere to remember */ }
-    }
-
-    restoreNotesPlace() {
-        const tryIt = (left) => {
-            const editor = this.notesEditor;
-            const ref = editor && editor._noteTabRef;
-            const path = ref && this._notesLastPlace && this._notesLastPlace[ref.scope + ':' + ref.tabId];
-            if (!path) { if (left > 0) setTimeout(() => tryIt(left - 1), 150); return; }
-            try {
-                const root = editor.model.document.getRoot();
-                const pos = editor.model.createPositionFromPath(root, path);
-                editor.model.change(w => w.setSelection(pos));
-                const block = pos.parent && pos.parent.is('element') ? pos.parent : null;
-                const viewEl = block && editor.editing.mapper.toViewElement(block);
-                const dom = viewEl && editor.editing.view.domConverter.mapViewToDom(viewEl);
-                if (dom) { dom.scrollIntoView({ block: 'center' }); this.keepNotesHardLeft(dom); }
-            } catch (e) { /* the note changed - start at the top */ }
-        };
-        setTimeout(() => tryIt(10), 120);
-    }
-
     hideReflectionPanel() {
-        if (window.matchMedia('(max-width: 600px)').matches) this.rememberNotesPlace();
         if (this._leftPanelMode === 'pugh') {
             this._pughPanelActive = false;
         } else if (this._leftPanelMode === 'morph') {
@@ -6670,7 +6638,6 @@ class FlowchartViewer {
     openNotesPanel() {
         this._notesTabActive = true;
         this.switchLeftPanelMode('notes');
-        if (window.matchMedia('(max-width: 600px)').matches) this.restoreNotesPlace();
     }
 
     switchLeftPanelMode(mode) {
@@ -7813,8 +7780,11 @@ class FlowchartViewer {
         // (Not again while the note stays open - that would move the cursor under you.)
         const firstTime = !entry.caretRestored;
         if (entry.editor) entry.caretRestored = true;
-        if (switching || firstTime) this.restoreNoteCaret(entry, firstTime);
-        if (switching && !firstTime) this.restoreNotesScroll(entry);
+        // (A note never clicked into has no such place: scrolled as it was left.)
+        if (switching || firstTime) {
+            const found = this.restoreNoteCaret(entry, true);
+            if (!found && switching && !firstTime) this.restoreNotesScroll(entry);
+        }
         this.updateNotesTitleControls();
         this.trimEmbeddedEditors();
         this.schedulePrewarm();
@@ -7828,27 +7798,53 @@ class FlowchartViewer {
 
     saveNoteCaret(entry, editor) {
         try {
-            const path = editor.model.document.selection.getFirstPosition().path.slice();
+            const pos = editor.model.document.selection.getFirstPosition();
             const all = JSON.parse(localStorage.getItem('notes-caret') || '{}') || {};
-            all[this.noteCaretKey(entry)] = { path, at: Date.now() };
+            // (The line's own words too: lines may be added above it meanwhile.)
+            all[this.noteCaretKey(entry)] = { path: pos.path.slice(), line: this.noteLineText(pos.parent), at: Date.now() };
             const keep = Object.entries(all).sort((a, b) => b[1].at - a[1].at).slice(0, 200);
             localStorage.setItem('notes-caret', JSON.stringify(Object.fromEntries(keep)));
         } catch (e) { /* not kept */ }
     }
 
+    noteLineText(block) {
+        let t = '';
+        if (block && block.is('element')) for (const ch of block.getChildren()) if (ch.is('$text')) t += ch.data;
+        return t.slice(0, 120);
+    }
+
+    // The saved place, or (the note having changed) the nearest line with the same words.
+    noteCaretPosition(ed, saved) {
+        const root = ed.model.document.getRoot();
+        let pos = null;
+        try { pos = ed.model.createPositionFromPath(root, saved.path); } catch (e) { pos = null; }
+        if (!saved.line || (pos && this.noteLineText(pos.parent) === saved.line)) return pos;
+        let best = null;
+        Array.from(root.getChildren()).forEach((b, i) => {
+            if (this.noteLineText(b) !== saved.line) return;
+            const d = Math.abs(i - saved.path[0]);
+            if (!best || d < best.d) best = { b, d };
+        });
+        if (!best) return pos;
+        const last = saved.path[saved.path.length - 1];
+        return ed.model.createPositionAt(best.b, Math.min(last, best.b.maxOffset));
+    }
+
     restoreNoteCaret(entry, scroll) {
         const ed = entry && entry.editor;
-        if (!ed) return;
+        if (!ed) return false;
         let saved = null;
         try { saved = (JSON.parse(localStorage.getItem('notes-caret') || '{}') || {})[this.noteCaretKey(entry)]; } catch (e) { saved = null; }
-        if (!saved || !Array.isArray(saved.path)) return;
+        if (!saved || !Array.isArray(saved.path)) return false;
         try {
             entry.applying = true;
-            ed.model.change(w => w.setSelection(ed.model.createPositionFromPath(ed.model.document.getRoot(), saved.path)));
-        } catch (e) { return; /* the note changed - not there any more */ } finally { entry.applying = false; }
-        if (!scroll) return;
+            const at = this.noteCaretPosition(ed, saved);
+            if (!at) return false;
+            ed.model.change(w => w.setSelection(at));
+        } catch (e) { return false; /* the note changed - not there any more */ } finally { entry.applying = false; }
+        if (!scroll) return true;
         // Scrolled to that place once the note is on screen.
-        requestAnimationFrame(() => {
+        setTimeout(() => {
             try {
                 const pos = ed.model.document.selection.getFirstPosition();
                 const viewPos = ed.editing.mapper.toViewPosition(pos);
@@ -7857,7 +7853,8 @@ class FlowchartViewer {
                 const el = node && (node.nodeType === 1 ? node : node.parentElement);
                 if (el && el.scrollIntoView) el.scrollIntoView({ block: 'center' });
             } catch (e) { /* stays where it is */ }
-        });
+        }, 0);
+        return true;
     }
 
     // Where each note was scrolled to, so coming back to it shows the same place.
@@ -7939,7 +7936,7 @@ class FlowchartViewer {
             try {
                 ed.model.change(w => w.setSelection(ed.model.createPositionFromPath(ed.model.document.getRoot(), path)));
             } catch (err) { /* the text got shorter - leave the caret where it landed */ }
-        }
+        } else this.restoreNoteCaret(entry, false);
     }
 
     refreshEmbeddedEditors() {
@@ -8144,7 +8141,12 @@ class FlowchartViewer {
             editor.model.document.selection.on('change:range', () => {
                 if (entry.applying || !editor.ui.focusTracker.isFocused) return;
                 clearTimeout(caretTimer);
-                caretTimer = setTimeout(() => this.saveNoteCaret(entry, editor), 400);
+                entry.caretMoved = true;
+                caretTimer = setTimeout(() => {
+                    if (!entry.caretMoved || editor.state === 'destroyed') return;
+                    entry.caretMoved = false;
+                    this.saveNoteCaret(entry, editor);
+                }, 400);
             });
             this.wireNotesEditorFeedback(editor, true);
 
@@ -8896,63 +8898,7 @@ class FlowchartViewer {
         });
     }
 
-    // ----- Search inside the open note -----
-    // A small bar under the toolbar: matches are marked in the text; Enter /
-    // ↓ goes to the next, Shift+Enter / ↑ the previous, Esc closes.
-    openNotesSearch() {
-        const { editor } = this.getActiveNotesTarget();
-        if (!editor || !editor.commands.get('find')) { this.showNotification('Search needs the note open.'); return; }
-        let bar = document.getElementById('notes-search-bar');
-        if (bar) { bar.querySelector('input').focus(); return; }
-        bar = document.createElement('div');
-        bar.id = 'notes-search-bar';
-        const input = document.createElement('input');
-        input.type = 'search';
-        input.placeholder = 'Search this note';
-        const count = document.createElement('span');
-        count.className = 'notes-search-count';
-        const mk = (text, title, fn) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = text; b.title = title; b.addEventListener('mousedown', e => e.preventDefault()); b.addEventListener('click', fn); return b; };
-        const state = () => { try { return editor.plugins.get('FindAndReplaceEditing').state; } catch (e) { return null; } };
-        const show = () => {
-            const st = state();
-            const n = st ? st.results.length : 0;
-            const cur = st && st.highlightedResult ? Array.from(st.results).indexOf(st.highlightedResult) + 1 : 0;
-            count.textContent = input.value ? (n ? `${cur || 1} / ${n}` : 'No matches') : '';
-            const res = st && st.highlightedResult;
-            if (res && res.marker) {
-                const range = res.marker.getRange();
-                const viewRange = editor.editing.mapper.toViewRange(range);
-                const dom = editor.editing.view.domConverter.viewRangeToDom(viewRange);
-                const el = dom && dom.startContainer && (dom.startContainer.nodeType === 1 ? dom.startContainer : dom.startContainer.parentElement);
-                if (el && el.scrollIntoView) { el.scrollIntoView({ block: 'center' }); if (this.keepNotesHardLeft) this.keepNotesHardLeft(el); }
-            }
-        };
-        let t = null;
-        // A search marks every match in the note, which is slow on a phone: there it
-        // waits until typing pauses, and for two letters at least.
-        const phone = window.matchMedia('(max-width: 600px), (pointer: coarse)').matches;
-        input.addEventListener('input', () => {
-            clearTimeout(t);
-            t = setTimeout(() => {
-                const q = input.value;
-                // (Two letters at least, everywhere: one letter matches almost everything.)
-                if (q && q.trim().length >= 2) editor.execute('find', q, { matchCase: false, wholeWords: false });
-                else { const st = state(); if (st) st.clear(editor.model); }
-                show();
-            }, phone ? 600 : 400);
-        });
-        const step = (dir) => { if (!input.value) return; editor.execute(dir > 0 ? 'findNext' : 'findPrevious'); show(); };
-        const close = () => { const st = state(); if (st) st.clear(editor.model); bar.remove(); };
-        input.addEventListener('keydown', (e) => {
-            if (e.key === 'Enter') { e.preventDefault(); step(e.shiftKey ? -1 : 1); }
-            if (e.key === 'Escape') { e.preventDefault(); close(); }
-        });
-        bar.append(input, count, mk('↑', 'Previous (Shift+Enter)', () => step(-1)), mk('↓', 'Next (Enter)', () => step(1)), mk('✕', 'Close (Esc)', close));
-        const toolbar = document.querySelector('.notes-toolbar-row');
-        if (toolbar && toolbar.parentNode) toolbar.parentNode.insertBefore(bar, toolbar.nextSibling);
-        else document.body.append(bar);
-        setTimeout(() => input.focus(), 0);
-    }
+    // (Search in the notes: notetools.js.)
 
     toggleNotesSubtitle() {
         const { editor } = this.getActiveNotesTarget();
@@ -9436,6 +9382,9 @@ class FlowchartViewer {
                                 e.preventDefault();
                                 e.stopPropagation();
                             });
+                            // Dragged to another place in the note (notetools.js).
+                            const dragApp = getApp();
+                            if (dragApp && typeof dragApp.wireNoteMediaDrag === 'function') dragApp.wireNoteMediaDrag(editor, domElement);
                             domElement.addEventListener('pointerdown', (e) => e.stopPropagation());
                             domElement.addEventListener('click', (e) => {
                                 e.preventDefault();
@@ -10282,7 +10231,18 @@ class FlowchartViewer {
     wireNotesClipboardMemory(editor) {
         // Whitespace is ignored altogether: the editor and a phone keyboard put different
         // line breaks and spaces between lines (and none at all between nested bullets).
-        const norm = (t) => String(t || '').replace(/\s+/g, '');
+        // (Only letters and digits count: bullets, tick boxes and picture marks come and go too.)
+        const norm = (t) => String(t || '').replace(/\[\[(?:image|drawing):[^\]]*\]\]/g, '').replace(/[^\p{L}\p{N}]+/gu, '');
+        const same = (clip, plain) => {
+            if (!clip) return false;
+            if (plain === clip.plain || (clip.text && plain === clip.text)) return true;
+            // A long one that lost or gained a little at an end on the way.
+            return [clip.plain, clip.text].some(c => c && c.length > 40 && plain.length > 40
+                && Math.min(c.length, plain.length) / Math.max(c.length, plain.length) > 0.9 && (c.includes(plain) || plain.includes(c)));
+        };
+        // Kept over a reload as well (a phone often reloads the page in between).
+        const CLIP_KEY = 'notes-last-copy';
+        if (!this._notesClip) { try { this._notesClip = JSON.parse(localStorage.getItem(CLIP_KEY) || 'null'); } catch (e) { this._notesClip = null; } }
         const root = editor.editing.view.getDomRoot();
         if (root) {
             const remember = (e) => {
@@ -10295,46 +10255,89 @@ class FlowchartViewer {
                 const plain = norm(dt.getData('text/plain'));
                 let html = dt.getData('text/html');
                 let blocks = null;
+                let text = '';
                 try {
                     const sel = editor.model.document.selection;
-                    html = editor.data.stringify(editor.model.getSelectedContent(sel)) || html;
+                    const content = editor.model.getSelectedContent(sel);
+                    html = editor.data.stringify(content) || html;
+                    for (const it of editor.model.createRangeIn(content).getItems()) if (it.is('$textProxy')) text += it.data;
+                    text = norm(text);
                     blocks = Array.from(sel.getSelectedBlocks()).map(b => ({
                         list: b.hasAttribute('listItemId'),
                         indent: b.getAttribute('listIndent') || 0,
                         extra: b.getAttribute('noteExtraIndent') || 0
                     }));
                 } catch (err) { /* the clipboard's version */ }
-                if (html && (plain.length || /\[\[(image|drawing):/.test(html))) this._notesClip = { html, plain, blocks, at: Date.now() };
+                if (html && (plain.length || /\[\[(image|drawing):/.test(html))) {
+                    this._notesClip = { html, plain, text, blocks, at: Date.now() };
+                    try {
+                        const j = JSON.stringify(this._notesClip);
+                        if (j.length < 300000) localStorage.setItem(CLIP_KEY, j); else localStorage.removeItem(CLIP_KEY);
+                    } catch (err) { /* this page only */ }
+                }
             };
             root.addEventListener('copy', remember);
             root.addEventListener('cut', remember);
         }
+        // Several lines: put in as lines of their own, the first at the indent of the
+        // line they're pasted on and the others as far in from it as they were. (False:
+        // not lines - pasted into the line as usual.)
+        const pasteLines = (kids, want) => {
+            const m = editor.model;
+            const sel = m.document.selection;
+            if (kids.length < 2 || !kids.every(k => k.is('element') && (m.schema.isBlock(k) || m.schema.isObject(k)))) return false;
+            const deep = k => (k.hasAttribute('listItemId') ? (k.getAttribute('listIndent') || 0) + (k.getAttribute('noteExtraIndent') || 0) : 0);
+            const given = want && want.length === kids.length ? want : null;
+            const level = i => (given && given[i].list ? given[i].indent + given[i].extra : deep(kids[i]));
+            let done = false;
+            m.change((w) => {
+                if (!sel.isCollapsed) m.deleteContent(sel);
+                const pos = sel.getFirstPosition();
+                const block = pos.parent;
+                if (!block.is('element') || !m.schema.isBlock(block) || !kids.every(k => m.schema.checkChild(block.parent, k.name))) return;
+                const first = kids.findIndex(k => k.hasAttribute('listItemId'));
+                const shift = first >= 0 ? deep(block) - level(first) : 0;
+                const empty = block.isEmpty;
+                let ref = block;
+                let side = 'after';
+                if (!empty && pos.isAtStart) side = 'before';
+                else if (!empty && !pos.isAtEnd) w.split(pos);
+                const above = side === 'before' || empty ? block.previousSibling : block;
+                let prev = above && above.is('element') && above.hasAttribute('listItemId') ? above.getAttribute('listIndent') || 0 : -1;
+                const ids = new Map();
+                kids.forEach((k, i) => {
+                    const c = w.cloneElement(k);
+                    if (c.hasAttribute('listItemId')) {
+                        const old = c.getAttribute('listItemId');
+                        if (!ids.has(old)) ids.set(old, 'e' + Date.now().toString(36) + Math.random().toString(36).slice(2, 9));
+                        w.setAttribute('listItemId', ids.get(old), c);
+                        const total = Math.max(0, level(i) + shift);
+                        const inList = Math.min(total, prev + 1);
+                        w.setAttribute('listIndent', inList, c);
+                        // Deeper than the list allows under the line above: shown as extra indent.
+                        if (total > inList) w.setAttribute('noteExtraIndent', total - inList, c);
+                        else w.removeAttribute('noteExtraIndent', c);
+                        prev = inList;
+                    } else prev = -1;
+                    w.insert(c, ref, side);
+                    ref = c;
+                    side = 'after';
+                });
+                if (empty) w.remove(block);
+                if (m.schema.checkChild(ref, '$text')) w.setSelection(ref, 'end'); else w.setSelection(ref, 'on');
+                done = true;
+            });
+            return done;
+        };
         const insertRemembered = (plainText, minLen = 6) => {
             const clip = this._notesClip;
-            if (!clip || norm(plainText) !== clip.plain) return false;
+            if (!same(clip, norm(plainText))) return false;
             // (Only pictures / drawings copied: no text to match, so it must be recent.)
             const picsOnly = clip.plain === '' && /\[\[(image|drawing):/.test(clip.html) && Date.now() - clip.at < 10 * 60000;
             if (norm(plainText).length < minLen && !picsOnly) return false;
             const view = editor.data.processor.toView(clip.html);
             const model = editor.data.toModel(view);
-            editor.model.change((writer) => {
-                const range = editor.model.insertContent(model);
-                // Each line back at the indent it was copied at (not shifted to
-                // where it was pasted) - when the lines line up one to one.
-                const want = clip.blocks;
-                if (!want || !range) return;
-                const got = [];
-                for (const item of range.getItems({ shallow: false })) {
-                    if (item.is('element') && editor.model.schema.isBlock(item) && !got.includes(item)) got.push(item);
-                }
-                if (got.length !== want.length) return;
-                got.forEach((b, i) => {
-                    const w = want[i];
-                    if (w.list && b.hasAttribute('listItemId')) writer.setAttribute('listIndent', w.indent, b);
-                    if (w.extra) writer.setAttribute('noteExtraIndent', w.extra, b);
-                    else if (b.hasAttribute('noteExtraIndent')) writer.removeAttribute('noteExtraIndent', b);
-                });
-            });
+            if (!pasteLines(Array.from(model.getChildren()), clip.blocks)) editor.model.insertContent(model);
             return true;
         };
         // A paste of what was copied here (with or without formatting): exactly as copied.
@@ -10342,8 +10345,9 @@ class FlowchartViewer {
             const dt = data.dataTransfer;
             if (!dt) return;
             // (Pictures pasted from outside go through handleNotesPaste.)
-            if (dt.files && dt.files.length) return;
-            if (insertRemembered(dt.getData('text/plain'), 1)) {
+            const plain = dt.getData('text/plain');
+            if (dt.files && dt.files.length && !norm(plain)) return;
+            if (insertRemembered(plain, 1)) {
                 evt.stop();
                 if (data.preventDefault) data.preventDefault();
             }
@@ -10382,6 +10386,19 @@ class FlowchartViewer {
         editor.editing.view.document.on('delete', (evt, data) => {
             if (data.direction !== 'backward') return;
             const sel = editor.model.document.selection;
+            const picked = sel.getSelectedElement();
+            if (picked && picked.is('element', 'horizontalLine')) {
+                // The divider itself is selected (clicked, or arrowed onto).
+                data.preventDefault();
+                evt.stop();
+                editor.model.change((w) => {
+                    const p = w.createElement('paragraph');
+                    w.insert(p, picked, 'after');
+                    w.setSelection(p, 0);
+                    w.remove(picked);
+                });
+                return;
+            }
             if (!sel.isCollapsed) return;
             const pos = sel.getFirstPosition();
             if (!pos.isAtStart) return;
@@ -10392,7 +10409,7 @@ class FlowchartViewer {
             data.preventDefault();
             evt.stop();
             editor.model.change(w => w.remove(prev));
-        }, { priority: 'high' });
+        }, { priority: 'highest', context: '$capture' }); // (before the editor's own, which only selects the divider)
     }
 
     wireNotesEditorFeedback(editor, isEmbedded) {
@@ -14329,6 +14346,7 @@ class FlowchartViewer {
         }
 
         this.applyPrimaryAxisSpacing(root, primarySpacing);
+        if (typeof this.critHideGroup === 'function') this.critHideGroup(root);
 
         if (this.orientation === 'LR') {
             root.each(node => {
@@ -14341,7 +14359,7 @@ class FlowchartViewer {
         const cornerRadius = 10;
         const linkGroup = g.append('g')
             .selectAll('path')
-            .data(root.links())
+            .data(root.links().filter(l => !l.source._hidden && !l.target._hidden))
             .enter()
             .append('path')
             .attr('class', 'link')
@@ -14467,7 +14485,7 @@ class FlowchartViewer {
         // stub sitting further along the same row/column, whichever one happened to
         // come later in root.descendants() would visually cover the other, and empty
         // stubs shouldn't be able to obscure a real node passing behind them.
-        const orderedDescendants = root.descendants().slice().sort((a, b) =>
+        const orderedDescendants = root.descendants().filter(d => !d._hidden).sort((a, b) =>
             (this.isEmptyIndentedNode(a) ? 0 : 1) - (this.isEmptyIndentedNode(b) ? 0 : 1)
         );
 
@@ -15067,6 +15085,11 @@ class FlowchartViewer {
         if (typeof self.nodeLinkButton === 'function') {
             const lb = self.nodeLinkButton(targetDatum);
             if (lb) deleteRowBtns.push(lb);
+        }
+        // Phone: a card's notes, opened at this card (kanban.js).
+        if (typeof self.nodeNotesButton === 'function' && window.matchMedia('(max-width: 600px)').matches) {
+            const nb = self.nodeNotesButton(targetDatum);
+            if (nb) deleteRowBtns.unshift(nb);
         }
         if (typeof self.criteriaRowButton === 'function') {
             const b = self.criteriaRowButton(targetDatum);

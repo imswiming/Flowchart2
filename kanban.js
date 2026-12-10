@@ -3102,6 +3102,22 @@
             return panelOpen && this._activeNotesScope === 'chart' && this.getActiveNotesTabId('chart') === k.notesTabId;
         },
 
+        // A card's node (or a checklist item / bullet under it): the button to its notes.
+        nodeNotesButton(d) {
+            if (!this.kanban) return null;
+            for (let n = d; n && n.data; n = n.parent) {
+                const card = n.data._kanban && this.kbCard(n.data._kanban);
+                if (card) return { label: '📝', activate: () => {
+                    if (this.nodeBeingEdited && typeof this.hideNodeEditPopup === 'function') this.hideNodeEditPopup(true);
+                    if (typeof this.deselectNode === 'function') this.deselectNode(); // (its strip of tools would cover the notes)
+                    if (typeof this.removeNodeToolsStrip === 'function') this.removeNodeToolsStrip();
+                    this._kbSelected = card.id;
+                    this.openKbCardNotes(card.id, { focus: true, force: true });
+                } };
+            }
+            return null;
+        },
+
         // The board's notes: a card's own (the one asked for, else the selected
         // one, else the last one shown, else the first).
         openKanbanNotes(cardId) {

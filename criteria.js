@@ -193,6 +193,33 @@
             return out;
         },
 
+        // The node holding the criteria isn't drawn: they stand in the top row by
+        // themselves. Their branches move up a level into its place, and to the side
+        // as far as it takes to stay clear of the rest. (Before the axes are swapped
+        // for left-right: x is across, y is down the levels.)
+        critHideGroup(root) {
+            const g = root.descendants().find(d => d.data && d.data._critG === 'g');
+            if (!g) return;
+            g._hidden = true;
+            const own = g.descendants().filter(d => d !== g);
+            if (!own.length) return;
+            const up = g.children[0].y - g.y;
+            own.forEach((d) => { d.y -= up; });
+            const mine = new Set(own.concat(g));
+            const lr = this.orientation === 'LR';
+            const half = d => (lr ? this.lrNodeSpacing / 2 : (d._boxWidth || this.NODE_WIDTH) / 2 + (this.tbHorizontalSpacing - this.NODE_WIDTH) / 2);
+            const top = d => d.y - (lr ? this.NODE_WIDTH / 2 : (d._topExtent != null ? d._topExtent : 15));
+            const bottom = d => d.y + (lr ? this.NODE_WIDTH / 2 : (d._bottomExtent != null ? d._bottomExtent : 15));
+            let need = 0;
+            root.descendants().forEach((o) => {
+                if (mine.has(o)) return;
+                own.forEach((d) => { if (top(d) < bottom(o) && bottom(d) > top(o)) need = Math.max(need, o.x + half(o) + half(d) - d.x); });
+            });
+            if (need) own.forEach((d) => { d.x += need; });
+            g.x = g.children[0].x;
+            g.y = g.children[0].y;
+        },
+
         critGlobalBuild() {
             const root = this.rootData;
             if (!root || typeof root !== 'object' || this._critView) return;
@@ -249,6 +276,8 @@
                 critNodes.splice(i < 0 ? critNodes.length : i, 0, x);
             });
             G.group.children = critNodes;
+            // It isn't drawn, so it can't stay folded.
+            delete G.group._collapsed;
             // The top row keeps its "+" (before the group).
             const last = rest[rest.length - 1];
             if (!last || !(this.isPlaceholderNodeData(last) || !(last.name || '').trim())) rest.push(this.createPlaceholderNode());
@@ -350,14 +379,19 @@
         },
 
         // ----- The criteria as a note -----
-        // A "🎯 Criteria" note tab: each criterion a Title, under it a bullet for
+        // A "🎯 Global criteria" note tab: each criterion a Title, under it a bullet for
         // every node with something under that criterion, and that as bullets
         // under it (like the flowchart). Written from the flowchart - not to type in.
         critUpdateNotesTab() {
             if (this._critView || this._bakPreview || !Array.isArray(this.notesTabs)) return;
-            const NAME = '🎯 Criteria';
+            const NAME = '🎯 Global criteria';
             let tab = this.notesTabs.find(t => t && t.name === NAME);
             if (!this.criteria || !this.criteria.length) return;
+            // (What it was called before.)
+            if (!tab) {
+                tab = this.notesTabs.find(t => t && t.name === '🎯 Criteria' && /Written from the flowchart's criteria/.test(t.content || ''));
+                if (tab) { tab.name = NAME; try { this.renderNotesTabBar(); } catch (e) { /* drawn with the notes */ } }
+            }
             if (!tab) {
                 if (typeof this.getDefaultNotesTab !== 'function') return;
                 tab = this.getDefaultNotesTab(NAME);
@@ -369,8 +403,9 @@
             const t = this.getActiveNotesTarget && this.getActiveNotesTarget();
             if (t && t.tabId === tab.id && t.editor && t.editor.ui.focusTracker.isFocused) return;
             const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-            const live = arr => (Array.isArray(arr) ? arr : []).filter(x => x && !this.isPlaceholderNodeData(x) && plainName(x.name).trim());
-            const list = arr => (live(arr).length ? `<ul>${live(arr).map(x => `<li>${esc(plainName(x.name).trim())}${list(x.children)}</li>`).join('')}</ul>` : '');
+            const live = arr => (Array.isArray(arr) ? arr : []).filter(x => x && (!this.isPlaceholderNodeData(x) && plainName(x.name).trim() || x._nodePhotoUrl));
+            const bullets = arr => live(arr).map(x => `<li>${esc(plainName(x.name).trim() || '(picture)')}${list(x.children)}</li>`).join('');
+            const list = arr => (live(arr).length ? `<ul>${bullets(arr)}</ul>` : '');
             const hosts = [];
             const walk = (n) => {
                 if (!n || typeof n !== 'object' || n._critG || n._critId) return;
@@ -382,7 +417,8 @@
             (this.criteriaOptions || []).forEach((o) => { if (o && (o.name || '').trim()) hosts.push(o); });
             const html = this.criteria.map((c) => {
                 const items = hosts.filter(h => live(h._crit && h._crit[c.id]).length || (this.criteriaOptions || []).includes(h))
-                    .map(h => `<li>${esc(plainName(h.name).trim() || '(no name)')}${list(h._crit && h._crit[c.id])}</li>`).join('');
+                    // (Ideas from the morph matrix go straight under the criterion.)
+                    .map(h => (h.id === 'vm-host' ? bullets(h._crit && h._crit[c.id]) : `<li>${esc(plainName(h.name).trim() || '(no name)')}${list(h._crit && h._crit[c.id])}</li>`)).join('');
                 return `<h4>${esc(c.name)}</h4>${items ? `<ul>${items}</ul>` : '<p>(nothing under it yet)</p>'}`;
             }).join('') + '<p><i>Written from the flowchart\'s criteria - edit them there.</i></p>';
             if (tab.content === html) return;
@@ -1320,6 +1356,18 @@
             return origAddNodeToPugh.call(this, kind, ...rest);
         };
     }
+
+    // + beside a criterion that has been drawn again since it was clicked: the one
+    // there now, so that the new one lands next to it.
+    const origAddSibling = proto.addSiblingNode;
+    proto.addSiblingNode = function (d, direction) {
+        const c = d && d.data;
+        if (c && c._critG === 'c' && d.parent && !(d.parent.data.children || []).includes(c)) {
+            const live = d3.selectAll('#flowchart g.node').data().find(x => x && x.data._critG === 'c' && x.data._critId === c._critId);
+            if (live) d = live;
+        }
+        return origAddSibling.call(this, d, direction);
+    };
 
     // Every redraw: edits made in the view go back into the real tree first,
     // and the picked nodes / banner are shown again.
