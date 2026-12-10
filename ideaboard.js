@@ -416,18 +416,21 @@
         host.addEventListener('pointerup', up);
         host.addEventListener('pointercancel', up);
         host.addEventListener('wheel', (e) => {
-            if (e.target.closest('.ib-ui')) return;
-            e.preventDefault();
-            // Mouse wheel and trackpad pinch (ctrlKey) zoom; trackpad scrolling pans.
-            const mouse = e.deltaMode !== 0 || (Math.abs(e.deltaY) >= 40 && e.deltaX === 0 && Number.isInteger(e.deltaY));
-            if (e.ctrlKey || mouse) {
-                const d = e.deltaMode === 1 ? e.deltaY * 30 : e.deltaY;
-                zoomAt(e.clientX, e.clientY, Math.exp(-d * (e.ctrlKey ? 0.01 : 0.0018)));
-            } else {
-                v.x -= e.deltaX;
-                v.y -= e.deltaY;
-                apply();
+            // Something that scrolls by itself under the mouse keeps its scrolling.
+            for (let n = e.target; n && n !== host; n = n.parentElement) {
+                if (n.scrollHeight > n.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(n).overflowY)) return;
             }
+            e.preventDefault();
+            // The wheel zooms at the mouse, whatever steps it sends (as in the
+            // flowchart); Shift + wheel or a sideways scroll moves across.
+            const unit = e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 400 : 1;
+            const dx = e.deltaX * unit, dy = e.deltaY * unit;
+            if (!e.ctrlKey && (e.shiftKey || Math.abs(dx) > Math.abs(dy))) {
+                v.x -= dx || dy;
+                apply();
+                return;
+            }
+            zoomAt(e.clientX, e.clientY, Math.exp(-clamp(dy * (e.ctrlKey ? 0.01 : 0.0018), -0.5, 0.5)));
         }, { passive: false });
         host.addEventListener('contextmenu', (e) => {
             if (e.target.closest('.ib-ui, [contenteditable="true"]') || !cfg.contextMenu || cfg.readOnly) return;
@@ -633,8 +636,10 @@
             const out = Array.isArray(raw.out) ? raw.out.filter(s => typeof s === 'string') : [];
             // The name given to the row of what's in no criterion.
             const loose = typeof raw.loose === 'string' ? raw.loose.trim() : '';
-            if (!items.length && !combos.length && !skip.length && !out.length && !loose) return null;
-            return Object.assign({ items, combos }, loose ? { loose } : null, skip.length ? { skip } : null, out.length ? { out } : null);
+            // The Pugh matrix's weights, by criterion.
+            const ws = raw.weights && typeof raw.weights === 'object' ? Object.entries(raw.weights).filter(([, n]) => Number.isFinite(n) && n >= 0) : [];
+            if (!items.length && !combos.length && !skip.length && !out.length && !loose && !ws.length) return null;
+            return Object.assign({ items, combos }, loose ? { loose } : null, ws.length ? { weights: Object.fromEntries(ws) } : null, skip.length ? { skip } : null, out.length ? { out } : null);
         },
 
         // ----- Switching views -----
@@ -1926,24 +1931,46 @@
         // One Pugh matrix, under the combinations: every criterion is a
         // row, every idea in the morph matrix (picture, drawing, text box) is a
         // column, the totals are underneath. Scores are ranks (1 = best, the lowest total
-        // wins), kept on the idea as it.scores[criterion id]. No weights. The
+        // wins), kept on the idea as it.scores[criterion id], each times the
+        // criterion's weight (vmorph.weights[criterion id], 1 if not set). The
         // best total goes to the left, in the morph rows too.
         vmRowItems(critId) {
             return (this.vmorph ? this.vmorph.items : []).filter(it => !it.combo && it.crit === critId).sort((a, b) => a.x - b.x);
         },
         vmScore(it, critId) { const s = it.scores && it.scores[critId]; return Number.isFinite(s) ? s : null; },
+        vmWeight(critId) { const n = this.vmorph && this.vmorph.weights && this.vmorph.weights[critId]; return Number.isFinite(n) && n >= 0 ? n : 1; },
+        vmSetWeight(critId, n) {
+            this.ibBefore('morph');
+            const ws = Object.assign({}, this.vmEnsure().weights);
+            if (n === 1) delete ws[critId]; else ws[critId] = n;
+            if (Object.keys(ws).length) this.vmorph.weights = ws; else delete this.vmorph.weights;
+            this.vmReorder();
+            this.ibChanged();
+            this.renderMorphView();
+        },
+        // The morph rows take the Pugh matrix's order.
+        vmReorder() {
+            this.vmIdeas().forEach((it, i) => { if (!it.picks) it.x = LABEL_W + i; });
+            this.vmLayout();
+        },
         vmTotal(it) {
             const others = this.criteria || [];
-            const got = others.map(c => this.vmScore(it, c.id)).filter(s => s !== null);
-            return { sum: got.reduce((a, b) => a + b, 0), n: got.length, of: others.length, full: others.length > 0 && got.length === others.length };
+            const got = others.map(c => ({ s: this.vmScore(it, c.id), w: this.vmWeight(c.id) })).filter(e => e.s !== null);
+            const sum = got.reduce((a, e) => a + e.s * e.w, 0);
+            const ws = got.reduce((a, e) => a + e.w, 0);
+            return { sum: Math.round(sum * 1000) / 1000, avg: ws ? sum / ws : null, n: got.length, of: others.length, full: others.length > 0 && got.length === others.length };
         },
-        // Every idea, left to right: lowest total first, then the ones not fully
-        // scored, as they are in the morph matrix, then the folded ones.
+        // Every idea, best on the left: lowest total first, then the ones not fully
+        // scored by their average so far, then the unscored, then the folded ones.
         vmIdeas() {
             const list = (this.vmorph ? this.vmorph.items : []).filter(it => !it.combo).map(it => ({ it, x: it.x, row: this.vmRowIndex(it), t: this.vmTotal(it) }));
             // Every combination is an idea too.
             (this.vmorph ? this.vmorph.combos : []).forEach((c, i) => { list.push({ it: c, x: i, row: 1e6, t: this.vmTotal(c) }); });
-            const full = (a, b) => (a.t.full && b.t.full ? a.t.sum - b.t.sum : (b.t.full ? 1 : 0) - (a.t.full ? 1 : 0));
+            const full = (a, b) => {
+                if (a.t.full || b.t.full) return a.t.full && b.t.full ? a.t.sum - b.t.sum : a.t.full ? -1 : 1;
+                if (a.t.avg === null || b.t.avg === null) return (a.t.avg === null ? 1 : 0) - (b.t.avg === null ? 1 : 0);
+                return a.t.avg - b.t.avg;
+            };
             return list.sort((a, b) => (a.it.fold ? 1 : 0) - (b.it.fold ? 1 : 0) || full(a, b) || a.row - b.row || a.x - b.x).map(e => e.it);
         },
         // Folded ideas are left out: not ranked, no total.
@@ -1962,9 +1989,7 @@
                 if (scores[it.id] === null) delete s[critId]; else s[critId] = scores[it.id];
                 if (Object.keys(s).length) it.scores = s; else delete it.scores;
             });
-            // The morph rows take the same order.
-            this.vmIdeas().forEach((it, i) => { if (!it.picks) it.x = LABEL_W + i; });
-            this.vmLayout();
+            this.vmReorder();
             this.ibChanged();
             this.renderMorphView();
         },
@@ -2093,10 +2118,20 @@
                 const rank = button(el('button', { class: 'ib-btn ib-rowadd ib-ui', type: 'button', text: '🏆 Rank', title: `Compare the ideas two at a time on "${c.name}"` }));
                 rank.addEventListener('click', (e) => { e.stopPropagation(); this.vmRankOpen(c.id); });
                 if (ideas.length < 2) { rank.disabled = true; rank.title = 'Needs at least two ideas'; }
-                const addCrit = button(el('button', { class: 'ib-btn ib-rowadd ib-pugh-add ib-ui', type: 'button', text: '＋ criterion', title: `New criterion below "${c.name}": a row here, in the morph matrix and in the flowchart` }));
+                const addCrit = button(el('button', { class: 'ib-btn ib-rowadd ib-pugh-add ib-ui', type: 'button', text: '＋', 'aria-label': 'New criterion', title: `New criterion below "${c.name}": a row here, in the morph matrix and in the flowchart` }));
                 addCrit.addEventListener('click', (e) => { e.stopPropagation(); this.vmAddCriterion(c.id); });
+                const wt = this.vmWeight(c.id);
+                const weigh = button(el('button', { class: `ib-btn ib-rowadd ib-ui${wt !== 1 ? ' ib-on' : ''}`, type: 'button', text: `Weight ${wt}`, title: `How much "${c.name}" counts: its scores are multiplied by this` }));
+                weigh.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    const v = prompt(`Weight of "${c.name}" (1 = normal, 2 = counts double, 0 = not counted)`, String(wt));
+                    if (v === null) return;
+                    const n = v.trim() ? Number(v.trim().replace(',', '.')) : 1;
+                    if (!Number.isFinite(n) || n < 0) { this.showNotification('A weight is a number, 0 or more.'); return; }
+                    this.vmSetWeight(c.id, n);
+                });
                 frame.append(box('ib-row', 0, y, TW, PUGH_ROW));
-                frame.append(box('ib-rowlabel', 0, y, LABEL_W, PUGH_ROW, el('span', { text: c.name || '(no name)' }), el('div', { class: 'ib-pugh-tools' }, rank, addCrit)));
+                frame.append(box('ib-rowlabel', 0, y, LABEL_W, PUGH_ROW, el('span', { text: c.name || '(no name)' }), el('div', { class: 'ib-pugh-tools' }, rank, weigh, addCrit)));
                 ideas.forEach((it, k) => {
                     const x = LABEL_W + k * PUGH_COL;
                     const s = this.vmScore(it, c.id);
@@ -2109,7 +2144,7 @@
                         this.vmSetScores(c.id, { [it.id]: v.trim() ? +v : null });
                     });
                     const own = home[k].has(c.id);
-                    const cell = box(`ib-pugh-cell${own ? ' own' : ''}`, x, y, PUGH_COL, PUGH_ROW, chip);
+                    const cell = box(`ib-pugh-cell${own ? ' own' : ''}`, x, y, PUGH_COL, PUGH_ROW, chip, wt !== 1 && s !== null ? el('small', { text: `×${wt} = ${Math.round(s * wt * 100) / 100}` }) : null);
                     if (own) cell.title = `This idea comes from "${c.name}"`;
                     frame.append(overCol(cell, k));
                 });
@@ -2132,11 +2167,17 @@
             const full = totals.filter(t => t.full).map(t => t.sum);
             const top = full.length > 1 ? Math.min(...full) : null;
             frame.append(box('ib-pugh-totlabel', 0, ty, LABEL_W, PUGH_TOT, 'Total'));
+            // 1st, 2nd... (level ones share a place).
+            const placeOf = (t) => {
+                const n = 1 + full.filter(x => x < t.sum).length;
+                const d = n % 100 > 10 && n % 100 < 14 ? 0 : n % 10;
+                return `${full.filter(x => x === t.sum).length > 1 ? '=' : ''}${n}${['th', 'st', 'nd', 'rd'][d] || 'th'}`;
+            };
             totals.forEach((t, k) => {
                 const win = t.full && t.sum === top;
                 frame.append(overCol(box(`ib-pugh-tot${win ? ' best' : ''}${t.full ? '' : ' part'}`, LABEL_W + k * PUGH_COL, ty, PUGH_COL, PUGH_TOT,
                     el('b', { text: t.n ? String(Math.round(t.sum * 100) / 100) : '–' }),
-                    t.full ? null : el('small', { text: t.of ? `${t.n} of ${t.of} scored` : 'needs another criterion' })), k));
+                    t.full ? el('small', { text: placeOf(t) }) : el('small', { text: t.of ? `${t.n} of ${t.of} scored` : 'needs another criterion' })), k));
             });
             layer.append(frame);
             // A new criterion at the bottom.

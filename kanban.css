@@ -624,8 +624,9 @@ body.kb-card-notes .nt-card-check { display: inline-flex !important; }
 :is(#notes-editor-wrap, .notes-editor-wrap-el) .ck.ck-content p.kb-nc-labhead { margin-top: 16px !important; font-size: 13px !important; color: inherit; }
 
 /* A highlighted card, and its button. */
-.kb-card.highlighted { box-shadow: 0 0 0 2px #e2b203; } /* outline only, no fill */
-.kb-card.highlighted.selected { box-shadow: 0 0 0 2px #e2b203, 0 0 0 4px var(--kb-blue); }
+.kb-card.highlighted { box-shadow: 0 0 0 4px #e2b203; } /* outline only, no fill */
+.kb-card.highlighted.selected { box-shadow: 0 0 0 4px #e2b203, 0 0 0 6px var(--kb-blue); }
+.kb-lk-thumb { width: 34px; height: 26px; object-fit: cover; border-radius: 3px; vertical-align: middle; margin-right: 6px; }
 .kb-hl-btn { display: none; }
 .kb-card.selected .kb-hl-btn, .kb-card.highlighted .kb-hl-btn { display: inline-block; }
 

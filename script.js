@@ -3144,7 +3144,11 @@ class FlowchartViewer {
                 if (parsed.fastNoteLast && typeof parsed.fastNoteLast === 'object' && !Array.isArray(parsed.fastNoteLast)) {
                     Object.keys(parsed.fastNoteLast).forEach((k) => {
                         const v = parsed.fastNoteLast[k];
-                        if (v && typeof v.tab === 'string' && typeof v.heading === 'string') this.fastNoteLast[k] = { tab: v.tab, heading: v.heading, at: Number(v.at) || 0 };
+                        if (v && typeof v.tab === 'string' && typeof v.heading === 'string') {
+                            this.fastNoteLast[k] = { tab: v.tab, heading: v.heading, at: Number(v.at) || 0 };
+                            // The quick notes added last, one under the other (fastnote.js).
+                            if (Array.isArray(v.lines)) Object.assign(this.fastNoteLast[k], { n: Number(v.n) || 0, lines: v.lines.filter(x => typeof x === 'string') });
+                        }
                     });
                 }
                 this.events = typeof this.sanitizeEvents === 'function' ? this.sanitizeEvents(parsed.events) : [];

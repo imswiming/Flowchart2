@@ -168,7 +168,45 @@
         } catch (e) { /* not kept */ }
     };
 
-    // Puts the text in the tab, at the end of the heading's part (or the note's end).
+    // ----- Where a quick note goes -----
+    // The first one goes to the top of the part, the next ones under each other, in
+    // the order they were made - until something else is written in that part: then
+    // the next one starts at the top again. What was added last is kept with the
+    // flowchart (fastNoteLast['run|...']), so it is the same on every device.
+    const unitText = (n) => {
+        if (n.tagName !== 'LI') return clean(n.textContent);
+        const c = n.cloneNode(true);
+        c.querySelectorAll('ul, ol').forEach(x => x.remove());
+        return clean(c.textContent);
+    };
+    // The lines of a part: its list items and its other blocks (not the blank ones).
+    const unitsOf = nodes => nodes.flatMap(n => (/^(UL|OL)$/.test(n.tagName) ? Array.from(n.querySelectorAll('li')) : [n]))
+        .map(n => ({ n, t: unitText(n) })).filter(u => u.t);
+    const RUN_MAX = 60;
+    // The line the next note goes under (null: at the top).
+    const runEnd = (run, units) => {
+        if (!run || !Array.isArray(run.lines) || !run.lines.length || !units.length || units.length > run.n) return null;
+        const at = t => units.find(u => u.t === t);
+        // Something else is on top of them now.
+        if (!run.lines.includes(units[0].t) && at(run.lines[0])) return null;
+        for (let i = run.lines.length - 1; i >= 0; i--) { const u = at(run.lines[i]); if (u) return u.n; }
+        return null;
+    };
+    const putAfter = (n, frag) => {
+        if (n.tagName !== 'LI') { n.after(frag); return; }
+        let li = n;
+        while (li.parentElement.closest('li')) li = li.parentElement.closest('li');
+        const list = li.parentElement;
+        // In the middle of a list: the list is split there (the editor joins it again).
+        if (li.nextElementSibling) {
+            const tail = list.cloneNode(false);
+            while (li.nextSibling) tail.append(li.nextSibling);
+            list.after(tail);
+        }
+        list.after(frag);
+    };
+
+    // Puts the text in the tab, under the heading (or at the note's start).
     const addNote = (a, entry, heading, text, imageIds = []) => {
         if (typeof a.flushNotesEditors === 'function') { try { a.flushNotesEditors(); } catch (e) { /* as it is */ } }
         const tab = entry.tab;
@@ -184,6 +222,7 @@
         // At the top: straight under the heading (or at the start of the note).
         let at = kids[0] || null; // insert before this (null: at the end)
         let placed = true;
+        let head = null; // the heading it goes under
         if (heading && heading !== END) {
             const [main, nthRaw] = heading.split('\u0001');
             const [lv, ...rest] = main.split('|');
@@ -195,12 +234,29 @@
             const i = matches.length ? matches[Math.min(nth, matches.length - 1)] : -1;
             if (i < 0) placed = false;
             if (i >= 0) {
+                head = kids[i];
                 at = kids[i + 1] || null;
                 // The blank line every heading keeps under it stays; the note goes below it.
                 if (at && at.tagName === 'P' && !clean(at.textContent) && !at.querySelector('img')) at = at.nextElementSibling;
             }
         }
-        if (at) doc.body.insertBefore(frag.content, at); else doc.body.append(frag.content);
+        // The part it's in: to the next heading as big as its own (the note's start: to the first heading).
+        const part = () => {
+            const all = Array.from(doc.body.children);
+            const from = head ? all.indexOf(head) + 1 : 0;
+            const lv = head ? Number(head.tagName[1]) : 6;
+            const len = all.slice(from).findIndex(n => /^H[1-6]$/.test(n.tagName) && Number(n.tagName[1]) <= lv);
+            return all.slice(from, len < 0 ? undefined : from + len);
+        };
+        const runKey = `run|${entry.scope}:${tab.id}|${head ? heading : ''}`;
+        const run = (a.fastNoteLast || {})[runKey];
+        const after = runEnd(run, unitsOf(part()));
+        if (after) putAfter(after, frag.content);
+        else if (at) doc.body.insertBefore(frag.content, at); else doc.body.append(frag.content);
+        const added = lines.map(clean).concat(imageIds.map(id => `[[image:${id}]]`));
+        a.fastNoteLast = Object.assign({}, a.fastNoteLast, {
+            [runKey]: { tab: `${entry.scope}:${tab.id}`, heading: head ? heading : '', at: Date.now(), n: unitsOf(part()).length, lines: (after ? run.lines : []).concat(added).slice(-RUN_MAX) }
+        });
         tab.content = doc.body.innerHTML;
         try { if (typeof a.refreshEmbeddedEditors === 'function') a.refreshEmbeddedEditors(); } catch (e) { /* drawn next time */ }
         try { if (typeof a.syncNotesPanesShowingTab === 'function') a.syncNotesPanesShowingTab(entry.scope, tab.id, tab.content); } catch (e) { /* drawn next time */ }

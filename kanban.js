@@ -52,11 +52,32 @@
     // A link's address: web addresses as they are, file paths as file:// links.
     // (Explorer's "Copy as path" puts quotes round it.)
     const kbPlainUrl = u => String(u || '').trim().replace(/^["']+|["']+$/g, '').trim();
+    // A picture pasted as a link: the picture itself is the address.
+    const kbIsPic = u => /^data:image\/(png|jpe?g|gif|webp|bmp|avif);base64,/i.test(String(u || ''));
+    const kbShowUrl = u => (kbIsPic(u) ? 'Picture' : String(u || ''));
+    // What a link shows: its text, with a small picture in front of a pasted one.
+    const kbLinkInner = (u, text) => (kbIsPic(u) ? [el('img', { class: 'kb-lk-thumb', src: u, alt: '', draggable: 'false' }), text] : [text]);
+    // Ctrl + V of a picture in a link's box: done(picture, a name for it).
+    const kbPastePic = (input, app, done) => input.addEventListener('paste', (e) => {
+        const f = Array.from((e.clipboardData && e.clipboardData.files) || []).find(x => /^image\//.test(x.type));
+        if (!f) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const fr = new FileReader();
+        fr.onload = async () => {
+            let src = String(fr.result || '');
+            try { src = await app.compressImageDataUrl(src); } catch (err) { /* as it is */ }
+            if (!kbIsPic(src)) { app.showNotification('That picture could not be added.'); return; }
+            done(src, `Picture ${new Date().toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}`);
+        };
+        fr.onerror = () => app.showNotification('That picture could not be read.');
+        fr.readAsDataURL(f);
+    });
     const kbHref = (u) => {
         const s = kbPlainUrl(u);
         // Only these kinds of address: anything else (javascript: and the like,
         // which someone sharing the board could have put there) isn't run.
-        if (/^(https?|file|ftp):\/\//i.test(s) || /^mailto:/i.test(s)) return s;
+        if (/^(https?|file|ftp):\/\//i.test(s) || /^mailto:/i.test(s) || kbIsPic(s)) return s;
         if (/^[a-z]:[\\/]/i.test(s) || s.startsWith('\\\\') || s.startsWith('/')) return 'file:///' + s.replace(/\\/g, '/').replace(/^\/+/, '');
         return 'https://' + s.replace(/^[a-z][a-z0-9+.-]*:(\/\/)?/i, '');
     };
@@ -70,7 +91,7 @@
     };
     const LINK_KINDS = ['url', 'folder', 'file'];
     const linkKey = u => kbPlainUrl(u).toLowerCase();
-    const kbLinkIcon = u => (kbIsFolder(u) ? '📁' : kbHref(u).startsWith('file:') ? '📄' : '🔗');
+    const kbLinkIcon = u => (kbIsPic(u) ? '📄' : kbIsFolder(u) ? '📁' : kbHref(u).startsWith('file:') ? '📄' : '🔗');
     const FOLDER_MARK = '📁\u2060';
     const FILE_MARK = '📄\u2060';
     const kbNoteLinkText = l => `${{ '📁': FOLDER_MARK, '📄': FILE_MARK }[kbLinkIcon(l.url)] || '🔗'} ${kbLinkText(l)}`;
@@ -98,12 +119,14 @@
     // the page), or the file's name.
     // A file's type (".jpg") goes on the end of its name, if it isn't there.
     const withType = (text, url) => {
+        if (kbIsPic(url)) return kbIsPic(text) ? 'Picture' : text;
         const m = kbLinkIcon(url) === '📄' && /\.[a-z0-9]{1,8}$/i.exec(kbPlainUrl(url));
         return m && !text.toLowerCase().endsWith(m[0].toLowerCase()) ? text + m[0] : text;
     };
     const kbLinkText = l => withType(kbLinkName(l), l.url);
     const kbLinkName = (l) => {
         if (String(l.label || '').trim() && l.label.trim() !== String(l.url).trim()) return kbNorm(l.label);
+        if (kbIsPic(l.url)) return 'Picture';
         const href = kbHref(l.url);
         const cut = s => (s.length > 60 ? s.slice(0, 57) + '...' : s);
         const dec = (s) => { try { return decodeURIComponent(s); } catch (e) { return s; } };
@@ -130,6 +153,7 @@
         if (app && app._kanbanMode && app.kbLinksSort && app.kbLinksSort() === 'opened') setTimeout(() => app.renderKanbanBoard(app.kbScrollState()), 400);
     };
     const kbOpenLink = (e, u, app) => {
+        if (kbIsPic(u)) { e.preventDefault(); app.openNotesImageLightbox(u); return; }
         noteOpened(u, app);
         const href = kbHref(u);
         if (!href.startsWith('file:')) return;
@@ -930,7 +954,7 @@
                 const show = () => {
                     row.innerHTML = '';
                     row.append(
-                        el('a', { class: 'kb-lk-a', draggable: 'false', href: kbHref(l.url), target: '_blank', rel: 'noopener', text: `${kbLinkIcon(l.url)} ${withType(l.label || kbPlainUrl(l.url), l.url)}`, title: l.url, onclick: (e) => { e.stopPropagation(); kbOpenLink(e, l.url, this); } }),
+                        el('a', { class: 'kb-lk-a', draggable: 'false', href: kbHref(l.url), target: '_blank', rel: 'noopener', title: kbShowUrl(l.url), onclick: (e) => { e.stopPropagation(); kbOpenLink(e, l.url, this); } }, kbLinkInner(l.url, `${kbIsPic(l.url) ? '' : `${kbLinkIcon(l.url)} `}${withType(l.label || kbPlainUrl(l.url), l.url)}`)),
                         el('button', { class: 'kb-lk-btn', type: 'button', text: '✎', title: 'Name this link', onclick: rename }),
                         el('button', { class: 'kb-lk-btn', type: 'button', text: '✕', title: 'Remove this link', onclick: () => { card.links = card.links.filter(x => x !== l); this.kanbanChanged(); } }));
                 };
@@ -949,14 +973,16 @@
                 this.wireKanbanLinkDrag(row, { key: String(l.url).trim().toLowerCase(), url: l.url, get label() { return l.label; } }, card);
                 box.append(row);
             });
-            const add = el('input', { class: 'kb-cl-add kb-lk-add', type: 'text', placeholder: '+ Add link or file' });
+            const add = el('input', { class: 'kb-cl-add kb-lk-add', type: 'text', placeholder: '+ Add link or file', title: 'A web address, a file path, or paste a picture (Ctrl + V)' });
             let url = '';
+            let picName = '';
+            kbPastePic(add, this, (src, name) => { url = src; picName = name; add.value = ''; add.placeholder = 'Picture added - name it (optional), Enter'; if (document.activeElement !== add) commit(''); });
             const commit = (label) => {
                 const u = url;
                 url = '';
                 add.value = '';
                 if (!u) return;
-                card.links.push({ label, url: u, added: now() });
+                card.links.push({ label: label || (kbIsPic(u) ? picName : ''), url: u, added: now() });
                 this._kbSelected = card.id;
                 this.kanbanChanged();
             };
@@ -983,7 +1009,7 @@
                 add.value = '';
                 const now0 = u && this.kbCard(card.id);
                 if (!now0) return;
-                now0.links = (now0.links || []).concat({ label, url: u, added: now() });
+                now0.links = (now0.links || []).concat({ label: label || (kbIsPic(u) ? picName : ''), url: u, added: now() });
                 afterClick(() => this.kanbanChanged());
             });
             box.prepend(add); // at the top, so it stays put
@@ -1511,7 +1537,7 @@
                 kids.forEach(c => walk(c, id));
             };
             walk(this.rootData, null);
-            const picture = u => /^https?:\/\/[^?#]+\.(png|jpe?g|gif|webp|bmp|svg|avif)([?#].*)?$/i.test(u);
+            const picture = u => kbIsPic(u) || /^https?:\/\/[^?#]+\.(png|jpe?g|gif|webp|bmp|svg|avif)([?#].*)?$/i.test(u);
             this.kbCards().forEach(c => (c.links || []).forEach((l) => { if (picture(String(l.url).trim())) add(c.id, String(l.url).trim(), l.label ? `link, ${l.label}` : 'link'); }));
             return out;
         },
@@ -1741,13 +1767,13 @@
             };
             const rowOf = (e) => {
                 const kind = kindOf(e);
-                const row = el('div', { class: 'kb-links-row', title: `${e.url}\n${(e.labels || []).length ? `Label: ${e.labels.map(lb => lb.name).join(', ')}\n` : ''}${e.cards.length ? `On: ${e.cards.map(c => c.title).join(', ')}\n` : ''}${e.added ? `Added ${new Date(e.added).toLocaleString()}\n` : ''}Drag onto a card to add it there, or into a group` });
+                const row = el('div', { class: 'kb-links-row', title: `${kbShowUrl(e.url)}\n${(e.labels || []).length ? `Label: ${e.labels.map(lb => lb.name).join(', ')}\n` : ''}${e.cards.length ? `On: ${e.cards.map(c => c.title).join(', ')}\n` : ''}${e.added ? `Added ${new Date(e.added).toLocaleString()}\n` : ''}Drag onto a card to add it there, or into a group` });
                 const show = () => {
                     row.innerHTML = '';
                     row.append(
                         el('span', { class: 'kb-links-grip', text: '⠿' }),
                         el('span', { class: 'kb-links-icon', text: kbLinkIcon(e.url) }),
-                        el('a', { class: 'kb-links-a', href: kbHref(e.url), target: '_blank', rel: 'noopener', draggable: 'false', text: withType(e.label || kbPlainUrl(e.url), e.url), onclick: (ev) => kbOpenLink(ev, e.url, this) }),
+                        el('a', { class: 'kb-links-a', href: kbHref(e.url), target: '_blank', rel: 'noopener', draggable: 'false', onclick: (ev) => kbOpenLink(ev, e.url, this) }, kbLinkInner(e.url, withType(e.label || kbPlainUrl(e.url), e.url))),
                         e.cards.length ? el('span', { class: 'kb-links-n', text: String(e.cards.length), title: `On ${e.cards.length} card${e.cards.length === 1 ? '' : 's'}` }) : '',
                         mover(e, kind) || '',
                         el('button', { class: 'kb-lk-btn', type: 'button', text: '✎', title: 'Rename it', onclick: rename }),
@@ -1784,12 +1810,14 @@
             const adder = (kind, hint, gid) => {
                 const inp = el('input', { class: 'kb-links-in kb-links-add', type: 'text', placeholder: hint, 'data-kind': kind, 'data-in': gid || 'none' });
                 let url = '';
+                let picName = '';
                 const reset = () => { url = ''; inp.value = ''; inp.placeholder = hint; };
+                kbPastePic(inp, this, (src, name) => { url = src; picName = name; inp.value = ''; inp.placeholder = 'Picture added - name it (Enter to skip)'; if (document.activeElement !== inp) save(''); });
                 const save = (label) => {
                     const u = url;
                     reset();
                     if (!u) return;
-                    ctx.add({ label, url: u, added: now() });
+                    ctx.add({ label: label || (kbIsPic(u) ? picName : ''), url: u, added: now() });
                     if (gid) this.kbSetLinkGroup(u, gid, scope);
                     this.kanbanChanged();
                 };
@@ -2024,7 +2052,7 @@
                     card.due ? el('span', { class: 'kb-meta' + (overdue ? ' overdue' : ''), text: `🗓 ${fmtDue(card.due)}`, title: overdue ? 'Overdue' : 'Due' }) : null,
                     !done && ageDays >= 3 ? el('span', { class: 'kb-age', title: `${Math.floor(ageDays)} days in this column`, text: '●'.repeat(Math.min(4, Math.floor(Math.log2(ageDays)))) }) : null,
                     el('span', { class: 'kb-spacer' }),
-                    card.links && card.links.length ? el('span', { class: 'kb-meta', text: `🔗 ${card.links.length}`, title: card.links.map(l => l.label || l.url).join('\n') }) : null,
+                    card.links && card.links.length ? el('span', { class: 'kb-meta', text: `🔗 ${card.links.length}`, title: card.links.map(l => l.label || kbShowUrl(l.url)).join('\n') }) : null,
                 el('span', { class: 'kb-card-stamp', text: card.editedAt
                     ? `Edited ${(window.__stampText || (() => ''))(card.editedAt, card.editedBy)}`
                     : `Added ${(window.__stampText || (() => ''))(card.created, card.createdBy)}` })));
@@ -2491,7 +2519,7 @@
             if ((card.desc || '').trim()) parts.push(...card.desc.trim().split(/\n+/).map(x => `<p>${escHtml(x)}</p>`));
             kbNoteLinkLines(card.links).forEach((t) => { parts.push(`<p>${escHtml(t)}</p>`); });
             // Meeting Notes: a Title of its own, before the columns'.
-            parts.push(`<h4>${MEET_MARK}${MEET_TITLE}</h4>`, card.meetingNotes || '<p>&nbsp;</p>');
+            parts.push(`<h4>${MEET_MARK}${MEET_TITLE}</h4>`, (card.meetingNotes && !/^\s*<p>(?:&nbsp;|\u00a0|\s|<br[^>]*>)*<\/p>/.test(card.meetingNotes) ? '<p>&nbsp;</p>' : '') + (card.meetingNotes || '<p>&nbsp;</p>'));
             const multi = (this.kanban.rows || []).length > 1;
             let lastRow = null;
             this.kanban.columns.forEach((col) => {
@@ -2836,7 +2864,7 @@
                     || links[Array.from(dom.querySelectorAll('p.kb-nc-link')).indexOf(p)];
                 if (!l) return;
                 const href = kbHref(l.url);
-                if (href.startsWith('file:')) kbOpenLink(e, l.url, this);
+                if (href.startsWith('file:') || kbIsPic(href)) kbOpenLink(e, l.url, this);
                 else { noteOpened(l.url, this); window.open(href, '_blank', 'noopener'); }
             }, true);
             // A click on an item's box ticks it: which column, and which item in it.
@@ -3722,15 +3750,16 @@
             const box = el('div', { class: 'kb-links' });
             const draw = () => {
                 box.innerHTML = '';
-                if (!links.length) box.append(el('p', { class: 'cs-muted cs-small', text: 'No links yet - add a web address or a file path.' }));
+                if (!links.length) box.append(el('p', { class: 'cs-muted cs-small', text: 'No links yet - add a web address or a file path, or paste a picture.' }));
                 links.forEach((l, i) => {
                     box.append(el('div', { class: 'kb-ck-item' },
-                        el('a', { class: 'kb-link-a', href: kbHref(l.url), target: '_blank', rel: 'noopener', text: l.label || l.url, title: l.url, onclick: (e) => kbOpenLink(e, l.url, this) }),
+                        el('a', { class: 'kb-link-a', href: kbHref(l.url), target: '_blank', rel: 'noopener', title: kbShowUrl(l.url), onclick: (e) => kbOpenLink(e, l.url, this) }, kbLinkInner(l.url, l.label || kbShowUrl(l.url))),
                         el('button', { class: 'cs-btn kb-ck-del', type: 'button', text: '✕', title: 'Remove', onclick: () => { links.splice(i, 1); draw(); } })));
                 });
-                const url = el('input', { class: 'cs-input', type: 'text', placeholder: 'https://... or C:\\folder\\file.pdf' });
+                const url = el('input', { class: 'cs-input', type: 'text', placeholder: 'https://..., C:\\folder\\file.pdf or paste a picture' });
                 const label = el('input', { class: 'cs-input', type: 'text', placeholder: 'Name (optional)' });
                 const add = () => { if (!url.value.trim()) return; links.push({ label: label.value.trim(), url: url.value.trim(), added: now() }); draw(); };
+                kbPastePic(url, this, (src, name) => { links.push({ label: label.value.trim() || name, url: src, added: now() }); draw(); });
                 [url, label].forEach(x => x.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); add(); } }));
                 box.append(el('div', { class: 'cs-row' }, url, label, el('button', { class: 'cs-btn', type: 'button', text: '+ Link', onclick: add })));
                 setTimeout(() => url.focus(), 0);
@@ -3871,12 +3900,13 @@
                             nm.addEventListener('input', () => { l.label = nm.value.trim(); });
                             return nm;
                         })(),
-                        el('a', { class: 'kb-link-a', href: kbHref(l.url), target: '_blank', rel: 'noopener', text: l.url, title: l.url, onclick: (e) => kbOpenLink(e, l.url, this) }),
+                        el('a', { class: 'kb-link-a', href: kbHref(l.url), target: '_blank', rel: 'noopener', title: kbShowUrl(l.url), onclick: (e) => kbOpenLink(e, l.url, this) }, kbLinkInner(l.url, kbShowUrl(l.url))),
                         el('button', { class: 'cs-btn kb-ck-del', type: 'button', text: '✕', title: 'Remove', onclick: () => { links.splice(i, 1); drawLinks(); } })));
                 });
-                const url = el('input', { class: 'cs-input', type: 'text', placeholder: 'https://... or C:\\folder\\file.pdf' });
+                const url = el('input', { class: 'cs-input', type: 'text', placeholder: 'https://..., C:\\folder\\file.pdf or paste a picture' });
                 const label = el('input', { class: 'cs-input', type: 'text', placeholder: 'Name (optional)' });
                 const add = () => { if (!url.value.trim()) return; links.push({ label: label.value.trim(), url: url.value.trim(), added: now() }); drawLinks(); };
+                kbPastePic(url, this, (src, name) => { links.push({ label: label.value.trim() || name, url: src, added: now() }); drawLinks(); });
                 [url, label].forEach(i => i.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); add(); } }));
                 linkBox.append(el('div', { class: 'cs-row' }, url, label, el('button', { class: 'cs-btn', type: 'button', text: '+ Link', onclick: add })));
             };
@@ -4545,7 +4575,12 @@
                         editor.model.change((w) => {
                             const p = w.createElement('paragraph');
                             w.insertText(`🕘 ${when} - ${text}`, p, 0);
-                            w.insert(p, w.createPositionAfter(head));
+                            // Under the heading's blank line, with a blank line after it.
+                            const empty = b => !!(b && b.is('element', 'paragraph') && b.isEmpty);
+                            let after = head.nextSibling;
+                            if (!empty(after)) { after = w.createElement('paragraph'); w.insert(after, w.createPositionAfter(head)); }
+                            w.insert(p, w.createPositionAfter(after));
+                            if (!empty(p.nextSibling)) w.insert(w.createElement('paragraph'), w.createPositionAfter(p));
                         });
                         this.showNotification('Added to the Meeting Notes.');
                     }

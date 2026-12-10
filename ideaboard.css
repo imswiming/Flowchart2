@@ -205,7 +205,7 @@ html.theme-paper body {
 .ib-combo-drop { position: absolute; top: 46px; bottom: 0; right: 30px; display: flex; align-items: center; justify-content: center; text-align: center; color: var(--ib-sub); font-size: 22px; pointer-events: none; }
 
 /* Pugh mode: criteria rows, idea columns, the score above each idea, totals underneath */
-.ib-pugh-cell { position: absolute; box-sizing: border-box; display: flex; align-items: center; justify-content: center; }
+.ib-pugh-cell { position: absolute; box-sizing: border-box; display: flex; flex-direction: column; gap: 4px; align-items: center; justify-content: center; }
 .ib-pugh-cell.own { background: color-mix(in srgb, var(--ib-crit) 7%, transparent); }
 .ib-score { flex: none; min-width: 52px; height: 36px; padding: 0 12px; border: 1px solid var(--ib-line); border-radius: 18px; background: var(--ib-surface-2); color: var(--ib-text); font: inherit; font-size: 22px; font-weight: 700; line-height: 1; cursor: pointer; }
 .ib-score:hover { border-color: var(--ib-sel); }
@@ -215,6 +215,8 @@ html.theme-paper body {
 .ib-pugh-totlabel { align-items: flex-start; padding-left: 28px; font-family: var(--ib-head-font); font-size: 24px; font-weight: 700; border-right: 2px solid var(--ib-line); }
 .ib-pugh-tot b { font-size: 34px; line-height: 1.15; }
 .ib-pugh-tot small { font-size: 14px; color: var(--ib-sub); }
+.ib-pugh-cell small { font-size: 14px; color: var(--ib-sub); }
+.ib-pugh-tot.best small { color: inherit; }
 .ib-pugh-tot.part b { color: var(--ib-sub); font-weight: 400; }
 .ib-pugh-tot.best { background: var(--ib-accent); color: #fff; }
 .ib-th { flex: 1 1 0; min-height: 0; width: 100%; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; }
