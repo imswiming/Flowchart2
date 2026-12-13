@@ -2624,7 +2624,7 @@
                 // Out of this matrix (when it has criteria of its own); it stays in the flowchart.
                 const out = own && !r.loose ? el('button', { class: 'ib-btn ib-rowadd', type: 'button', text: '✕', title: `Take "${r.name}" out of this matrix (it stays in the flowchart)` }) : null;
                 if (out) out.addEventListener('click', (e) => { e.stopPropagation(); this.vmRowRemove(r.id); });
-                if (!r.loose) { tools.append(add, go, brd, crit, out); lab.append(tools); } else {
+                if (!r.loose) { tools.append(...[add, go, brd, crit, out].filter(Boolean)); lab.append(tools); } else {
                     const ren = el('button', { class: 'ib-btn ib-rowadd', type: 'button', text: '✎ Rename', title: 'Give this row another name' });
                     ren.addEventListener('click', (e) => { e.stopPropagation(); this.vmRenameLoose(); });
                     tools.append(ren);
