@@ -3968,14 +3968,15 @@ class FlowchartViewer {
     // browser lay out the whole page - notes and all - for every new piece of
     // text: seconds on a big chart with a long note open.)
     measureNodeTextWidth(text) {
-        if (!this._textWidthCache) this._textWidthCache = new Map();
+        // Same font as the nodes draw with (see `.node text` in style.css) - bold
+        // in the paper theme (themes.css), which is wider.
+        const weight = document.documentElement.classList.contains('theme-paper') ? 600 : 400;
+        if (!this._textWidthCache || this._measureWeight !== weight) { this._textWidthCache = new Map(); this._measureCtx = null; this._measureWeight = weight; }
         const cached = this._textWidthCache.get(text);
         if (cached !== undefined) return cached;
         if (!this._measureCtx) {
             this._measureCtx = document.createElement('canvas').getContext('2d');
-            // Same font as the nodes draw with (see `.node text` in style.css).
-            this._measureCtx.font = `400 13px ${NODE_FONT_FAMILY}`;
-            this._textWidthCache.clear();
+            this._measureCtx.font = `${weight} 13px ${NODE_FONT_FAMILY}`;
         }
         const width = this._measureCtx.measureText(String(text)).width;
         if (this._textWidthCache.size > 20000) this._textWidthCache.clear();
@@ -4003,7 +4004,7 @@ class FlowchartViewer {
             let current = '';
             words.forEach(word => {
                 const testLine = (current + word).trim();
-                if (testLine && measureTextWidth(testLine) > width - 16) {
+                if (testLine && measureTextWidth(testLine) > width - 24) {
                     if (current) lines.push(current.trim());
                     current = word.trim();
                 } else {
@@ -5401,7 +5402,7 @@ class FlowchartViewer {
             let current = '';
             words.forEach(word => {
                 const testLine = (current + word).trim();
-                if (testLine && measureTextWidth(testLine) > width - 16) {
+                if (testLine && measureTextWidth(testLine) > width - 24) {
                     if (current) lines.push(current.trim());
                     current = word.trim();
                 } else {
@@ -14616,7 +14617,7 @@ class FlowchartViewer {
             let current = '';
             words.forEach(word => {
                 const testLine = (current + word).trim();
-                if (testLine && measureTextWidth(testLine) > width - 16) {
+                if (testLine && measureTextWidth(testLine) > width - 24) {
                     if (current) lines.push(current.trim());
                     current = word.trim();
                 } else {
