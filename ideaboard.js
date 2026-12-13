@@ -2020,6 +2020,7 @@
             const item = (label, fn) => menu.append(el('button', { type: 'button', text: label, onclick: () => { close(); fn(); } }));
             item('🖼 Insert picture', async () => { const f = await pickFiles(true); const items = await this.ibImagesFrom(f); if (items.length) add(items); });
             item('🎨 Drawing', () => this.ibDraw(url => sizeOf(url).then(s => add([{ id: uid('it'), type: 'img', src: url, ...fitSize(s.w, s.h, 360), x: 0, y: 0 }]))));
+            item('🌿 From nodes', () => pickNodes(this, { photos: true, title: 'Pictures in the flowchart\'s nodes', onDone: async ns => add(await this.ibFromNodes(ns)) }));
             item(kind === 'board' ? '🗒 Sticky note' : '🔤 Text', () => {
                 if (ask) {
                     const t = prompt(ask);
