@@ -162,7 +162,7 @@ html.theme-paper body {
 
 /* Morph matrix: solid rows (the dots stop at the matrix), a line between each. */
 .ib-row { position: absolute; background: var(--ib-surface); border-bottom: 2px solid var(--ib-line); box-sizing: border-box; }
-.ib-row.on { background: var(--ib-row-on); box-shadow: inset 0 0 0 3px var(--ib-sel); }
+/* The selected row (where pasted pictures go) isn't highlighted. */
 .ib-rowlabel { position: absolute; background: var(--ib-surface); border-right: 2px solid var(--ib-line); border-left: 10px solid var(--ib-crit); border-bottom: 2px solid var(--ib-line); box-sizing: border-box; padding: 18px; display: flex; flex-direction: column; justify-content: center; gap: 12px; font-family: var(--ib-head-font); font-size: 24px; font-weight: 700; color: var(--ib-text); word-break: break-word; }
 .ib-rowlabel.loose { border-left-color: var(--ib-sub); color: var(--ib-sub); font-weight: 600; }
 .ib-rowtools { display: flex; flex-wrap: wrap; gap: 6px; opacity: 0; transition: opacity 0.12s; font-family: var(--ib-font); }
