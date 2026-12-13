@@ -2032,6 +2032,9 @@
                     // Opens the flowchart on this card's node.
                     el('button', { class: 'kb-card-flow', type: 'button', text: '🌳', title: 'Show this card in the flowchart',
                         onclick: (e) => { e.stopPropagation(); this.showKanbanCardInFlowchart(card.id); } }),
+                    // The card's morph matrix (ideaboard.js): its checklist items the rows, their bullets the ideas.
+                    typeof this.vmCardMatrix === 'function' ? el('button', { class: 'kb-card-flow', type: 'button', text: '🧩', title: 'Morph matrix: the checklist items are the rows, the bullets in their notes the ideas',
+                        onclick: (e) => { e.stopPropagation(); this.vmCardMatrix(card.id); } }) : null,
                     // On a shared board: the bubble of whoever last changed it, too.
                     this.kbIsShared() && (card.editedBy || card.createdBy) && (card.editedBy || card.createdBy) !== card.assignee
                         ? (() => { const a = avatar(card.editedBy || card.createdBy, 'sm kb-editor'); a.title = `${card.editedBy ? 'Last changed' : 'Added'} by ${card.editedBy || card.createdBy}`; return a; })() : null,
@@ -4052,6 +4055,7 @@
                 el('button', { class: 'cs-btn', type: 'button', text: '🗄 Archive', title: 'Take it off the board; everything is kept', onclick: () => { save(); this.archiveKanbanCard(card.id); } }),
                 el('span', { class: 'kb-spacer' }),
                 el('button', { class: 'cs-btn', type: 'button', text: '🌳', title: 'Show this card in the flowchart', onclick: () => { save(); this.showKanbanCardInFlowchart(card.id); } }),
+                typeof this.vmCardMatrix === 'function' ? el('button', { class: 'cs-btn', type: 'button', text: '🧩', title: 'Save, then open this card\'s morph matrix (its checklist items are the rows)', onclick: () => { save(); this.vmCardMatrix(card.id); } }) : null,
                 el('button', { class: 'cs-btn', type: 'button', text: '📝 Notes', title: 'Save, then open the notes for this card', onclick: () => { save(); this.openKbCardNotes(card.id, { focus: true }); } }),
                 el('button', { class: 'cs-btn', type: 'button', text: 'Cancel', onclick: p.close }),
                 el('button', { class: 'cs-btn cs-primary', type: 'button', text: 'Save', onclick: save }));

@@ -44,6 +44,11 @@
     const uid = p => `${p}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
     const num = (v, d) => (Number.isFinite(+v) ? +v : d);
     const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+    // A flowchart node's own children (put aside while it shows criteria or a column history).
+    const kidsField = n => (n._critOn ? '_critSaved' : n._kbColView ? '_kbColSaved' : 'children');
+    const kidsOf = n => (Array.isArray(n[kidsField(n)]) ? n[kidsField(n)] : []);
+    // ... to put one in (made if it has none).
+    const kidsArr = (n) => { const f = kidsField(n); if (!Array.isArray(n[f])) n[f] = []; return n[f]; };
     const deep = v => (Array.isArray(v) ? v.map(deep) : (v && typeof v === 'object') ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, deep(x)])) : v);
     const el = (tag, attrs, ...kids) => {
         const e = document.createElement(tag);
@@ -582,8 +587,15 @@
         const ov = el('div', { class: 'ib-modal-back' });
         const close = () => ov.remove();
         const list = el('div', { class: 'ib-pick-list' });
-        rows.forEach(r => list.append(el('button', { class: 'ib-pick', type: 'button', onclick: () => { close(); onDone(r.id, r.name); } }, el('span', { text: r.sub ? `　↳ ${r.name || '(no name)'}` : `🟨 ${r.name || '(no name)'}` }))));
-        list.append(el('button', { class: 'ib-pick', type: 'button', onclick: () => {
+        rows.forEach(r => list.append(el('button', { class: 'ib-pick', type: 'button', onclick: () => { close(); onDone(r.id, r.name); } }, el('span', { text: r.sub ? `　${r.name || '(no name)'}` : `🟨 ${r.name || '(no name)'}` }))));
+        if (app.vmCardMode()) {
+            list.append(el('button', { class: 'ib-pick', type: 'button', onclick: () => {
+                const it = app.vmCardNewItem();
+                if (!it) return;
+                close();
+                onDone(it.id, it.text);
+            } }, el('span', { text: '＋ New checklist item…' })));
+        } else list.append(el('button', { class: 'ib-pick', type: 'button', onclick: () => {
             const n = prompt('New criterion (a row in the morph matrix)');
             if (!n || !n.trim()) return;
             if (!Array.isArray(app.criteria)) app.criteria = [];
@@ -596,7 +608,7 @@
         } }, el('span', { text: '＋ New criterion…' })));
         const box = el('div', { class: 'ib-modal' },
             el('div', { class: 'ib-modal-head' }, el('b', { text: title }), el('button', { class: 'ib-btn', type: 'button', text: '✕', onclick: close })),
-            rows.length ? null : el('div', { class: 'ib-empty-note', text: 'No criteria yet - make the first row.' }),
+            rows.length ? null : el('div', { class: 'ib-empty-note', text: app.vmCardMode() ? 'No checklist items yet - make the first row.' : 'No criteria yet - make the first row.' }),
             list);
         ov.append(box);
         ov.addEventListener('pointerdown', (e) => { if (e.target === ov) close(); });
@@ -670,6 +682,8 @@
             if (typeof raw.id === 'string' && raw.id) own.id = raw.id;
             if (typeof raw.name === 'string' && raw.name.trim()) own.name = raw.name.trim();
             if (Array.isArray(raw.rows)) own.rows = raw.rows.filter(r => typeof r === 'string');
+            // A Kanban card's matrix: its checklist items are the rows (vmCardRows).
+            if (typeof raw.card === 'string' && raw.card) own.card = raw.card;
             if (!own.id && !items.length && !combos.length && !skip.length && !out.length && !loose && !ws.length) return null;
             return Object.assign(own, { items, combos }, loose ? { loose } : null, ws.length ? { weights: Object.fromEntries(ws) } : null, skip.length ? { skip } : null, out.length ? { out } : null);
         },
@@ -683,8 +697,9 @@
         },
         // The criteria (rows) of the open matrix, in the flowchart's order.
         vmCrits(vm) {
-            const all = this.criteria || [];
             const m = vm || this.vmorph;
+            if (m && m.card) return this.vmCardRows(m).map(r => ({ id: r.item.id, name: r.item.text }));
+            const all = this.criteria || [];
             if (!m || !Array.isArray(m.rows)) return all;
             const on = new Set(m.rows);
             return all.filter(c => on.has(c.id));
@@ -693,6 +708,78 @@
         vmRowAdd(id) {
             const vm = this.vmorph;
             if (vm && Array.isArray(vm.rows) && !vm.rows.includes(id)) vm.rows.push(id);
+        },
+        // ----- A Kanban card's morph matrix -----
+        // An entry of vmorphs.list with card = the card's id, named after the
+        // card. Its rows are the card's checklist items; the bullet nodes under
+        // an item's node in the flowchart (the item's note, kanban.js) are that
+        // row's ideas - a bullet with bullets under it is a sub-row, what's under
+        // it its ideas. Ideas made here become bullets (vmCardPull).
+        // The open matrix if it's a card's (not while the 🧩 Morph note is written).
+        vmCardMode() {
+            const m = this.vmorph;
+            return m && m.card && !this._vmCritOnly ? m : null;
+        },
+        // Its card on the board: 'live', 'archived' or 'gone'.
+        vmCardState(m) {
+            const k = this.kanban;
+            if (k && (k.cards || []).some(c => c.id === m.card)) return 'live';
+            if (k && (k.archived || []).some(c => c.id === m.card)) return 'archived';
+            return 'gone';
+        },
+        // [{ item, node }]: the card's checklist items (with text) and their nodes.
+        vmCardRows(m) {
+            const card = m && typeof this.kbCard === 'function' ? this.kbCard(m.card) : null;
+            if (!card) return [];
+            const cn = typeof this.kbFindNode === 'function' ? this.kbFindNode(card.id) : null;
+            const kids = cn ? kidsOf(cn) : [];
+            return card.checklist.filter(it => String(it.text || '').trim()).map(item => ({ item, node: kids.find(c => c && c._kanban === `ck:${item.id}`) || null }));
+        },
+        // Card matrices are named after their card.
+        vmCardNames() {
+            if (typeof this.kbCard !== 'function') return;
+            this.vmMatrices().forEach((m) => {
+                const c = m.card && this.kbCard(m.card);
+                if (c && c.title && m.name !== c.title) m.name = c.title;
+            });
+        },
+        // 🧩 Morph matrix on a card: its matrix (made the first time), opened.
+        vmCardMatrix(cardId) {
+            const card = typeof this.kbCard === 'function' ? this.kbCard(cardId) : null;
+            if (!card) return;
+            if (typeof this.syncKanbanFlow === 'function') this.syncKanbanFlow();
+            this.vmEnsure();
+            let m = this.vmorphs.list.find(x => x.card === cardId);
+            if (!m) {
+                m = { id: uid('mx'), name: card.title || 'Card', card: cardId, items: [], combos: [] };
+                this.vmorphs.list.push(m);
+                this.autosave();
+            }
+            if (this._ibMode !== 'morph') this.toggleIdeaView('morph', true);
+            this.vmMatrixOpen(m.id);
+        },
+        // Bullet nodes added, renamed or moved here go into the items' notes.
+        vmCardPull() {
+            if (typeof this.pullKanbanFlowEdits !== 'function') return;
+            for (let i = 0; i < 4; i++) if (!this.pullKanbanFlowEdits()) break;
+        },
+        // A node's lasting id (kept when the flowchart is saved).
+        vmNodeKey(n) {
+            if (typeof n._id !== 'string' || !n._id) n._id = uid('n');
+            return n._id;
+        },
+        // A new checklist item on the card (after another one, or last).
+        vmCardNewItem(afterId, text) {
+            const m = this.vmCardMode();
+            const card = m && this.kbCard(m.card);
+            if (!card) return null;
+            const t = text !== undefined ? text : prompt(`New checklist item on "${card.title}"`);
+            if (!t || !t.trim()) return null;
+            const item = { id: uid('ck'), text: t.trim(), done: false };
+            const at = card.checklist.findIndex(x => x.id === afterId);
+            card.checklist.splice(at < 0 ? card.checklist.length : at + 1, 0, item);
+            this.kanbanChanged();
+            return item;
         },
         // ----- More than one matrix -----
         vmMatrices() { return this.vmorphs ? this.vmorphs.list : []; },
@@ -716,7 +803,7 @@
             if (n === null) return;
             // The one(s) showing every criterion keep the ones they have now.
             this.vmEnsure();
-            this.vmorphs.list.forEach((m) => { if (!Array.isArray(m.rows)) m.rows = (this.criteria || []).map(c => c.id); });
+            this.vmorphs.list.forEach((m) => { if (!m.card && !Array.isArray(m.rows)) m.rows = (this.criteria || []).map(c => c.id); });
             const m = { id: uid('mx'), name: n.trim() || `Morph matrix ${this.vmorphs.list.length + 1}`, rows: [], items: [], combos: [] };
             this.vmorphs.list.push(m);
             this.vmMatrixOpen(m.id);
@@ -725,6 +812,17 @@
         vmMatrixRename() {
             const vm = this.vmorph;
             if (!vm) return;
+            // A card's: the card is renamed.
+            const card = vm.card && typeof this.kbCard === 'function' ? this.kbCard(vm.card) : null;
+            if (card) {
+                const t = prompt('Card title (the matrix is named after it)', card.title);
+                if (t === null || !t.trim()) return;
+                card.title = t.trim();
+                vm.name = card.title;
+                this.kanbanChanged();
+                this.renderMorphView();
+                return;
+            }
             const n = prompt('Name of this morph matrix', vm.name || 'Morph matrix');
             if (n === null || !n.trim()) return;
             this.ibBefore('morph');
@@ -735,14 +833,16 @@
         // Its ideas made here stay in the flowchart, under their criteria.
         vmMatrixDelete() {
             const vm = this.vmorph;
-            if (!vm || this.vmMatrices().length < 2) return;
-            if (!confirm(`Delete the morph matrix "${vm.name}" with its combinations and scores?\n\nIts criteria and the ideas under them stay in the flowchart.`)) return;
+            if (!vm || (this.vmMatrices().length < 2 && !vm.card)) return;
+            if (!confirm(vm.card ? `Delete the morph matrix of the card "${vm.name}" with its combinations and scores?\n\nIts ideas stay as bullets in the card's notes.` : `Delete the morph matrix "${vm.name}" with its combinations and scores?\n\nIts criteria and the ideas under them stay in the flowchart.`)) return;
             this.vmorphs.list = this.vmorphs.list.filter(m => m !== vm);
+            if (!this.vmorphs.list.length) { this.vmorphs = null; this.autosave(); this.renderMorphView(true); return; }
             this.vmMatrixOpen(this.vmorphs.list[0].id);
         },
         // ＋ Criterion in a matrix with its own rows: one already in the
         // flowchart (in another matrix), or a new one.
         vmAddCriterionPick(afterId) {
+            if (this.vmCardMode()) { if (this.vmCardNewItem(afterId)) this.renderMorphView(); return; }
             const vm = this.vmorph;
             const have = new Set(this.vmCrits().map(c => c.id));
             const others = vm && Array.isArray(vm.rows) ? (this.criteria || []).filter(c => !have.has(c.id)) : [];
@@ -1581,6 +1681,23 @@
             const crits = this.criteria || [];
             const plain = n => String(n || '').replace(/<[^>]*>/g, '').replace(/\s*\(Simplify\?\)\s*$/, '').trim();
             const live = arr => (Array.isArray(arr) ? arr : []).some(x => x && (plain(x.name) || x._nodePhotoUrl || live(x.children)));
+            // A card's matrix: a node under a checklist item's node with something under it.
+            const cm = this.vmCardMode();
+            if (cm) {
+                this.vmCardRows(cm).forEach(({ item, node }) => {
+                    const list = [];
+                    if (node) kidsOf(node).forEach((c) => {
+                        if (!c || typeof c !== 'object' || c._critId || !live(kidsOf(c))) return;
+                        const key = this.vmNodeKey(c);
+                        list.push({ key, name: plain(c.name) || (c._nodePhotoUrl ? '(picture)' : '(no name)'), host: c });
+                        hosts.set(key, c);
+                    });
+                    if (list.length) out.set(item.id, list);
+                });
+                this._vmSubs = out;
+                this._vmSubHosts = hosts;
+                return out;
+            }
             const put = (cid, h) => {
                 const key = this.vmHostKey(h);
                 if (!key) return;
@@ -1715,24 +1832,8 @@
             const vm = this.vmorph;
             const B = (l, t, f, c) => { const b = this.ibToolbarBtn(l, t, f, c); bar.append(b); return b; };
             B(window.FLOW_ICON_SVG, 'Back to the flowchart', () => this.toggleIdeaView('morph', false));
-            // Which matrix: a tab each (double-click renames, ✕ deletes), ＋ makes a new one.
-            const mats = this.vmMatrices();
-            const tabs = el('div', { class: 'ib-mtabs', role: 'tablist' });
-            (mats.length ? mats : [{ id: '', name: (vm && vm.name) || 'Morph matrix' }]).forEach((m) => {
-                const on = vm ? m.id === vm.id : true;
-                const tab = el('button', { class: `ib-mtab${on ? ' on' : ''}`, type: 'button', role: 'tab', 'aria-selected': String(on), title: on ? `"${m.name}" - double-click to rename` : `Open "${m.name}"` }, el('span', { text: m.name || 'Morph matrix' }));
-                tab.addEventListener('click', () => { if (!on && m.id) this.vmMatrixOpen(m.id); });
-                tab.addEventListener('dblclick', () => { if (!on && m.id) this.vmMatrixOpen(m.id); this.vmMatrixRename(); });
-                if (mats.length > 1) {
-                    const x = el('span', { class: 'ib-mtab-x', role: 'button', text: '✕', title: `Delete "${m.name}" (its criteria and ideas stay in the flowchart)` });
-                    x.addEventListener('click', (e) => { e.stopPropagation(); if (!on) this.vmMatrixOpen(m.id); this.vmMatrixDelete(); });
-                    tab.append(x);
-                }
-                tabs.append(tab);
-            });
-            tabs.append(el('button', { class: 'ib-mtab add', type: 'button', text: '＋', title: 'New morph matrix, with criteria of its own', onclick: () => this.vmMatrixNew() }));
-            bar.prepend(tabs);
-            B(this._vmPugh ? '✓ Pugh' : '📊 Pugh', 'Pugh mode: score every idea on the criteria, in a matrix underneath', () => this.vmTogglePugh(!this._vmPugh), this._vmPugh ? 'ib-on' : '');
+            // (Which matrix: the tabs along the top of the matrix itself, vmCanvasTabs.)
+            B(this._vmPugh ? '✓ Pugh' : '📊 Pugh', 'Pugh mode: score every idea on the criteria, in a matrix at the right of the morph matrix', () => this.vmTogglePugh(!this._vmPugh), this._vmPugh ? 'ib-on' : '');
             B(this._vmComboMode ? '✓ Combinations' : '🔀 Combinations', 'Combinations mode: tap pictures to pick them (any number per row), then save the combination', () => {
                 this._vmComboMode = !this._vmComboMode;
                 if (!this._vmComboMode) { this._vmPick.clear(); this._vmEditCombo = null; }
@@ -1746,11 +1847,12 @@
             const target = this._vmCombo && vm && vm.combos.find(c => c.id === this._vmCombo);
             B('🖼 Picture', target ? `Add pictures to "${target.name}"` : 'Add pictures to the selected row (or paste / drop them)', async () => { const f = await pickFiles(true); this.ibAddFiles(f); });
             B('🌿 From nodes', 'Pictures from the flowchart\'s nodes (linked to them)', () => pickNodes(this, { photos: true, title: 'Pictures in the flowchart\'s nodes', onDone: async ns => this.morphAddItems(await this.ibFromNodes(ns)) }));
-            B('＋ Criterion', 'Add a criterion (a row), also in the flowchart', () => this.vmAddCriterionPick());
+            if (this.vmCardMode()) B('＋ Item', 'Add a checklist item to the card (a row)', () => this.vmAddCriterionPick());
+            else B('＋ Criterion', 'Add a criterion (a row), also in the flowchart', () => this.vmAddCriterionPick());
             const idea = B('＋ Idea', 'New idea (a picture, a drawing or text) under a criterion, also in the flowchart', () => {
                 const q = idea.getBoundingClientRect();
                 const at = { clientX: q.left, clientY: q.bottom + 6 };
-                pickRow(this, 'Which criterion does the new idea belong to?', (id, name) => this.vmPughAdd(at, { id, name }));
+                pickRow(this, this.vmCardMode() ? 'Which checklist item does the new idea belong to?' : 'Which criterion does the new idea belong to?', (id, name) => this.vmPughAdd(at, { id, name }));
             });
             if (target) {
                 bar.append(el('span', { class: 'ib-sep' }));
@@ -1793,7 +1895,7 @@
                     drawPic: it => app.vmDrawPic(it),
                     noteEdited: (it) => { app.vmCritCreate(); app.vmCritWriteBack(it); setTimeout(() => app.renderMorphView(), 0); },
                     back: layer => app.morphBack(layer),
-                    bounds: () => { const vm = app.vmorph; const n = vm ? vm.combos.length : 0; const b = { x0: -20, y0: -80, x1: n ? app.vmComboW() + 20 : app.vmWidth(), y1: app.vmComboY() }; if (app._vmPugh) { const q = app.vmPughBounds(); b.x0 = Math.min(b.x0, q.x0); b.x1 = Math.max(b.x1, q.x1); b.y0 = Math.min(b.y0, q.y0); } return b; },
+                    bounds: () => { const vm = app.vmorph; const n = vm ? vm.combos.length : 0; const b = { x0: -20, y0: -80, x1: n ? app.vmComboW() + 20 : app.vmWidth(), y1: app.vmComboY() }; if (app._vmPugh) { const q = app.vmPughBounds(); b.x0 = Math.min(b.x0, q.x0); b.x1 = Math.max(b.x1, q.x1); b.y0 = Math.min(b.y0, q.y0); b.y1 = Math.max(b.y1, q.y1); } return b; },
                     decorate: (it, node) => {
                         if (app._vmPick.has(it.id)) node.classList.add('ib-pick');
                         const c = app._vmCombo && app.vmorph && app.vmorph.combos.find(x => x.id === app._vmCombo);
@@ -1931,9 +2033,31 @@
         // criterion): an idea too, in the row of the criterion it was put under.
         vmCritIndex(all) {
             const out = new Map();
+            const plain = n => String(n || '').replace(/<[^>]*>/g, '').replace(/\s*\(Simplify\?\)\s*$/, '').trim();
+            // A card's matrix: the nodes under its items' nodes, by their lasting id.
+            const cm = this.vmCardMode();
+            if (cm) {
+                const live = n => n && typeof n === 'object' && !n._critId && (plain(n.name) || n._nodePhotoUrl);
+                const holds = n => kidsOf(n).some(x => live(x) || (x && holds(x)));
+                this.vmCardRows(cm).forEach(({ item, node }) => {
+                    if (!node) return;
+                    const each = (list, sub) => list.forEach((n) => {
+                        if (!n || typeof n !== 'object' || n._critId) return;
+                        if (live(n)) out.set(this.vmNodeKey(n), { node: n, host: null, crit: item.id, arr: list, name: plain(n.name), sub });
+                        each(kidsOf(n), sub);
+                    });
+                    const top = kidsOf(node);
+                    top.forEach((c) => {
+                        if (!c || typeof c !== 'object' || c._critId) return;
+                        // With something under it: a sub-row, what's under it its ideas.
+                        if (holds(c)) each(kidsOf(c), this.vmNodeKey(c));
+                        else if (live(c)) out.set(this.vmNodeKey(c), { node: c, host: node, crit: item.id, arr: top, name: plain(c.name), sub: '' });
+                    });
+                });
+                return out;
+            }
             const crits = this.criteria || [];
             if (!crits.length) return out;
-            const plain = n => String(n || '').replace(/<[^>]*>/g, '').replace(/\s*\(Simplify\?\)\s*$/, '').trim();
             const add = (host) => {
                 const c = host && host._crit;
                 if (!c || typeof c !== 'object') return;
@@ -1988,6 +2112,30 @@
             const crits = new Set(this.vmCrits().map(c => c.id));
             const fresh = vm ? vm.items.filter(it => !it.combo && !it.cnode && crits.has(it.crit)) : [];
             if (!fresh.length) return;
+            // A card's matrix: a bullet under the item's node (or the sub-row's node).
+            const cm = this.vmCardMode();
+            if (cm) {
+                const nodes = new Map(this.vmCardRows(cm).map(r => [r.item.id, r.node]));
+                let made = 0;
+                fresh.forEach((it) => {
+                    if (it.type === 'note' && !String(it.text || '').trim()) it.text = NEW_IDEA;
+                    const photo = it.type === 'img' ? it.src : it.pic;
+                    // A bullet needs text: a picture idea is "Picture" there.
+                    const text = it.type === 'note' ? String(it.text || '').trim() : String(it.label || '').trim() || 'Picture';
+                    const into = (it.sub && this._vmSubHosts && this._vmSubHosts.get(it.sub)) || nodes.get(it.crit);
+                    if (!into) return;
+                    const node = { name: text, color: '#00a67e', children: [] };
+                    this.vmNodeKey(node);
+                    if (photo) node._nodePhotoUrl = photo;
+                    if (photo && it._draw) node._nodePhotoIsDrawing = true;
+                    delete it._draw;
+                    this.vmPushIdea(kidsArr(into), node);
+                    it.cnode = node._id;
+                    made++;
+                });
+                if (made) { this.vmCardPull(); this._vmSubs = null; }
+                return;
+            }
             if (!Array.isArray(this.criteriaOptions)) this.criteriaOptions = [];
             fresh.forEach((it) => {
                 // One left blank too, so that every idea is in the flowchart.
@@ -2072,6 +2220,7 @@
             if (!it || !it.cnode) return;
             const e = this.vmCritIndex().get(it.cnode);
             if (!e) return;
+            if (this.vmCardMode()) { this.vmCardWriteBack(it, e); return; }
             if (it.type === 'note' && typeof it.text === 'string' && it.text.trim()) e.node.name = it.text.trim();
             // A picture put in here (a drawing is still a drawing there).
             // (A picture idea's own picture only when it was just changed here.)
@@ -2116,6 +2265,33 @@
             if (kids.length) o._crit[it.crit] = kids;
             opts.push(o);
             it.cnode = `opt-${o.id}`;
+        },
+        // The same in a card's matrix: the bullet node renamed, given the picture,
+        // or moved under another item's node (or sub-row's); the notes follow.
+        vmCardWriteBack(it, e) {
+            if (it.type === 'note' && typeof it.text === 'string' && it.text.trim()) e.node.name = it.text.trim();
+            const pic = it.type === 'note' ? it.pic : it._picSet ? it.src : '';
+            delete it._picSet;
+            if (pic && pic !== e.node._nodePhotoUrl) {
+                e.node._nodePhotoUrl = pic;
+                if (it._draw) e.node._nodePhotoIsDrawing = true; else delete e.node._nodePhotoIsDrawing;
+            }
+            delete it._draw;
+            const sub = it.sub || '';
+            if (it.crit && (it.crit !== e.crit || sub !== (e.sub || ''))) {
+                const row = this.vmCardRows(this.vmCardMode()).find(r => r.item.id === it.crit);
+                const to = sub ? this._vmSubHosts && this._vmSubHosts.get(sub) : row && row.node;
+                if (to && to !== e.node) {
+                    const at = e.arr.indexOf(e.node);
+                    if (at >= 0) e.arr.splice(at, 1);
+                    // A new bullet where it lands (its old one goes from the old note).
+                    const unmark = (n) => { if (typeof n._kanban === 'string' && n._kanban.startsWith('bl:')) delete n._kanban; delete n._kbBl; (n.children || []).forEach(c => c && unmark(c)); };
+                    unmark(e.node);
+                    this.vmPushIdea(kidsArr(to), e.node);
+                    this._vmSubs = null;
+                }
+            }
+            this.vmCardPull();
         },
         // A picture above a text box's text.
         async ibAddPic(it) {
@@ -2334,10 +2510,19 @@
             clearTimeout(this._vmNotesTimer);
             this._vmNotesTimer = setTimeout(() => { try { this.vmUpdateNotesTab(); } catch (e) { console.error('Morph note:', e); } }, 700);
         },
+        // (The criteria matrices only: a card's matrix is in the card's notes already.)
         vmUpdateNotesTab() {
+            const keep = [this._vmSubs, this._vmSubHosts];
+            this._vmCritOnly = true;
+            try { this.vmWriteNotesTab(); } finally {
+                this._vmCritOnly = false;
+                if (this.vmCardMode()) [this._vmSubs, this._vmSubHosts] = keep;
+            }
+        },
+        vmWriteNotesTab() {
             if (this._critView || this._bakPreview || !Array.isArray(this.notesTabs)) return;
             const NAME = '🧩 Morph';
-            const mats = this.vmorphs ? this.vmorphs.list : [];
+            const mats = (this.vmorphs ? this.vmorphs.list : []).filter(m => !m.card);
             const hasCrit = (this.criteria || []).length > 0;
             let tab = this.notesTabs.find(t => t && t.name === NAME);
             if (!tab && !hasCrit && !mats.some(m => m.items.length || m.combos.length)) return;
@@ -2445,7 +2630,21 @@
                 const n = prompt('Name (of the node in the flowchart)', r.name);
                 if (n === null || !n.trim()) return;
                 h.name = n.trim();
+                if (this.vmCardMode()) this.vmCardPull();
                 this.autosave();
+                this.renderMorphView();
+                return;
+            }
+            // A card's matrix: the checklist item.
+            const cm = this.vmCardMode();
+            if (cm) {
+                const card = r && this.kbCard(cm.card);
+                const item = card && card.checklist.find(x => x.id === r.id);
+                if (!item) return;
+                const t = prompt('Checklist item', item.text);
+                if (t === null || !t.trim()) return;
+                item.text = t.trim();
+                this.kanbanChanged();
                 this.renderMorphView();
                 return;
             }
@@ -2523,17 +2722,16 @@
             this.ibChanged();
             this.renderMorphView();
         },
-        // Under the combinations, its middle under theirs.
-        vmPughX() { return Math.round((this.vmWidth() - (this.vmPughSize().w - PUGH_ADD)) / 2); },
+        // At the right of the morph rows (after the widest), its top at their top.
+        vmPughX() { return this.vmWidth() + 80; },
         // ＋ combination, under the last one.
         vmComboAddY() {
             const c = this.vmorph ? this.vmorph.combos : [];
             const last = c[c.length - 1];
             return last ? this.vmComboY(last.id) + this.vmComboH(last) + 10 : this.vmCombosTop();
         },
-        // Above the morph rows (and its title), so it's the first thing seen in Pugh mode.
-        vmPughY() { return -(this.vmPughSize().h + 180); },
-        vmOnPugh(p) { if (!this._vmPugh) return false; const Y = this.vmPughY(); return p.y > Y - 90 && p.y < Y + this.vmPughSize().h + 80; },
+        vmPughY() { return 0; },
+        vmOnPugh(p) { if (!this._vmPugh) return false; const Y = this.vmPughY(); return p.x > this.vmPughX() - 40 && p.y > Y - 90 && p.y < Y + this.vmPughSize().h + 80; },
         vmPughSize() {
             const ideas = this.vmIdeas();
             const on = ideas.filter(it => !it.fold).length;
@@ -2542,7 +2740,7 @@
         vmPughBounds() {
             const z = this.vmPughSize();
             const x = this.vmPughX();
-            return { x0: x - 20, x1: x + Math.max(760, z.w) + 20, y0: this.vmPughY() - 150, y1: this.vmPughY() + z.h + 80 };
+            return { x0: x - 20, x1: x + Math.max(760, z.w) + 20, y0: this.vmPughY() - 90, y1: this.vmPughY() + z.h + 80 };
         },
         // An idea, to fit its box: the picture, or the text (its picture above it).
         // A combination as an idea: its first render, else the pictures that make it.
@@ -2605,7 +2803,7 @@
             const crits = this.vmCrits();
             if (!crits.length) {
                 layer.append(el('div', { class: 'ib-cat', style: `left:${X}px;top:${Y - 64}px`, text: 'Pugh matrix' }));
-                layer.append(el('div', { class: 'ib-empty', style: `left:${X}px;top:${Y}px;width:760px`, html: '<b>Nothing to score yet</b><br>Add criteria (the rows) and put ideas in them first.' }));
+                layer.append(el('div', { class: 'ib-empty', style: `left:${X}px;top:${Y}px;width:760px`, html: this.vmCardMode() ? '<b>Nothing to score yet</b><br>Add checklist items (the rows) and put ideas in them first.' : '<b>Nothing to score yet</b><br>Add criteria (the rows) and put ideas in them first.' }));
                 return;
             }
             const ideas = this.vmActive();
@@ -2629,7 +2827,7 @@
                 return n;
             };
             const head = box('ib-pugh-head', 0, 0, W, PUGH_HEAD);
-            head.append(el('div', { class: 'ib-pugh-title', style: `left:0;top:0;width:${LABEL_W}px`, text: 'Pugh matrix' }));
+            head.append(el('div', { class: 'ib-pugh-title', style: `left:0;top:0;width:${LABEL_W}px;height:${PUGH_HEAD}px`, text: 'Pugh matrix' }));
             if (folded.length) {
                 const all = button(el('button', { class: 'ib-btn ib-ui', type: 'button', text: `Unfold all (${folded.length})`, title: 'Bring every folded idea back' }));
                 all.addEventListener('click', (e) => { e.stopPropagation(); this.vmFold(folded, false); });
@@ -2713,14 +2911,14 @@
             });
             // A new idea: an empty square after the last one (its criterion is asked for).
             const add = button(el('button', { class: 'ib-rowslot ib-ui', type: 'button', text: '＋ idea', title: 'New idea: choose the criterion it belongs to' }));
-            add.addEventListener('click', (e) => { e.stopPropagation(); pickRow(this, 'Which criterion does the new idea belong to?', (id, name) => this.vmPughAdd(e, { id, name })); });
+            add.addEventListener('click', (e) => { e.stopPropagation(); pickRow(this, this.vmCardMode() ? 'Which checklist item does the new idea belong to?' : 'Which criterion does the new idea belong to?', (id, name) => this.vmPughAdd(e, { id, name })); });
             // In the middle of its own cell, after the last idea's column.
             const AS = 160;
             add.style.cssText = `left:${TW + (PUGH_ADD - AS) / 2}px;top:${(PUGH_HEAD - AS) / 2}px;width:${AS}px;height:${AS}px`;
             frame.append(add);
             // ＋ criterion after the last criterion: the Pugh matrix's last row (the
             // totals aren't drawn; they still put the best ideas on the left, vmIdeas).
-            const addRow = button(el('button', { class: 'ib-addrow ib-ui', type: 'button', text: '＋ criterion', title: 'New criterion: a row here, in the morph matrix and in the flowchart', style: `left:0;top:${PUGH_HEAD + crits.length * PUGH_ROW + 10}px;width:${LABEL_W}px` }));
+            const addRow = button(el('button', { class: 'ib-addrow ib-ui', type: 'button', text: this.vmCardMode() ? '＋ item' : '＋ criterion', title: this.vmCardMode() ? 'New checklist item on the card: a row here and in the morph matrix' : 'New criterion: a row here, in the morph matrix and in the flowchart', style: `left:0;top:${PUGH_HEAD + crits.length * PUGH_ROW + 10}px;width:${LABEL_W}px` }));
             addRow.addEventListener('click', (e) => { e.stopPropagation(); this.vmAddCriterionPick(); });
             frame.append(addRow);
             layer.append(frame);
@@ -2730,7 +2928,7 @@
         // left panel's Pugh matrix: everything is compared with the baseline,
         // then the better ones and the worse ones are sorted the same way.
         vmRankOpen(critId) {
-            const crit = (this.criteria || []).find(c => c.id === critId);
+            const crit = this.vmCrits().find(c => c.id === critId);
             if (!crit || this.vmActive().length < 2) return;
             if (this._vmRank) this._vmRank.dispose();
             // The flowchart takes the view's place meanwhile, at the criterion:
@@ -2947,13 +3145,18 @@
         // the room the cards leave.
         vmRankFocus(critId) {
             const all = () => d3.select('#flowchart').selectAll('g.node').data();
-            const find = () => all().find(d => d && d.data && d.data._critId === critId && d.data._critG);
+            // A card's matrix: its checklist item's node.
+            const cm = this.vmCardMode();
+            const row = cm && this.vmCardRows(cm).find(r => r.item.id === critId);
+            const mine = n => (row ? n === row.node : n._critId === critId);
+            const find = () => all().find(d => d && d.data && (row ? d.data === row.node : d.data._critId === critId && d.data._critG));
             const only = this.isolatedNodes();
             const critOf = x => x.ancestors().filter(n => n.data._critId && n.data._critG).pop();
-            let d = only ? all().filter(x => critOf(x) === x)[0] : find();
+            let d = only && !row ? all().filter(x => critOf(x) === x)[0] : find();
+            if (!d && only && row) d = all().find(x => x && x.data && only.whole.has(x.data));
             if (!d && !only) {
                 const path = [];
-                const walk = (n, trail) => { if (!n || typeof n !== 'object') return false; if (n._critId === critId) { path.push(...trail); return true; } return (n.children || []).some(c => walk(c, [...trail, n])); };
+                const walk = (n, trail) => { if (!n || typeof n !== 'object') return false; if (mine(n)) { path.push(...trail); return true; } return (n.children || []).some(c => walk(c, [...trail, n])); };
                 walk(this.rootData, []);
                 path.forEach((n) => { n._collapsed = false; });
                 this.renderFlowchart(this.rootData);
@@ -2961,7 +3164,7 @@
             }
             const svg = d3.select('#flowchart svg');
             if (!d || !this._zoomBehavior || svg.empty()) return;
-            const under = new Set(only ? all().filter(critOf) : d.descendants());
+            const under = new Set(only ? all().filter(x => (row ? only.whole.has(x.data) || x.ancestors().some(a => only.whole.has(a.data)) : critOf(x))) : d.descendants());
             let b = null;
             let top = null;
             d3.select('#flowchart').selectAll('g.node').each(function (x) {
@@ -2993,15 +3196,52 @@
             const ty = (a1.y - a0.y) * k <= H ? free.y0 - o.top + (H - (a1.y - a0.y) * k) / 2 - a0.y * k : free.y0 - o.top - at.y * k;
             svg.transition().duration(350).call(this._zoomBehavior.transform, d3.zoomIdentity.translate(tx, ty).scale(k));
         },
+        // The tabs of the morph matrices, along the top of the matrix as its title
+        // (the open one underlined; click opens one, double-click renames it, ✕
+        // deletes, ＋ makes a new one). Never smaller on screen than a toolbar's
+        // text: they grow as the view zooms out (ideaboard.css .ib-cvtabs).
+        vmCanvasTabs() {
+            this.vmCardNames();
+            const vm = this.vmorph;
+            const mats = this.vmMatrices();
+            const row = el('div', { class: 'ib-cvtabs ib-ui', role: 'tablist', style: 'left:0;top:-16px' });
+            ['pointerdown', 'dblclick'].forEach(t => row.addEventListener(t, e => e.stopPropagation()));
+            (mats.length ? mats : [{ id: '', name: (vm && vm.name) || 'Morph matrix' }]).forEach((m) => {
+                const on = vm ? m.id === vm.id : true;
+                const st = m.card ? this.vmCardState(m) : '';
+                const name = `${m.card ? '🃏 ' : ''}${m.name || 'Morph matrix'}${st === 'gone' ? ' (card deleted)' : st === 'archived' ? ' (archived)' : ''}`;
+                const tab = el('button', { class: `ib-cvtab${on ? ' on' : ''}${st && st !== 'live' ? ' gone' : ''}`, type: 'button', role: 'tab', 'aria-selected': String(on),
+                    title: on ? `"${m.name}" - double-click to rename${st === 'live' ? ' the card' : ''}` : `Open "${m.name}"${m.card ? ' (a Kanban card\'s matrix)' : ''}` }, el('span', { text: name }));
+                tab.addEventListener('click', (e) => { e.stopPropagation(); if (!on && m.id) this.vmMatrixOpen(m.id); });
+                tab.addEventListener('dblclick', (e) => { e.stopPropagation(); if (!m.id) return; if (!on) this.vmMatrixOpen(m.id); this.vmMatrixRename(); });
+                if (m.id && (mats.length > 1 || m.card)) {
+                    const x = el('span', { class: 'ib-cvtab-x', role: 'button', text: '✕', title: m.card ? `Delete the matrix of "${m.name}" (its ideas stay in the card's notes)` : `Delete "${m.name}" (its criteria and ideas stay in the flowchart)` });
+                    x.addEventListener('click', (e) => { e.stopPropagation(); if (!on) this.vmMatrixOpen(m.id); this.vmMatrixDelete(); });
+                    tab.append(x);
+                }
+                row.append(tab);
+            });
+            row.append(el('button', { class: 'ib-cvtab add', type: 'button', text: '＋', title: 'New morph matrix, with criteria of its own', onclick: (e) => { e.stopPropagation(); this.vmMatrixNew(); } }));
+            return row;
+        },
         morphBack(layer) {
             if (this._vmPugh) this.pughBack(layer);
             const rows = this.vmRows();
             const W = this.vmWidth();
             const vm = this.vmorph;
-            const own = vm && Array.isArray(vm.rows);
-            layer.append(el('div', { class: 'ib-cat', style: 'left:0;top:-64px', text: (vm && vm.name) || 'Morph matrix' }));
-            if (!rows.length) {
-                layer.append(el('div', { class: 'ib-empty', style: `left:0;top:0;width:${W}px`, html: own ? '<b>No criteria in this matrix yet</b><br>＋ Criterion adds one: a new one, or one of the flowchart\'s criteria.' : '<b>No criteria yet</b><br>The rows are the flowchart\'s criteria (🎯 on a node, or ＋ Criterion here).' }));
+            const cm = this.vmCardMode();
+            const own = vm && !cm && Array.isArray(vm.rows);
+            const WORD = cm ? 'item' : 'criterion';
+            // The matrices' tabs, where its title was.
+            layer.append(this.vmCanvasTabs());
+            const gone = cm && this.vmCardState(cm);
+            if (gone && gone !== 'live') {
+                const del = el('button', { class: 'ib-btn ib-ui', type: 'button', text: '🗑 Delete this matrix', title: 'Delete this morph matrix (its combinations and scores)' });
+                del.addEventListener('pointerdown', e => e.stopPropagation());
+                del.addEventListener('click', (e) => { e.stopPropagation(); this.vmMatrixDelete(); });
+                layer.append(el('div', { class: 'ib-empty', style: `left:0;top:0;width:${W}px`, html: gone === 'archived' ? '<b>This card is archived</b><br>Restore it on the Kanban board (🗄) to use its matrix, or delete the matrix.<br>' : '<b>This card was deleted</b><br>Its morph matrix has nothing to show. Delete it?<br>' }, del));
+            } else if (!rows.length) {
+                layer.append(el('div', { class: 'ib-empty', style: `left:0;top:0;width:${W}px`, html: cm ? '<b>This card has no checklist items yet</b><br>Its checklist items are the rows (＋ item adds one), the bullets in their notes the ideas.' : own ? '<b>No criteria in this matrix yet</b><br>＋ Criterion adds one: a new one, or one of the flowchart\'s criteria.' : '<b>No criteria yet</b><br>The rows are the flowchart\'s criteria (🎯 on a node, or ＋ Criterion here).' }));
             }
             rows.forEach((r, i) => {
                 const y = i * ROW_H;
@@ -3015,9 +3255,9 @@
                 const add = el('button', { class: 'ib-btn ib-rowadd', type: 'button', text: '＋ picture', title: `Add pictures to "${r.name}"` });
                 add.addEventListener('click', async (e) => { e.stopPropagation(); this._vmTarget = r.id; this._vmCombo = null; const f = await pickFiles(true); this.ibAddFiles(f); });
                 const go = el('button', { class: 'ib-btn ib-rowadd', type: 'button', html: window.FLOW_ICON_SVG, title: `Show "${r.name}" in the flowchart` });
-                go.addEventListener('click', (e) => { e.stopPropagation(); this.ibShowCriterion(r.crit || r.id); });
+                go.addEventListener('click', (e) => { e.stopPropagation(); if (cm) this.showKanbanCardInFlowchart(cm.card); else this.ibShowCriterion(r.crit || r.id); });
                 tools.addEventListener('pointerdown', e => e.stopPropagation());
-                const crit = el('button', { class: 'ib-btn ib-rowadd', type: 'button', text: '＋ criterion', title: `New criterion below "${r.name}"` });
+                const crit = el('button', { class: 'ib-btn ib-rowadd', type: 'button', text: `＋ ${WORD}`, title: cm ? `New checklist item below "${r.name}"` : `New criterion below "${r.name}"` });
                 crit.addEventListener('click', (e) => { e.stopPropagation(); this.vmAddCriterionPick(r.crit || r.id); });
                 const brd = el('button', { class: 'ib-btn ib-rowadd', type: 'button', text: '🖼 Board', title: `Show "${r.name}" on the idea board` });
                 brd.addEventListener('click', (e) => { e.stopPropagation(); this.ibShowBoard(r.crit || r.id); });
@@ -3029,7 +3269,7 @@
                     band.classList.add('sub');
                     lab.classList.add('sub');
                 }
-                if (!r.loose) { tools.append(...[add, go, brd, crit, out].filter(Boolean)); lab.append(tools); } else {
+                if (!r.loose) { tools.append(...[add, go, cm ? null : brd, crit, out].filter(Boolean)); lab.append(tools); } else {
                     const ren = el('button', { class: 'ib-btn ib-rowadd', type: 'button', text: '✎ Rename', title: 'Give this row another name' });
                     ren.addEventListener('click', (e) => { e.stopPropagation(); this.vmRenameLoose(); });
                     tools.append(ren);
@@ -3058,10 +3298,10 @@
                 layer.append(lab);
             });
             // A new criterion at the bottom of the matrix.
-            const addRow = el('button', { class: 'ib-addrow ib-ui', type: 'button', text: '＋ criterion', title: 'New criterion (a row), also in the flowchart', style: `left:0;top:${Math.max(1, rows.length) * ROW_H + 10}px;width:${LABEL_W}px` });
+            const addRow = el('button', { class: 'ib-addrow ib-ui', type: 'button', text: `＋ ${WORD}`, title: cm ? 'New checklist item on the card (a row)' : 'New criterion (a row), also in the flowchart', style: `left:0;top:${Math.max(1, rows.length) * ROW_H + 10}px;width:${LABEL_W}px` });
             addRow.addEventListener('pointerdown', e => e.stopPropagation());
             addRow.addEventListener('click', (e) => { e.stopPropagation(); this.vmAddCriterionPick(); });
-            layer.append(addRow);
+            if (!gone || gone === 'live') layer.append(addRow);
             const CX = this.vmComboX();
             const combos = vm ? vm.combos : [];
             layer.append(el('div', { class: 'ib-cat', style: `left:${CX}px;top:${this.vmCombosTop() - 64}px`, text: 'Combinations' }));
@@ -3211,6 +3451,9 @@
         for (let a = d; a && plain; a = a.parent) if (a.data && (a.data._critId || a.data._critG || a.data._gantt || a.data._colViewId || a.data._critTop || a.data._critHost !== undefined)) plain = false;
         if (plain) out.push({ label: '🧬', title: 'Add to morph criteria: this node becomes a criterion (a row of the morph matrix), its children sub-rows under it, and what\'s under them ideas', activate: () => this.vmNodeToCriterion(d), fontSize: 18 });
         if (data._nodePhotoUrl && !data._critG && !data._critId) out.push({ label: '🧩', title: 'Add this picture to the morph matrix', activate: () => this.ibNodeToMorph(data), fontSize: 18 });
+        // A Kanban card's node: the card's morph matrix (its checklist items the rows).
+        const kb = typeof data._kanban === 'string' && !/^(ck|bl|col|row):/.test(data._kanban) && data._kanban !== 'root' && typeof this.kbCard === 'function' && this.kbCard(data._kanban);
+        if (kb) out.push({ label: '🧩', title: `Morph matrix of "${kb.title}": its checklist items are the rows, the bullets in their notes the ideas`, activate: () => this.vmCardMatrix(kb.id), fontSize: 18 });
         return out.length ? (out.length === 1 ? out[0] : out) : r;
     });
     wrap('renderFlowchart', function (orig, args) {
