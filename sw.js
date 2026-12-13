@@ -14,7 +14,7 @@
 // Only this site's own files are touched - cloud sync calls and anything else
 // go straight to the network.
 
-const CACHE_NAME = 'flowchart-v121';
+const CACHE_NAME = 'flowchart-v122';
 
 const IMMUTABLE = [
     'd3.v7.min.js',
@@ -30,6 +30,7 @@ const REFRESHED = [
     'script.js',
     'sharing.js',
     'backups.js',
+    'localfolder.js',
     'gantt.js',
     'kanban.js',
     'kanban.css',

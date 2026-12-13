@@ -1143,6 +1143,8 @@ class FlowchartViewer {
         this.rehydrateAllFromImageDb().catch(err => console.error('Could not read saved pictures:', err));
         // Flowcharts shared with other people (sharing.js).
         if (typeof this.setupSharing === 'function') this.setupSharing();
+        // Saving to a folder on this computer / a shared drive (localfolder.js).
+        if (typeof this.setupLocalFolder === 'function') this.setupLocalFolder();
         // Gantt chart view (gantt.js) and Kanban board (kanban.js).
         this.gantt = null;
         this.kanban = null;
@@ -2061,7 +2063,7 @@ class FlowchartViewer {
             // just text/structure, typically tiny regardless of how many photos or
             // drawings are attached anywhere in the flowchart list.
             const newImageMap = {};
-            const strippedList = this.ownFlowcharts().map(item => {
+            const strippedList = this.cloudFlowcharts().map(item => {
                 const { stripped, imageMap } = this.stripImagesFromDataString(item.data || '');
                 Object.assign(newImageMap, imageMap);
                 return { title: item.title, data: stripped };
@@ -2250,7 +2252,7 @@ class FlowchartViewer {
                     const base = this.loadSyncBase();
                     let keepLocalOnly = true;
                     if (!base) {
-                        const localOnlyItems = this.ownFlowcharts().filter(local =>
+                        const localOnlyItems = this.cloudFlowcharts().filter(local =>
                             !remoteList.some(r => r.title === local.title)
                         );
                         if (localOnlyItems.length > 0) {
@@ -2268,7 +2270,7 @@ class FlowchartViewer {
                     // Whatever was changed here since the last sync is merged with the
                     // cloud's copy (three-way: what the cloud held then, this device
                     // now, the cloud now) instead of the cloud's list replacing it.
-                    const merged = this.mergeFlowchartLists(base, this.ownFlowcharts(), remoteList, { keepLocalOnly });
+                    const merged = this.mergeFlowchartLists(base, this.cloudFlowcharts(), remoteList, { keepLocalOnly });
                     this.saveNotesBasesFromList(remoteList);
                     this.saveSyncBase(remoteList);
                     this._syncedThisSession = true;
@@ -2353,11 +2355,24 @@ class FlowchartViewer {
         return this.flowchartList.filter(item => !(item && item.share));
     }
 
-    // ...and they're put back where they were after that list is merged.
+    // What the account's list row holds: the own flowcharts, less any set to
+    // "don't sync to the cloud" (localOnly - see localfolder.js).
+    cloudFlowcharts() {
+        return this.ownFlowcharts().filter(item => !(item && item.localOnly));
+    }
+
+    // ...and they're put back where they were after that list is merged (a
+    // cloud-free one wins over a same-titled flowchart from the cloud).
     withSharedFlowcharts(ownList) {
-        const list = ownList.slice();
+        const kept = this.flowchartList.filter(item => item && item.localOnly && !item.share);
+        const list = ownList.filter(o => !kept.some(k => k.title === o.title));
         this.flowchartList.forEach((item, i) => {
-            if (item && item.share) list.splice(Math.min(i, list.length), 0, item);
+            if (item && (item.share || kept.includes(item))) list.splice(Math.min(i, list.length), 0, item);
+        });
+        // Per-device storage choices (localfolder.js) stay with their flowchart.
+        list.forEach((item) => {
+            const was = this.flowchartList.find(o => o && o.title === item.title);
+            if (was && was !== item && was.noFolder && !item.noFolder) item.noFolder = true;
         });
         // Titles must stay unique (flowcharts are matched by title).
         list.forEach((item) => {

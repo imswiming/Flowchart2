@@ -56,6 +56,7 @@
   <script src="script.js" defer></script>
   <script src="sharing.js" defer></script>
   <script src="backups.js" defer></script>
+  <script src="localfolder.js" defer></script>
   <script src="gantt.js" defer></script>
   <script src="kanban.js" defer></script>
   <script src="criteria.js" defer></script>
@@ -479,6 +480,7 @@
             <div class="reset-view-btn" id="open-btn">📂 Open</div>
             <div class="reset-view-btn" id="toggle-placeholders-btn">👻 Hide Placeholders</div>
             <div class="reset-view-btn" id="cloud-sync-btn">☁ Cloud Sync</div>
+            <div class="reset-view-btn" id="local-folder-btn" title="Save flowcharts in a folder on this computer or a shared drive">📁 Folder</div>
             <div class="reset-view-btn" id="share-btn" title="Share this flowchart / manage who has access">👥 Share</div>
             <div class="reset-view-btn" id="gantt-btn" title="Switch between the flowchart and its Gantt chart">📅 Gantt</div>
             <div class="reset-view-btn" id="kanban-btn" title="Switch between the flowchart and its Kanban board">📋 Kanban</div>
@@ -664,6 +666,10 @@ grant execute on function get_db_size() to anon;</pre>
           <p>In Supabase open the <b>SQL Editor</b>, paste the contents of <b>supabase-setup.sql</b> (in the app's folder; the first part) and Run it. The Project URL and anon key are under <b>Project Settings &gt; API</b>.</p>
         </div>
       </details>
+
+      <div class="cs-row" style="margin-top:6px;">
+        <button id="cloud-open-folder-btn" class="cs-btn" type="button" title="No cloud account needed">📁 Save to a folder / shared drive...</button>
+      </div>
 
       <div class="cs-footer">
         <button id="reload-latest-btn" type="button" class="cs-btn">Reload latest version</button>
