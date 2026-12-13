@@ -18,7 +18,7 @@ body {
     --ib-accent-hover: #00b98c;
     --ib-sel: #5aa7ff;
     --ib-combo: #ff8c1a;
-    --ib-crit: #ffcc00;
+    --ib-crit: var(--accent, #00a67e);
     --ib-row-on: #27344a;
     --ib-shadow: rgba(0, 0, 0, 0.35);
     --ib-font: Arial, sans-serif;
@@ -37,7 +37,7 @@ html.theme-paper body {
     --ib-accent-hover: #7f9f78;
     --ib-sel: #4f7fb0;
     --ib-combo: #c5812f;
-    --ib-crit: #fdd32e;
+    --ib-crit: #6f8f6b;
     --ib-row-on: #f2f5ec;
     --ib-shadow: rgba(90, 75, 45, 0.25);
     --ib-font: "Inter", "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
@@ -200,7 +200,7 @@ html.theme-paper body {
 .ib-combo-pick { position: absolute; border-radius: 8px; overflow: hidden; background: var(--ib-surface-2); }
 .ib-combo-pick img { width: 100%; height: calc(100% - 22px); object-fit: cover; display: block; }
 .ib-combo-pick .ib-note-text { height: calc(100% - 22px); padding: 6px; box-sizing: border-box; font-size: 12px; color: #1f2430; }
-.ib-combo-pick span { display: block; height: 22px; line-height: 22px; font-size: 12px; padding: 0 6px; color: #3a2f00; background: var(--ib-crit); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ib-combo-pick span { display: block; height: 22px; line-height: 22px; font-size: 12px; padding: 0 6px; color: #fff; background: var(--ib-crit); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ib-combo-split { position: absolute; top: 46px; bottom: 0; width: 0; border-left: 2px dashed var(--ib-line); }
 .ib-combo-drop { position: absolute; top: 46px; bottom: 0; right: 30px; display: flex; align-items: center; justify-content: center; text-align: center; color: var(--ib-sub); font-size: 22px; pointer-events: none; }
 
