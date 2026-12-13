@@ -334,3 +334,40 @@ body.ib-ranking #reflection-panel { display: none !important; }
 /* The row of pictures that are in no criterion: its own colour */
 .ib-row.loose, .ib-row.alt.loose { background: color-mix(in srgb, var(--ib-sel) 7%, var(--ib-surface)); }
 .ib-rowlabel.loose { background: color-mix(in srgb, var(--ib-sel) 12%, var(--ib-surface)); border-left-color: color-mix(in srgb, var(--ib-sel) 55%, var(--ib-surface)); color: var(--ib-text); }
+/* Pugh: the weights' column, between the criteria and the ideas */
+.ib-pugh-wthead, .ib-pugh-wtcell { position: absolute; box-sizing: border-box; display: flex; align-items: center; justify-content: center; }
+.ib-pugh-wthead { align-items: flex-end; padding-bottom: 14px; font-size: 15px; font-weight: 600; color: var(--ib-sub); }
+.ib-pugh-wtcell { border-right: 2px solid var(--ib-line); background: var(--ib-surface-2); }
+.ib-pugh-wt { min-width: 64px; height: 40px; padding: 0 10px; border: 1px solid var(--ib-line); border-radius: 8px; background: var(--ib-surface); color: var(--ib-text); font: inherit; font-size: 20px; font-weight: 600; cursor: pointer; }
+.ib-pugh-wt:hover { border-color: var(--ib-sel); color: var(--ib-sel); }
+.ib-pugh-wt.ib-on { background: var(--ib-text); color: var(--ib-surface); }
+/* Rank: only while the mouse is over its criterion (always on touch screens) */
+.ib-pugh-rank { opacity: 0; transition: opacity 0.12s; }
+.ib-pugh .ib-rowlabel:hover .ib-pugh-rank, .ib-pugh-rank:focus-visible { opacity: 1; }
+@media (hover: none) { .ib-pugh-rank { opacity: 1; } }
+/* An idea in the middle of its column (its fold button over the top) */
+.ib-pugh-fold.col { justify-content: center; padding: 44px 14px 14px; }
+.ib-pugh-fold.col > .ib-btn { position: absolute; top: 6px; left: 50%; transform: translateX(-50%); }
+.ib-pugh-fold.col > .ib-th { flex: none; height: 100%; }
+
+/* The morph matrices as tabs along the top */
+.ib-mtabs { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 2px; flex-basis: 100%; }
+.ib-mtab { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border: 1px solid var(--ib-line); border-bottom-width: 3px; border-radius: 8px 8px 0 0; background: var(--ib-surface-2); color: var(--ib-sub); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; max-width: 240px; }
+.ib-mtab > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ib-mtab.on { background: var(--ib-surface); color: var(--ib-text); border-bottom-color: var(--ib-sel); }
+.ib-mtab:hover { color: var(--ib-text); }
+.ib-mtab-x { border: 0; background: transparent; color: inherit; font: inherit; padding: 0 2px; cursor: pointer; opacity: 0.6; }
+.ib-mtab-x:hover { opacity: 1; color: #e5533d; }
+.ib-mtab.add { font-size: 16px; padding: 0 10px; }
+
+/* A criterion's sub-rows: what's under it in the flowchart, indented under it */
+.ib-row.sub { background: color-mix(in srgb, var(--ib-crit) 4%, var(--ib-surface)); }
+.ib-rowlabel.sub { padding-left: 46px; border-left-width: 4px; font-size: 19px; font-weight: 600; background: color-mix(in srgb, var(--ib-crit) 6%, var(--ib-surface)); }
+.ib-rowlabel.sub > span::before { content: '↳ '; color: var(--ib-sub); }
+/* A text idea without a picture: an empty picture to draw or put one in */
+.ib-note-pic.empty { display: flex; align-items: center; justify-content: center; gap: 0.4em; border: 0.12em dashed var(--ib-line); background: transparent; }
+.ib-note-pic.empty button { font: inherit; font-size: 0.8em; padding: 0.25em 0.5em; border: 1px solid var(--ib-line); border-radius: 0.4em; background: var(--ib-surface); color: var(--ib-text); cursor: pointer; }
+.ib-note-pic.empty button:hover { border-color: var(--ib-sel); color: var(--ib-sel); }
+/* Ideas sliding aside while another is dragged along a morph row */
+.ib-item.ib-sliding { transition: translate 0.18s ease; }
+.ib-th-menu { cursor: pointer; }

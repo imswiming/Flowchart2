@@ -220,6 +220,15 @@
             g.y = g.children[0].y;
         },
 
+        // An option is shown under every criterion - except an idea put straight
+        // under one (from the morph matrix, _homeOnly): under that one, and any
+        // other it has something under.
+        critShowsUnder(h, cid) {
+            if (!h || !h._homeOnly || h._home === cid) return true;
+            const arr = h._crit && h._crit[cid];
+            return Array.isArray(arr) && arr.some(x => x && ((x.name || '').trim() || x._nodePhotoUrl || (x.children || []).length));
+        },
+
         critGlobalBuild() {
             const root = this.rootData;
             if (!root || typeof root !== 'object' || this._critView) return;
@@ -241,7 +250,7 @@
                 cn.color = this.critColorOf(c);
                 delete cn._isPlaceholder;
                 const stub = (cn.children || []).find(stubOf) || this.createPlaceholderNode();
-                cn.children = hosts.map((h) => {
+                cn.children = hosts.filter(h => this.critShowsUnder(h, c.id)).map((h) => {
                     let per = G.mirrors.get(h);
                     if (!per) { per = new Map(); G.mirrors.set(h, per); }
                     let m = per.get(c.id);
@@ -416,7 +425,7 @@
             walk(this.rootData);
             (this.criteriaOptions || []).forEach((o) => { if (o && (o.name || '').trim()) hosts.push(o); });
             const html = this.criteria.map((c) => {
-                const items = hosts.filter(h => live(h._crit && h._crit[c.id]).length || (this.criteriaOptions || []).includes(h))
+                const items = hosts.filter(h => live(h._crit && h._crit[c.id]).length || ((this.criteriaOptions || []).includes(h) && this.critShowsUnder(h, c.id)))
                     // (Ideas from the morph matrix go straight under the criterion.)
                     .map(h => (h.id === 'vm-host' ? bullets(h._crit && h._crit[c.id]) : `<li>${esc(plainName(h.name).trim() || '(no name)')}${list(h._crit && h._crit[c.id])}</li>`)).join('');
                 return `<h4>${esc(c.name)}</h4>${items ? `<ul>${items}</ul>` : '<p>(nothing under it yet)</p>'}`;
@@ -447,6 +456,8 @@
                 if (o.color) r.color = o.color;
                 // The criterion it was put under (its morph matrix row), its picture.
                 if (o._home) r._home = o._home;
+                // Shown under that criterion only (an idea from the morph matrix).
+                if (o._homeOnly) r._homeOnly = true;
                 if (o._nodePhotoUrl) { r._nodePhotoUrl = o._nodePhotoUrl; if (o._nodePhotoIsDrawing) r._nodePhotoIsDrawing = true; }
                 if (crit) r._crit = crit;
                 return r;
@@ -464,6 +475,7 @@
                     color: typeof o.color === 'string' ? o.color : '#00a67e',
                     _crit: o._crit && typeof o._crit === 'object' ? JSON.parse(JSON.stringify(o._crit)) : {}
                 }, typeof o._home === 'string' && o._home ? { _home: o._home } : {},
+                o._homeOnly === true ? { _homeOnly: true } : {},
                 typeof o._nodePhotoUrl === 'string' && o._nodePhotoUrl ? { _nodePhotoUrl: o._nodePhotoUrl } : {},
                 o._nodePhotoUrl && o._nodePhotoIsDrawing ? { _nodePhotoIsDrawing: true } : {}));
         },
