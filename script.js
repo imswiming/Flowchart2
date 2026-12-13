@@ -7623,11 +7623,13 @@ class FlowchartViewer {
                     }
                 } catch (e) { heading = ''; }
             }
-            this.hideReflectionPanel();
+            // (On a phone Notes closes; beside the flowchart it stays open.)
+            if (board || window.matchMedia('(max-width: 600px)').matches) this.hideReflectionPanel();
             if (board) { if (typeof this.toggleKanbanMode === 'function') this.toggleKanbanMode(true); }
             else {
                 if (this._kanbanMode && typeof this.toggleKanbanMode === 'function') this.toggleKanbanMode(false);
                 if (this._ganttMode && typeof this.toggleGanttMode === 'function') this.toggleGanttMode(false);
+                if (this._ibMode && typeof this.toggleIdeaView === 'function') this.toggleIdeaView(this._ibMode, false);
                 setTimeout(() => {
                     if (card && typeof this.showKanbanCardInFlowchart === 'function') { this.showKanbanCardInFlowchart(card); return; }
                     if (!heading) return;
@@ -7642,7 +7644,7 @@ class FlowchartViewer {
         };
         // (Its own icon: the card icon is the "line to a card" button's.)
         tail.appendChild(makeBtn('📋', 'Kanban board', 'notes-mobile-only', () => toView(true)));
-        tail.appendChild(makeBtn('flowchart', 'Flowchart', 'notes-mobile-only', () => toView(false)));
+        tail.appendChild(makeBtn('flowchart', 'Flowchart - show this card (or the title the cursor is under) in the flowchart', '', () => toView(false)));
         tail.appendChild(makeBtn('\u21A9', 'Undo', 'notes-undo-btn', () => this.undoNotesEdit()));
         tail.appendChild(makeBtn('\u21AA', 'Redo', 'notes-redo-btn', () => this.redoNotesEdit()));
 
