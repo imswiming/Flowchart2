@@ -1237,6 +1237,8 @@ class FlowchartViewer {
         // Phone: the top-right ? is replaced by Reset View (Help moved into the menu).
         const topResetViewBtn = document.getElementById('top-reset-view-btn');
         if (topResetViewBtn) topResetViewBtn.addEventListener('click', () => this.resetView());
+        const topSearchBtn = document.getElementById('top-search-btn');
+        if (topSearchBtn) topSearchBtn.addEventListener('click', () => this.openNodeSearch());
         if (this.closeHelpBtn) this.closeHelpBtn.addEventListener('click', hideHelp);
         if (this.helpPopup) {
             this.helpPopup.addEventListener('click', (e) => {
@@ -10777,6 +10779,90 @@ class FlowchartViewer {
             };
             reader.readAsDataURL(blob);
         });
+    }
+
+    // 🔍 Every node with text, in the open flowchart (folded ones too) and then in
+    // the others; picking one opens its flowchart, unfolds the way to it, and
+    // selects it.
+    openNodeSearch() {
+        const clean = t => String(t || '').replace(/(\s*\(Simplify\?\))+\s*$/, '').trim();
+        const kidsOf = n => ['children', '_children', '_critSaved', '_kbColSaved'].flatMap(f => (Array.isArray(n[f]) ? n[f] : []));
+        const collect = (root, visit) => {
+            const walk = (n, path) => {
+                if (!n || typeof n !== 'object') return;
+                const name = clean(n.name);
+                if (name && !this.isPlaceholderNodeData(n)) visit(n, name, path);
+                const next = name ? path.concat(name) : path;
+                kidsOf(n).forEach(c => walk(c, next));
+            };
+            walk(root, []);
+        };
+        const items = [];
+        const here = this.flowchartList[this.currentSlotIndex];
+        const hereTitle = here ? here.title : 'This flowchart';
+        if (this.rootData) {
+            collect(this.rootData, (n, name, path) => items.push({
+                group: `This flowchart - ${hereTitle}`, label: name, sub: path.slice(-3).join(' › '),
+                onClick: ({ close }) => { close(); this.goToNode(n); }
+            }));
+        }
+        this.flowchartList.forEach((item, idx) => {
+            if (!item || idx === this.currentSlotIndex) return;
+            const parsed = this.parseFlowchartData(item);
+            if (!parsed || !parsed.tree) return;
+            collect(parsed.tree, (n, name, path) => items.push({
+                group: item.title || 'Flowchart', label: name, sub: path.slice(-3).join(' › '),
+                onClick: ({ close }) => {
+                    close();
+                    const id = n._id;
+                    this.loadFlowchartFromList(idx);
+                    setTimeout(() => {
+                        let found = null;
+                        const look = (x) => { if (found || !x) return; if ((id && x._id === id) || (!id && clean(x.name) === name)) { found = x; return; } kidsOf(x).forEach(look); };
+                        look(this.rootData);
+                        if (found) this.goToNode(found);
+                    }, 150);
+                }
+            }));
+        });
+        this.showNotesListPopup(() => ({
+            title: 'Search nodes',
+            searchable: true,
+            searchPlaceholder: 'Search every node...',
+            emptyText: 'No nodes with text yet.',
+            items
+        }));
+        const box = document.querySelector('#notes-list-overlay .notes-list-search');
+        if (box) box.focus();
+    }
+
+    // Shows a node of the open flowchart: out of the Kanban board / Gantt chart /
+    // idea boards, the folded nodes above it unfolded, then selected in the middle.
+    goToNode(data) {
+        if (this._kanbanMode && typeof this.toggleKanbanMode === 'function') this.toggleKanbanMode(false);
+        if (this._ganttMode && typeof this.toggleGanttMode === 'function') this.toggleGanttMode(false);
+        if (this._ibMode && typeof this.toggleIdeaView === 'function') this.toggleIdeaView(this._ibMode, false);
+        const chain = [];
+        const find = (n, up) => {
+            if (!n || typeof n !== 'object') return false;
+            if (n === data) { chain.push(...up); return true; }
+            return (Array.isArray(n.children) ? n.children : []).some(c => find(c, up.concat(n)));
+        };
+        if (!find(this.rootData, [])) {
+            this.showNotification('That node is in a view that is put away (criteria or Kanban columns) - open that view to see it.');
+            return;
+        }
+        let opened = false;
+        chain.forEach((n) => { if (n._collapsed) { n._collapsed = false; opened = true; } });
+        if (opened) { this.renderFlowchart(this.rootData, { keepTransform: true }); this.autosave(); }
+        setTimeout(() => {
+            const d = d3.select('#flowchart').selectAll('g.node').data().find(x => x && x.data === data);
+            if (!d) return;
+            if (typeof this.critFocusNode === 'function') { this.critFocusNode(data); return; }
+            this.selectNode(d);
+            this.refreshRadialButtons();
+            this.ensureNodeInView(d);
+        }, 60);
     }
 
     // A picture dragged out of the notes and let go at (x, y) (notetools.js): onto
