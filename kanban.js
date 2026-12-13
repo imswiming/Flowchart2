@@ -183,6 +183,11 @@
     // item's node in the flowchart (sub-bullets under their bullet's node). The notes
     // hold the text; a node is `bl:<item id>:<path>` (path = position, e.g. 0 or 0.1).
     const kbIsBulletNode = c => !!(c && typeof c._kanban === 'string' && c._kanban.startsWith('bl:'));
+    // A bullet's pictures and drawings are [[image:id]] / [[drawing:id]] marks in its
+    // text: the node shows the first as its picture, and its text without the marks.
+    const KB_MEDIA_RE = /\[\[(image|drawing):([a-zA-Z0-9_-]+)\]\]/g;
+    const kbMediaMarks = t => Array.from(String(t || '').matchAll(KB_MEDIA_RE), m => ({ mark: m[0], type: m[1], id: m[2] }));
+    const kbWithoutMarks = t => kbNorm(String(t || '').replace(KB_MEDIA_RE, ' '));
     const kbIsList = x => x && (x.tagName === 'UL' || x.tagName === 'OL');
     const kbLiText = (li) => {
         const c = li.cloneNode(true);
@@ -3331,16 +3336,32 @@
                 const existing = kids.filter(kbIsBulletNode);
                 if (!wanted.length && !existing.length) { delete node._kbBl; return; }
                 const used = new Set();
-                const same = wanted.map((w) => {
-                    const e = existing.find(x => !used.has(x) && kbNorm(stripS(x.name)) === w.text);
+                const shown = wanted.map((w) => {
+                    const pic = kbMediaMarks(w.text)
+                        .map(m => ({ type: m.type, src: typeof this.getNotesMediaSrc === 'function' ? this.getNotesMediaSrc(m.type, m.id) : '' }))
+                        .find(m => m.src) || null;
+                    return { text: kbWithoutMarks(w.text), pic };
+                });
+                const same = wanted.map((w, i) => {
+                    const s = shown[i];
+                    const e = existing.find(x => !used.has(x) && kbNorm(stripS(x.name)) === s.text
+                        && (s.text || (s.pic ? x._nodePhotoUrl === s.pic.src : !x._nodePhotoUrl)));
                     if (e) used.add(e);
                     return e || null;
                 });
                 const rest = existing.filter(x => !used.has(x));
                 const nodes = wanted.map((w, i) => {
                     const n = same[i] || rest.shift() || {};
-                    n.name = w.text;
-                    n.color = kbNodeColor(w.text, color);
+                    const { text, pic } = shown[i];
+                    n.name = text;
+                    if (pic) {
+                        n._nodePhotoUrl = pic.src;
+                        if (pic.type === 'drawing') n._nodePhotoIsDrawing = true; else delete n._nodePhotoIsDrawing;
+                    } else if (!same[i]) {
+                        delete n._nodePhotoUrl;
+                        delete n._nodePhotoIsDrawing;
+                    }
+                    n.color = kbNodeColor(text, color);
                     n._kanban = `bl:${itemId}:${prefix}${i}`;
                     delete n._isPlaceholder;
                     return n;
@@ -3513,19 +3534,17 @@
                     }
                     const liveItems = card.checklist.filter(it => it.text.trim());
                     const itemNodes = reconcile(n, liveItems.map(it => Object.assign({ id: `ck:${it.id}` }, itemNode(it, card))));
-                    itemNodes.forEach((inode, j) => syncBullets(inode, liveItems[j].note ? kbBulletTree(kbNoteDoc(liveItems[j].note)) : [], liveItems[j].id, '', n.color));
-                    // Whatever is built under a card takes the card node's colour. The
-                    // checklist items were coloured above (green once ticked), so this is
-                    // for the hand-made nodes in between and below them.
-                    // Under an assumption, though, they're green (the default) unless
-                    // they're assumptions themselves.
-                    const isAssumption = x => kbNodeColor(x && x.name, '') === '#e75480';
-                    const paintUnder = (parent) => realKids(parent).forEach((c) => {
+                    // A card's own children (its checklist items, and nodes made by hand
+                    // right under it) take the card's colour; everything below them is
+                    // green, or pink for an assumption.
+                    const GREEN = '#00a67e';
+                    itemNodes.forEach((inode, j) => syncBullets(inode, liveItems[j].note ? kbBulletTree(kbNoteDoc(liveItems[j].note)) : [], liveItems[j].id, '', GREEN));
+                    const paintUnder = (parent, depth) => realKids(parent).forEach((c) => {
                         if (!c || typeof c !== 'object' || c._critId) return;
-                        if (!c._kanban && !this.isPlaceholderNodeData(c)) c.color = kbNodeColor(c.name, isAssumption(parent) ? '#00a67e' : n.color);
-                        paintUnder(c);
+                        if (!c._kanban && !this.isPlaceholderNodeData(c)) c.color = kbNodeColor(c.name, depth === 1 ? n.color : GREEN);
+                        paintUnder(c, depth + 1);
                     });
-                    paintUnder(n);
+                    paintUnder(n, 1);
                 });
                 if (typeof this.ensureRightmostPlaceholderNodes === 'function' && !colNodes[i]._critOn) this.ensureRightmostPlaceholderNodes(colNodes[i]);
             });
@@ -3568,7 +3587,11 @@
                         const child = byPath.get(`${prefix}${i}`);
                         if (child) {
                             const t = strip(child.name);
-                            if (t && t !== b.text) { kbSetLiText(b.li, t); dirty = true; }
+                            // (Its pictures stay with it.)
+                            if (t && t !== kbWithoutMarks(b.text)) {
+                                kbSetLiText(b.li, [t].concat(kbMediaMarks(b.text).map(m => m.mark)).join(' '));
+                                dirty = true;
+                            }
                             walk(child, b.kids, `${prefix}${i}.`, b.li);
                         } else if (n._kbBl) {
                             kbDropLi(b.li);
