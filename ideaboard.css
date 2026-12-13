@@ -25,10 +25,9 @@ body {
     --ib-head-font: inherit;
 }
 html.theme-paper body {
-    /* The flowchart's own paper: no dots. */
-    --ib-bg: #f6f1e5;
+    --ib-bg: #fbfaf2;
     --ib-tex: var(--paper-tex);
-    --ib-dot: transparent;
+    --ib-dot: rgba(80, 66, 40, 0.2);
     --ib-surface: #fffdf7;
     --ib-surface-2: #f5f0e4;
     --ib-line: #e2d9c4;
