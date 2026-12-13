@@ -2603,8 +2603,8 @@
             const X = this.vmPughX();
             const Y = this.vmPughY();
             const crits = this.vmCrits();
-            layer.append(el('div', { class: 'ib-cat', style: `left:${X}px;top:${Y - 64}px`, text: 'Pugh matrix' }));
             if (!crits.length) {
+                layer.append(el('div', { class: 'ib-cat', style: `left:${X}px;top:${Y - 64}px`, text: 'Pugh matrix' }));
                 layer.append(el('div', { class: 'ib-empty', style: `left:${X}px;top:${Y}px;width:760px`, html: '<b>Nothing to score yet</b><br>Add criteria (the rows) and put ideas in them first.' }));
                 return;
             }
@@ -2618,7 +2618,9 @@
             const TW = W - PUGH_ADD;
             // The ideas' columns start after the criteria and their weights.
             const IX = LABEL_W + PUGH_WT;
-            frame.append(box('ib-frame ib-pugh-table', 0, PUGH_HEAD, TW, H - PUGH_HEAD));
+            // One box round the ideas' row and the table, with the title in its corner.
+            frame.append(box('ib-frame ib-pugh-table', 0, 0, TW, H));
+            frame.append(box('ib-pugh-headline', 0, PUGH_HEAD - 1, TW, 2));
             // The ideas at the top, with their fold buttons (each while the mouse is over its column).
             const foldBtns = [];
             const overCol = (n, k) => {
@@ -2627,6 +2629,7 @@
                 return n;
             };
             const head = box('ib-pugh-head', 0, 0, W, PUGH_HEAD);
+            head.append(el('div', { class: 'ib-pugh-title', style: `left:0;top:0;width:${LABEL_W}px`, text: 'Pugh matrix' }));
             if (folded.length) {
                 const all = button(el('button', { class: 'ib-btn ib-ui', type: 'button', text: `Unfold all (${folded.length})`, title: 'Bring every folded idea back' }));
                 all.addEventListener('click', (e) => { e.stopPropagation(); this.vmFold(folded, false); });
@@ -3005,7 +3008,8 @@
                 const on = !this._vmCombo && this._vmTarget === r.id;
                 const band = el('div', { class: `ib-row${i % 2 ? ' alt' : ''}${r.loose ? ' loose' : ''}${on ? ' on' : ''}`, style: `left:0;top:${y}px;width:${W}px;height:${ROW_H}px` });
                 layer.append(band);
-                const lab = el('div', { class: `ib-rowlabel${r.loose ? ' loose' : ''}`, style: `left:0;top:${y}px;width:${LABEL_W}px;height:${ROW_H}px` }, el('span', { text: r.name || '(no name)' }));
+                const IND = r.sub ? 36 : 0; // a sub-row starts further in, under its criterion
+                const lab = el('div', { class: `ib-rowlabel${r.loose ? ' loose' : ''}`, style: `left:${IND}px;top:${y}px;width:${LABEL_W - IND}px;height:${ROW_H}px` }, el('span', { text: r.name || '(no name)' }));
                 // Shown while the mouse is over the row (always on touch screens).
                 const tools = el('div', { class: 'ib-rowtools ib-ui' });
                 const add = el('button', { class: 'ib-btn ib-rowadd', type: 'button', text: '＋ picture', title: `Add pictures to "${r.name}"` });
