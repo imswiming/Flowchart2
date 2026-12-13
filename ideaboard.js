@@ -246,7 +246,6 @@
                         node.append(b);
                     }
                 }
-                if (it.nodeId || it.cnode) node.append(el('div', { class: 'ib-linkdot', title: 'Linked to a flowchart node', text: '🔗' }));
                 if (sel.has(it.id) && sel.size === 1 && !cfg.readOnly) {
                     node.append(el('div', { class: 'ib-h ib-h-scale', title: 'Drag to scale' }), el('div', { class: 'ib-h ib-h-rot', title: 'Drag to rotate (Shift: 15° steps)' }));
                 }
@@ -442,7 +441,10 @@
             cfg.contextMenu(e, toWorld(e.clientX, e.clientY));
         });
         host.addEventListener('dblclick', (e) => {
-            const itEl = e.target.closest('.ib-item');
+            // (A click in between may have drawn the items again, leaving the
+            // double-click on what was there before: what's under the pointer now.)
+            const under = document.elementFromPoint(e.clientX, e.clientY);
+            const itEl = e.target.closest('.ib-item') || (under && host.contains(under) ? under.closest('.ib-item') : null);
             if (!itEl) { if (cfg.dblBg) cfg.dblBg(toWorld(e.clientX, e.clientY), e); return; }
             const it = byId(itEl.dataset.id);
             if (!it) return;
