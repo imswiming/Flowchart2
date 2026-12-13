@@ -347,10 +347,17 @@
             let hold = 0;
             img._pressing = true;
             img._dragged = false;
+            // Let go outside the notes: the picture goes to whatever is under it
+            // there (a node, a card, a board - see dropNotePicture).
+            const app = this;
+            const outside = () => {
+                const over = document.elementFromPoint(x, y);
+                return !!over && !over.closest('.ck-editor__editable, .ck-content');
+            };
             const show = () => {
                 ghost.style.left = `${x}px`;
                 ghost.style.top = `${y}px`;
-                to = placeAt(editor, x, y);
+                to = outside() ? null : placeAt(editor, x, y);
                 line.style.cssText = to ? `left:${to.x}px;top:${to.top}px;height:${to.h}px` : 'display:none';
             };
             // Near the top or bottom: the note scrolls along.
@@ -398,7 +405,13 @@
                 const was = on;
                 if (on) { x = ev.clientX; y = ev.clientY; img._dragged = true; show(); }
                 const target = to;
+                const away = was && outside();
                 end();
+                if (away && typeof app.dropNotePicture === 'function') {
+                    const media = widget.closest('[data-note-media]') || widget;
+                    app.dropNotePicture(img.src, x, y, /drawing/i.test(widget.getAttribute('title') || '') || (media.dataset && media.dataset.noteMedia === 'drawing'));
+                    return;
+                }
                 if (!was || !target) return;
                 const v = editor.editing.view.domConverter.mapDomToView(widget);
                 const m = v && editor.editing.mapper.toModelElement(v);

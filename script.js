@@ -10776,6 +10776,44 @@ class FlowchartViewer {
         });
     }
 
+    // A picture dragged out of the notes and let go at (x, y) (notetools.js): onto
+    // a flowchart node, a Kanban card (a picture link), or an idea board / the
+    // morph matrix (a picture there). The note keeps its copy. False: nothing
+    // there takes pictures.
+    dropNotePicture(src, x, y, isDrawing = false) {
+        if (!src) return false;
+        const over = document.elementFromPoint(x, y);
+        if (!over) return false;
+        const ib = over.closest('.ib-host');
+        if (ib && (this._ibMode === 'board' || this._ibMode === 'morph') && typeof this.ibAddFiles === 'function') {
+            const cv = this._ibMode === 'board' ? this._ibBoardCv : this._ibMorphCv;
+            fetch(src).then(r => r.blob()).then((blob) => {
+                const file = new File([blob], `picture.${(blob.type.split('/')[1] || 'png').replace('jpeg', 'jpg')}`, { type: blob.type || 'image/png' });
+                this.ibAddFiles([file], cv && cv.toWorld ? cv.toWorld(x, y) : undefined);
+            }).catch(() => this.showNotification('Couldn\'t add that picture.'));
+            return true;
+        }
+        const cardEl = over.closest('.kb-card[data-id]');
+        if (cardEl && typeof this.kbCard === 'function') {
+            const card = this.kbCard(cardEl.dataset.id);
+            if (!card) return false;
+            if (!Array.isArray(card.links)) card.links = [];
+            card.links.push({ label: isDrawing ? 'Drawing' : '', url: src, added: Date.now() });
+            this._kbSelected = card.id;
+            this.kanbanChanged();
+            this.showNotification(`Picture added to "${card.title}".`);
+            return true;
+        }
+        const nodeEl = over.closest('g.node');
+        const d = nodeEl && d3.select(nodeEl).datum();
+        if (d && d.data) {
+            const where = this.addPictureToNode(d, src, isDrawing);
+            this.showNotification(where === 'child' ? 'Picture added as a child of the node.' : 'Picture added to the node.');
+            return true;
+        }
+        return false;
+    }
+
     // The node menu's camera: a picture pasted from the clipboard, or one picked
     // from the device.
     chooseNodePhoto(d) {
