@@ -3998,8 +3998,8 @@ class FlowchartViewer {
         const PADDING_Y = 12;
         const FONT_SIZE = 13;
         const FONT_FAMILY = 'Arial, sans-serif';
-        const PHOTO_H = 30;
-        const PHOTO_GAP = 6;
+        const PHOTO_H = 80;
+        const PHOTO_GAP = 14;
         const PHOTO_FILL_HEIGHT = this.PHOTO_FILL_HEIGHT;
         const MAX_CENTERED_LINES = 5;
         const WIDTH_STEP = 20;
@@ -5437,8 +5437,8 @@ class FlowchartViewer {
         d._boxWidth = boxWidth;
         d._lines = finalLines;
 
-        const PHOTO_H = 30;
-        const PHOTO_GAP = 6;
+        const PHOTO_H = 80;
+        const PHOTO_GAP = 14;
         const photoExtra = selectedData._nodePhotoUrl ? (PHOTO_H + PHOTO_GAP) : 0;
 
         const rectHeight = finalLines.length * LINE_HEIGHT + PADDING_Y + photoExtra;
@@ -5461,7 +5461,7 @@ class FlowchartViewer {
                 .attr('y', (i - (arr.length - 1) / 2) * LINE_HEIGHT + 4 - photoExtra / 2 + centerOffset)
                 .text(line);
         });
-        g.select('image').attr('y', (rectHeight / 2) - PHOTO_H - 3 + centerOffset);
+        g.select('image').attr('y', (rectHeight / 2) - PHOTO_H - 10 + centerOffset);
         if (selectedData._collapsed) {
             if (this.orientation === 'LR') {
                 text.append('tspan')
@@ -14744,9 +14744,8 @@ class FlowchartViewer {
         // box grows taller to fit it, and the text shifts up by half that extra space
         // so it stays visually centered over the top portion, with the photo filling
         // the newly added bottom portion.
-        const PHOTO_W = 46;
-        const PHOTO_H = 30;
-        const PHOTO_GAP = 6;
+        const PHOTO_H = 80;
+        const PHOTO_GAP = 14;
         // A node with no name of its own and a photo attached has nothing else
         // to show, so the photo fills the whole box at a fixed height instead
         // of sitting as a small thumbnail below empty text space.
@@ -14849,15 +14848,15 @@ class FlowchartViewer {
             .append('image')
             .attr('class', 'node-photo')
             .attr('href', d => d.data._nodePhotoUrl)
-            .attr('width', d => isPhotoFillNode(d) ? NODE_WIDTH : PHOTO_W)
+            .attr('width', d => isPhotoFillNode(d) ? NODE_WIDTH : (d._boxWidth || NODE_WIDTH) - 24)
             .attr('height', d => isPhotoFillNode(d) ? PHOTO_FILL_HEIGHT : PHOTO_H)
-            .attr('x', d => isPhotoFillNode(d) ? -NODE_WIDTH / 2 : -PHOTO_W / 2)
-            .attr('y', d => isPhotoFillNode(d) ? boxTop(d) : (totalBoxHeight(d) / 2) - PHOTO_H - 3 + centerOffset(d))
+            .attr('x', d => isPhotoFillNode(d) ? -NODE_WIDTH / 2 : -((d._boxWidth || NODE_WIDTH) - 24) / 2)
+            .attr('y', d => isPhotoFillNode(d) ? boxTop(d) : (totalBoxHeight(d) / 2) - PHOTO_H - 10 + centerOffset(d))
             // Rounds the corners to match the node box's own rounded shape -
             // SVG <image> has no rx/ry of its own the way <rect> does (see the
             // shared clip path set up alongside the SVG itself).
             .attr('clip-path', d => isPhotoFillNode(d) ? 'url(#node-photo-fill-clip)' : null)
-            .attr('preserveAspectRatio', 'xMidYMid slice')
+            .attr('preserveAspectRatio', d => isPhotoFillNode(d) ? 'xMidYMid slice' : 'xMidYMid meet')
             .style('cursor', d => isPhotoFillNode(d) ? null : (d.data._nodePhotoIsDrawing ? 'pointer' : 'zoom-in'))
             .on('click', (event, d) => {
                 if (isPhotoFillNode(d)) return; // bubbles up to the node's own click

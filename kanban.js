@@ -3336,7 +3336,14 @@
             const syncBullets = (node, wanted, itemId, prefix, color) => {
                 const field = node._critOn ? '_critSaved' : node._kbColView ? '_kbColSaved' : 'children';
                 const kids = Array.isArray(node[field]) ? node[field] : [];
-                const existing = kids.filter(kbIsBulletNode);
+                // A node put above bullet nodes by hand (not named yet, so not a
+                // bullet itself) holds them: they stay under it, where they are.
+                const kidsOf = n => (Array.isArray(n[n._critOn ? '_critSaved' : n._kbColView ? '_kbColSaved' : 'children']) ? n[n._critOn ? '_critSaved' : n._kbColView ? '_kbColSaved' : 'children'] : []);
+                const ofItem = x => kbIsBulletNode(x) && x._kanban.split(':')[1] === itemId;
+                const holders = kids.filter(c => c && !c._kanban && kidsOf(c).some(ofItem));
+                const held = new Set(holders.flatMap(h => kidsOf(h).filter(ofItem)));
+                const direct = kids.filter(kbIsBulletNode);
+                const existing = direct.concat([...held]);
                 if (!wanted.length && !existing.length) { delete node._kbBl; return; }
                 const used = new Set();
                 const shown = wanted.map((w) => {
@@ -3352,7 +3359,9 @@
                     if (e) used.add(e);
                     return e || null;
                 });
-                const rest = existing.filter(x => !used.has(x));
+                const rest = direct.filter(x => !used.has(x));
+                // A held one whose bullet is gone goes too.
+                holders.forEach((h) => { const f = h._critOn ? '_critSaved' : h._kbColView ? '_kbColSaved' : 'children'; h[f] = kidsOf(h).filter(x => !held.has(x) || used.has(x)); });
                 const nodes = wanted.map((w, i) => {
                     const n = same[i] || rest.shift() || {};
                     const { text, pic } = shown[i];
@@ -3369,15 +3378,16 @@
                     delete n._isPlaceholder;
                     return n;
                 });
+                const free = nodes.filter(n => !held.has(n));
                 const out = [];
                 let qi = 0;
                 kids.forEach((c) => {
-                    if (kbIsBulletNode(c)) { if (qi < nodes.length) out.push(nodes[qi++]); } else out.push(c);
+                    if (kbIsBulletNode(c)) { if (qi < free.length) out.push(free[qi++]); } else out.push(c);
                 });
-                while (qi < nodes.length) {
+                while (qi < free.length) {
                     let at = out.length;
                     while (at > 0 && this.isPlaceholderNodeData(out[at - 1]) && !(out[at - 1].name || '').trim()) at--;
-                    out.splice(at, 0, nodes[qi++]);
+                    out.splice(at, 0, free[qi++]);
                 }
                 node[field] = out;
                 if (wanted.length) node._kbBl = true; else delete node._kbBl;
@@ -3577,8 +3587,49 @@
                 const kids0 = real(node).filter(Boolean);
                 if (!node._kbBl && !kids0.some(c => kbIsBulletNode(c) || isNew(c))) return;
                 const doc = kbNoteDoc(item.note);
-                const tree = kbBulletTree(doc);
                 let dirty = false;
+                // A parent put above bullet nodes (+ above one): it takes the first
+                // one's place in the note, and they go under it as its sub-bullets.
+                const pathOf = x => x._kanban.split(':').slice(2).join(':');
+                const mine = x => kbIsBulletNode(x) && x._kanban.split(':')[1] === item.id;
+                const liAt = (path) => {
+                    let cur = { kids: kbBulletTree(doc) };
+                    for (const i of path.split('.')) { cur = cur && cur.kids[+i]; }
+                    return cur || null;
+                };
+                const reparent = (n) => real(n).filter(Boolean).forEach((c) => {
+                    if (isNew(c)) {
+                        const under = real(c).filter(mine);
+                        const bs = under.map(x => liAt(pathOf(x)));
+                        if (under.length && bs.every(Boolean)) {
+                            const at = pathOf(under[0]);
+                            const li = doc.createElement('li');
+                            li.textContent = strip(c.name);
+                            bs[0].li.replaceWith(li);
+                            const ul = doc.createElement('ul');
+                            bs.forEach(b => ul.appendChild(b.li));
+                            li.appendChild(ul);
+                            under.forEach((x, j) => {
+                                const from = pathOf(x), to = `${at}.${j}`;
+                                const shift = (y) => {
+                                    if (mine(y)) { const p = pathOf(y); if (p === from || p.startsWith(from + '.')) y._kanban = `bl:${item.id}:${to}${p.slice(from.length)}`; }
+                                    real(y).filter(Boolean).forEach(shift);
+                                };
+                                shift(x);
+                            });
+                            c._kanban = `bl:${item.id}:${at}`;
+                            dirty = true;
+                        }
+                    }
+                    reparent(c);
+                });
+                reparent(node);
+                const tree = kbBulletTree(doc);
+                // Bullet nodes anywhere under the item (one can be under a parent
+                // that isn't named yet): only one with no node at all was deleted.
+                const present = new Set();
+                const seen = (n) => real(n).filter(Boolean).forEach((x) => { if (mine(x)) present.add(pathOf(x)); seen(x); });
+                seen(node);
                 const walk = (n, list, prefix, container) => {
                     const kids = real(n).filter(Boolean);
                     const byPath = new Map();
@@ -3596,7 +3647,7 @@
                                 dirty = true;
                             }
                             walk(child, b.kids, `${prefix}${i}.`, b.li);
-                        } else if (n._kbBl) {
+                        } else if (n._kbBl && !present.has(`${prefix}${i}`)) {
                             kbDropLi(b.li);
                             dirty = true;
                         }
@@ -3614,23 +3665,40 @@
             const pullChecklist = (card, node) => {
                 const kids = real(node);
                 // A parent put in place of a checklist item's node (+ above it):
-                // the node now in the item's place is the item (renamed to it),
-                // the old one an ordinary node under it - its bullets move up.
+                // the node now in the item's place is the item (renamed to it), and
+                // the old one its first bullet, with the old bullets under it as
+                // sub-bullets - so everything stays where it was in the flowchart.
                 kids.forEach((c) => {
                     if (!c || c._kanban || this.isPlaceholderNodeData(c) || !strip(c.name)) return;
                     const old = real(c).find(x => x && typeof x._kanban === 'string' && x._kanban.startsWith('ck:') && card.checklist.some(it => `ck:${it.id}` === x._kanban));
                     if (!old) return;
+                    const item = card.checklist.find(it => `ck:${it.id}` === old._kanban);
                     c._kanban = old._kanban;
-                    delete old._kanban;
-                    const oldKids = real(old);
-                    const bullets = oldKids.filter(kbIsBulletNode);
-                    if (bullets.length) {
-                        const field = old._critOn ? '_critSaved' : old._kbColView ? '_kbColSaved' : 'children';
-                        old[field] = oldKids.filter(x => !kbIsBulletNode(x));
-                        if (Array.isArray(c.children)) c.children = bullets.concat(c.children);
-                        c._kbBl = true;
-                    }
+                    const doc = kbNoteDoc(item.note);
+                    const lists = Array.from(doc.body.children).filter(kbIsList);
+                    const top = doc.createElement('ul');
+                    const li = doc.createElement('li');
+                    li.textContent = strip(old.name).replace(/^✓\s*/, '') || item.text;
+                    top.appendChild(li);
+                    if (lists.length) {
+                        const sub = doc.createElement('ul');
+                        lists.forEach(l => Array.from(l.children).forEach(x => sub.appendChild(x)));
+                        li.appendChild(sub);
+                        lists[0].replaceWith(top);
+                        lists.slice(1).forEach(l => l.remove());
+                    } else doc.body.insertBefore(top, doc.body.firstChild);
+                    item.note = doc.body.innerHTML;
+                    // Its bullet nodes keep their places, one level further down.
+                    const shift = (n) => real(n).forEach((x) => {
+                        if (!kbIsBulletNode(x)) return;
+                        const pp = x._kanban.split(':');
+                        if (pp[1] === item.id) x._kanban = `bl:${item.id}:0.${pp.slice(2).join(':')}`;
+                        shift(x);
+                    });
+                    shift(old);
+                    old._kanban = `bl:${item.id}:0`;
                     delete old._kbBl;
+                    c._kbBl = true;
                     changed = true;
                 });
                 kids.forEach((c) => {
