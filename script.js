@@ -1,3 +1,17 @@
+// Node pictures that failed to load this session, by URL. A node with one is
+// drawn as if it had no picture (no broken-image icon, no empty space).
+(function () {
+    const broken = new Set();
+    let timer = null;
+    window.nodePhotoOk = url => Boolean(url) && !broken.has(url);
+    window.nodePhotoBroken = (url, redraw) => {
+        if (!url || broken.has(url)) return;
+        broken.add(url);
+        clearTimeout(timer);
+        timer = setTimeout(redraw, 50);
+    };
+})();
+
 // ===== Big saved data lives in IndexedDB, not localStorage =====
 // A browser gives localStorage only about 5 MB in total (less on some phones), and
 // the flowchart list, the notes and the copies kept for merging between devices
@@ -4070,8 +4084,9 @@ class FlowchartViewer {
             }
             d._boxWidth = boxWidth;
 
-            const isPhotoFillNode = Boolean(d.data._nodePhotoUrl) && !(d.data.name || '').trim();
-            const photoExtra = (d.data._nodePhotoUrl && !isPhotoFillNode) ? (PHOTO_H + PHOTO_GAP) : 0;
+            const hasPhoto = window.nodePhotoOk(d.data._nodePhotoUrl);
+            const isPhotoFillNode = hasPhoto && !(d.data.name || '').trim();
+            const photoExtra = (hasPhoto && !isPhotoFillNode) ? (PHOTO_H + PHOTO_GAP) : 0;
             const totalBoxHeight = isPhotoFillNode ? PHOTO_FILL_HEIGHT : (finalLines.length * LINE_HEIGHT + PADDING_Y + photoExtra);
             const cappedHalfHeight = isPhotoFillNode
                 ? PHOTO_FILL_HEIGHT / 2
@@ -14777,9 +14792,10 @@ class FlowchartViewer {
         // to show, so the photo fills the whole box at a fixed height instead
         // of sitting as a small thumbnail below empty text space.
         const PHOTO_FILL_HEIGHT = this.PHOTO_FILL_HEIGHT;
-        const isPhotoFillNode = d => Boolean(d.data._nodePhotoUrl) && !(d.data.name || '').trim();
+        const hasPhoto = d => window.nodePhotoOk(d.data._nodePhotoUrl);
+        const isPhotoFillNode = d => hasPhoto(d) && !(d.data.name || '').trim();
         const textBoxHeight = d => d._lines.length * LINE_HEIGHT + PADDING_Y;
-        const photoExtra = d => (d.data._nodePhotoUrl && !isPhotoFillNode(d) ? (PHOTO_H + PHOTO_GAP) : 0);
+        const photoExtra = d => (hasPhoto(d) && !isPhotoFillNode(d) ? (PHOTO_H + PHOTO_GAP) : 0);
         const totalBoxHeight = d => isPhotoFillNode(d) ? PHOTO_FILL_HEIGHT : (textBoxHeight(d) + photoExtra(d));
         // Beyond MAX_CENTERED_LINES, the box keeps growing taller downward only
         // instead of staying vertically centered on the tree layout's anchor
@@ -14871,9 +14887,16 @@ class FlowchartViewer {
         // its settings); the full-size view is behind the small magnifier in its
         // corner. A small thumbnail under text keeps click-to-zoom, since the
         // text above it is there to select the node by.
-        node.filter(d => Boolean(d.data._nodePhotoUrl))
+        node.filter(d => hasPhoto(d))
             .append('image')
             .attr('class', 'node-photo')
+            // A picture that won't load (missing or broken) is left out rather
+            // than drawn as the browser's broken-image icon: remember it and
+            // redraw, so the node closes up the space it took.
+            .on('error', (event, d) => {
+                event.currentTarget.style.display = 'none';
+                window.nodePhotoBroken(d.data._nodePhotoUrl, () => this.renderFlowchart(this.rootData));
+            })
             .attr('href', d => d.data._nodePhotoUrl)
             .attr('width', d => isPhotoFillNode(d) ? NODE_WIDTH : (d._boxWidth || NODE_WIDTH) - 24)
             .attr('height', d => isPhotoFillNode(d) ? PHOTO_FILL_HEIGHT : PHOTO_H)
@@ -14895,7 +14918,7 @@ class FlowchartViewer {
                 if (!isPhotoFillNode(d)) event.stopPropagation();
             });
 
-        const zoomBtn = node.filter(d => Boolean(d.data._nodePhotoUrl) && isPhotoFillNode(d))
+        const zoomBtn = node.filter(d => isPhotoFillNode(d))
             .append('g')
             .attr('class', 'node-photo-zoom')
             .attr('transform', d => `translate(${NODE_WIDTH / 2 - 17},${boxTop(d) + 17})`)
