@@ -557,9 +557,15 @@
             const shown = list.filter(n => !q || String(n.name || '').toLowerCase().includes(q));
             if (!shown.length) grid.append(el('div', { class: 'ib-empty-note', text: photos ? 'No nodes with pictures in this flowchart yet.' : 'No nodes match.' }));
             shown.slice(0, 400).forEach((n) => {
+                // A picture that can't be loaded (a reference to one that was never
+                // found) isn't offered - there'd be nothing to add.
+                const src = n._nodePhotoUrl ? (typeof app.ibSrc === 'function' ? app.ibSrc(n._nodePhotoUrl) : n._nodePhotoUrl) : '';
+                if (photos && !src) return;
+                const img = src ? el('img', { src, alt: '' }) : null;
                 const tile = el('button', { class: `ib-pick${picked.has(n) ? ' on' : ''}`, type: 'button', title: n.name || '' },
-                    n._nodePhotoUrl ? el('img', { src: n._nodePhotoUrl, alt: '' }) : null,
+                    img,
                     el('span', { text: String(n.name || '').trim() || '(picture)' }));
+                if (img && photos) img.addEventListener('error', () => { tile.remove(); if (!grid.querySelector('.ib-pick, .ib-empty-note')) grid.append(el('div', { class: 'ib-empty-note', text: 'No nodes with pictures in this flowchart yet.' })); });
                 tile.addEventListener('click', () => {
                     if (!photos) { close(); onDone([n]); return; }
                     if (picked.has(n)) picked.delete(n); else picked.add(n);
@@ -3339,7 +3345,8 @@
                 if (c.shut) { layer.append(frame); return; }
                 // The pictures that make it, by row.
                 const picks = c.picks.map(id => byId.get(id)).filter(Boolean).sort((a, b) => this.vmRowIndex(a) - this.vmRowIndex(b));
-                const n = Math.max(1, picks.length);
+                // (One more place: the "+" after them.)
+                const n = picks.length + 1;
                 const cols = Math.ceil(Math.sqrt(n * (PW / (COMBO_H - 70))));
                 const cell = Math.min(200, (PW - 20) / cols, (COMBO_H - 80) / Math.ceil(n / cols));
                 picks.forEach((it, k) => {
@@ -3349,8 +3356,34 @@
                         el('span', { text: row ? row.name : '' }));
                     frame.append(tile);
                 });
+                // ＋ after the pictures: pick more ideas from the matrix for it.
+                const k = picks.length;
+                const morePicks = el('button', { class: 'ib-combo-add ib-ui', type: 'button', text: '＋', title: 'Add ideas to this combination: click them in the matrix, then save',
+                    style: `left:${12 + (k % cols) * cell}px;top:${60 + Math.floor(k / cols) * cell}px;width:${cell - 10}px;height:${cell - 10}px` });
+                morePicks.addEventListener('pointerdown', e => e.stopPropagation());
+                morePicks.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    this._vmComboMode = true;
+                    this._vmEditCombo = c.id;
+                    this._vmPick = new Set(c.picks);
+                    this.renderMorphView();
+                    this.showNotification('Click the ideas to add (or take out), then save');
+                });
+                frame.append(morePicks);
                 frame.append(el('div', { class: 'ib-combo-split', style: `left:${PW}px` }));
-                if (!(vm.items.some(it => it.combo === c.id))) frame.append(el('div', { class: 'ib-combo-drop', style: `left:${PW + 30}px`, text: 'Select this frame, then paste or drop renders and sketches of this idea here' }));
+                // ＋ on the right: renders and sketches of it, from the device.
+                const hasRenders = vm.items.some(it => it.combo === c.id);
+                const addRender = el('button', { class: 'ib-combo-add ib-ui', type: 'button', text: '＋', title: 'Add renders or sketches of this combination (or select the frame and paste or drop them)',
+                    style: `left:${hasRenders ? CW - 150 : PW + 30}px;top:60px;width:130px;height:130px` });
+                addRender.addEventListener('pointerdown', e => e.stopPropagation());
+                addRender.addEventListener('click', async (e) => {
+                    e.stopPropagation();
+                    this._vmCombo = c.id;
+                    const files = await pickFiles(true);
+                    if (files.length) this.ibAddFiles(files, null);
+                });
+                frame.append(addRender);
+                if (!hasRenders) frame.append(el('div', { class: 'ib-combo-drop', style: `left:${PW + 30}px`, text: 'Select this frame, then paste or drop renders and sketches of this idea here' }));
                 layer.append(frame);
             });
         },

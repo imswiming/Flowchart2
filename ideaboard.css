@@ -202,6 +202,9 @@ html.theme-paper body {
 .ib-combo-pick .ib-note-text { height: calc(100% - 22px); padding: 6px; box-sizing: border-box; font-size: 12px; color: #1f2430; }
 .ib-combo-pick span { display: block; height: 22px; line-height: 22px; font-size: 12px; padding: 0 6px; color: #fff; background: var(--ib-crit); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ib-combo-split { position: absolute; top: 46px; bottom: 0; width: 0; border-left: 2px dashed var(--ib-line); }
+/* The "+" boxes in a combination: more ideas (left), renders and sketches (right). */
+.ib-combo-add { position: absolute; box-sizing: border-box; border: 2px dashed var(--ib-line); border-radius: 8px; background: transparent; color: var(--ib-sub); font-size: 40px; line-height: 1; cursor: pointer; display: flex; align-items: center; justify-content: center; padding: 0; }
+.ib-combo-add:hover { border-color: var(--ib-crit); color: var(--ib-crit); }
 .ib-combo-drop { position: absolute; top: 46px; bottom: 0; right: 30px; display: flex; align-items: center; justify-content: center; text-align: center; color: var(--ib-sub); font-size: 22px; pointer-events: none; }
 
 /* Pugh mode: criteria rows, idea columns, the score above each idea, totals underneath */
