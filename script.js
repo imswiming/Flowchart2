@@ -1800,10 +1800,20 @@ class FlowchartViewer {
         }
         badge.style.display = 'flex';
         const label = this.cloudSyncStatusText || badge;
-        const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
         if (state === 'syncing') label.textContent = '☁ Syncing...';
-        // With the running version's code (version.js, stamped by the deploy).
-        else if (state === 'synced') label.textContent = `☁ Synced${window.APP_VERSION ? ` (${window.APP_VERSION})` : ''} ${time}`;
+        // With when changes last went up or came down (not just a check that
+        // found nothing new): the time today, else the date and time.
+        else if (state === 'synced') {
+            const at = Number(localStorage.getItem('cloud-last-change-sync')) || 0;
+            let when = '';
+            if (at) {
+                const d = new Date(at);
+                const hm = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+                when = d.toDateString() === new Date().toDateString() ? hm : `${d.toLocaleDateString([], { day: 'numeric', month: 'short' })} ${hm}`;
+            }
+            label.textContent = `☁ Synced${when ? ' ' + when : ''}`;
+            label.title = (at ? `Changes last synced ${new Date(at).toLocaleString()}` : 'Synced') + (window.APP_VERSION ? ` - app version ${window.APP_VERSION}` : '');
+        }
         else if (state === 'error') label.textContent = `☁ Sync error${message ? ': ' + message : ''}`;
         else label.textContent = '☁ Cloud sync on';
     }
@@ -2148,6 +2158,15 @@ class FlowchartViewer {
             this._syncedThisSession = true;
             this.saveNotesBasesFromList(this.flowchartList);
             this._lastPushedDataJson = dataJson;
+            // (Only when it's different from what went up last - a reload sends it
+            // again without anything having changed.)
+            let h = 0;
+            for (let i = 0; i < dataJson.length; i++) h = (h * 31 + dataJson.charCodeAt(i)) | 0;
+            const sig = `${dataJson.length}:${h}`;
+            if (localStorage.getItem('cloud-last-pushed-sig') !== sig) {
+                localStorage.setItem('cloud-last-pushed-sig', sig);
+                localStorage.setItem('cloud-last-change-sync', String(Date.now()));
+            }
             this.updateCloudSyncStatus('synced');
             return true;
         } catch (err) {
@@ -2336,6 +2355,7 @@ class FlowchartViewer {
 
                     this._applyingRemote = false;
                     if (wasInNotes && !openChartUnchanged) this.openNotesPanel();
+                    localStorage.setItem('cloud-last-change-sync', String(Date.now()));
                     this.showNotification('Synced latest changes from another device.');
                 }
             }
