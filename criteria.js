@@ -250,6 +250,14 @@
                 cn.color = this.critColorOf(c);
                 delete cn._isPlaceholder;
                 const stub = (cn.children || []).find(stubOf) || this.createPlaceholderNode();
+                // A node just added beside one under it (+ left / right), still being
+                // named, stays where it was put (it's an option once it has a name).
+                const waiting = [];
+                let prevM = null;
+                (cn.children || []).forEach((x) => {
+                    if (x && x._critG === 'm') prevM = x;
+                    else if (x && !x._critG && !this.isPlaceholderNodeData(x)) waiting.push({ x, prevM });
+                });
                 cn.children = hosts.filter(h => this.critShowsUnder(h, c.id)).map((h) => {
                     let per = G.mirrors.get(h);
                     if (!per) { per = new Map(); G.mirrors.set(h, per); }
@@ -269,7 +277,12 @@
                     }
                     G.recs.set(m, { host: h, cid: c.id, arr: h._crit[c.id], name: m.name, color: m.color, option: opts.has(h), photo: m._nodePhotoUrl || '' });
                     return m;
-                }).concat(stub);
+                });
+                waiting.forEach(({ x, prevM: pm }) => {
+                    const i = pm ? cn.children.indexOf(pm) + 1 : 0;
+                    cn.children.splice(pm && i === 0 ? cn.children.length : i, 0, x);
+                });
+                cn.children.push(stub);
                 return cn;
             });
             if (!G.group) G.group = { name: '', color: this.getPlaceholderColor(), _critG: 'g', _skipAutoPlaceholder: true };
