@@ -118,6 +118,10 @@
     window.flowThemeNodeColor = (col, data) => {
         if (!isPaper()) return null;
         const c = (col || '#00a67e').toLowerCase();
+        // An empty node in the empty-node grey (one holding the criteria, say) is
+        // drawn like the "+" ones - paper with a dashed outline (themes.css) - not
+        // that grey's paper colour deepened into a brown box.
+        if (c === '#323a4a' && !String((data && data.name) || '').trim()) return '#323a4a';
         // A colour picked by hand on a Kanban node stays that colour.
         const auto = ['#0c66e4', '#5e6c84', '#6e5dc6', '#2e9e5b', '#c9372c'].includes(c);
         // Everything under a card (its checklist items, their bullets, nodes added by
