@@ -3321,6 +3321,12 @@ class FlowchartViewer {
                 .on('zoom', (event) => {
                     this.updateChartButtonsForPan(event);
                     this.transform = event.transform;
+                    // A glide to a node (e.g. the notes' Flowchart button) can still be
+                    // running on a chart the render has just replaced: the new one must
+                    // know where the view went too, or the next drag starts from where
+                    // it was and the view jumps back.
+                    const curSvg = d3.select('#flowchart svg').node();
+                    if (curSvg && curSvg.__zoom !== event.transform) curSvg.__zoom = event.transform;
                     const flowGroup = d3.select('#flowchart g').node();
                     if (flowGroup) {
                         d3.select(flowGroup).attr('transform', this.transform);
