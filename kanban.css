@@ -1,5 +1,8 @@
 /* ===== Kanban board (kanban.js) - light board look ===== */
 #kanban-view {
+    /* The narrow layout goes by the board's own width (a split-screen pane can be
+       narrow in a wide window), see the @container rules with the 900px ones. */
+    container: kbview / inline-size;
     --kb-bg: #ffffff;
     --kb-col: #f1f2f4;
     --kb-card: #ffffff;
@@ -680,6 +683,7 @@ body.kb-card-notes .nt-card-check { display: inline-flex !important; }
 }
 .kb-links-ghost { position: fixed; left: 0; top: 0; z-index: 5000; pointer-events: none; max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 4px 10px; border-radius: 6px; background: #0c66e4; color: #fff; font: 13px "Segoe UI", system-ui, sans-serif; box-shadow: 0 6px 16px rgba(9, 30, 66, 0.35); }
 .kb-card.kb-link-drop { box-shadow: 0 0 0 3px #1f845a !important; }
+@container kbview (max-width: 900px) { .kb-board-wrap > .kb-links { position: absolute; right: 0; top: 0; bottom: 0; width: 230px; z-index: 5; box-shadow: -4px 0 16px rgba(9, 30, 66, 0.2); } }
 @media (max-width: 900px) { .kb-board-wrap > .kb-links { position: absolute; right: 0; top: 0; bottom: 0; width: 230px; z-index: 5; box-shadow: -4px 0 16px rgba(9, 30, 66, 0.2); } }
 
 /* Photos panel, between the board and Links; folds to a strip. */
@@ -694,6 +698,10 @@ body.kb-card-notes .nt-card-check { display: inline-flex !important; }
 .kb-photo.broken { display: none; }
 .kb-photos-strip { flex: 0 0 28px; align-self: flex-start; height: 34px; margin: 0 4px; padding: 0; display: flex; justify-content: center; align-items: center; border: 1px solid var(--kb-line); border-radius: 8px; background: #fafbfc; color: var(--kb-text); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
 .kb-photos-strip:hover { background: #e9ebee; }
+@container kbview (max-width: 900px) {
+    .kb-photos { position: absolute; right: 0; top: 0; bottom: 0; width: 230px; margin: 0; z-index: 5; box-shadow: -4px 0 16px rgba(9, 30, 66, 0.2); }
+    .kb-photos-strip { display: none; }
+}
 @media (max-width: 900px) {
     .kb-photos { position: absolute; right: 0; top: 0; bottom: 0; width: 230px; margin: 0; z-index: 5; box-shadow: -4px 0 16px rgba(9, 30, 66, 0.2); }
     .kb-photos-strip { display: none; }
