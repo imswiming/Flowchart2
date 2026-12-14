@@ -2898,6 +2898,33 @@
                 it.done = !it.done;
                 this.kanbanChanged();
             }, true);
+            // A picture put in under a checklist item (inserted, pasted, dropped,
+            // drawn) goes in as a bullet, if its line isn't one already - only an
+            // item's bullets are nodes in the flowchart. (Pictures already there
+            // are left as they are: only what was just put in.)
+            editor.model.document.on('change:data', (evt, batch) => {
+                if (!batch.isUndoable || !batch.isLocal || !isCardNote()) return;
+                const lines = new Set();
+                editor.model.document.differ.getChanges().forEach((c) => {
+                    if (c.type !== 'insert') return;
+                    const at = c.position;
+                    if (c.name === 'noteMediaMarker') lines.add(at.parent);
+                    else if (c.name === 'paragraph' && at.nodeAfter && Array.from(at.nodeAfter.getChildren()).some(x => x.is('element', 'noteMediaMarker'))) lines.add(at.nodeAfter);
+                });
+                const todo = [...lines].filter((p) => {
+                    if (!p || !p.is('element', 'paragraph') || !p.root || p.root.rootName === '$graveyard' || p.hasAttribute('listItemId')) return false;
+                    if (!p.parent || !p.parent.is('rootElement')) return false;
+                    let h = p.previousSibling;
+                    while (h && !/^heading[456]$/.test(h.name || '')) h = h.previousSibling;
+                    return !!(h && h.name === 'heading6');
+                });
+                if (!todo.length) return;
+                editor.model.enqueueChange(batch, (writer) => todo.forEach((p) => {
+                    writer.setAttribute('listItemId', 'kbp' + Math.random().toString(36).slice(2, 10), p);
+                    writer.setAttribute('listType', 'bulleted', p);
+                    writer.setAttribute('listIndent', 0, p);
+                }));
+            });
             // A new line on an item is a line under it, in the same panel.
             editor.editing.view.document.on('enter', (evt, data) => {
                 if (!isCardNote()) return;
