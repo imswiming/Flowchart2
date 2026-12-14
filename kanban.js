@@ -3932,7 +3932,8 @@
         },
 
         kbFlowRender() {
-            if (this._kanbanMode || this._ganttMode || this._kbFlowRenderPending) return;
+            // (Split screen: the flowchart is on screen beside the board, so it follows.)
+            if (((this._kanbanMode || this._ganttMode) && !this._splitFlow) || this._kbFlowRenderPending) return;
             this._kbFlowRenderPending = true;
             requestAnimationFrame(() => { this._kbFlowRenderPending = false; this.renderFlowchart(this.rootData); });
         },
@@ -4509,7 +4510,7 @@
             }
         } catch (e) { /* drawn next time */ }
         try { this.paintNodeLinkBadges(); } catch (e) { /* drawn next time */ }
-        if (!this._kanbanMode && !this._critView && this.kanban) {
+        if ((!this._kanbanMode || this._splitFlow) && !this._critView && this.kanban) {
             try { this.pullKanbanFlowEdits(); } catch (e) { console.error('Kanban branch edits:', e); }
         }
         return r;
@@ -4604,10 +4605,11 @@
         }
         return r;
     };
-    FlowchartViewer.prototype.undo = function (...args) { return this._kanbanMode ? this.undoKanban() : withMove(this, 'undoStack', 'redoStack', () => origUndo.apply(this, args), 'undo'); };
-    FlowchartViewer.prototype.redo = function (...args) { return this._kanbanMode ? this.redoKanban() : withMove(this, 'redoStack', 'undoStack', () => origRedo.apply(this, args), 'redo'); };
+    const kbKeys = app => app._kanbanMode && app.viewHasKeys('kanban');
+    FlowchartViewer.prototype.undo = function (...args) { return kbKeys(this) ? this.undoKanban() : withMove(this, 'undoStack', 'redoStack', () => origUndo.apply(this, args), 'undo'); };
+    FlowchartViewer.prototype.redo = function (...args) { return kbKeys(this) ? this.redoKanban() : withMove(this, 'redoStack', 'undoStack', () => origRedo.apply(this, args), 'redo'); };
     FlowchartViewer.prototype.updateUndoRedoButtons = function (...args) {
-        if (!this._kanbanMode) return origButtons.apply(this, args);
+        if (!kbKeys(this)) return origButtons.apply(this, args);
         const canUndo = !!(this._kbUndo && this._kbUndo.length);
         const canRedo = !!(this._kbRedo && this._kbRedo.length);
         [[this.undoBtn, canUndo], [this.topUndoBtn, canUndo], [this.redoBtn, canRedo], [this.topRedoBtn, canRedo]].forEach(([b, on]) => {
@@ -4635,6 +4637,8 @@
         if (document.getElementById('kanban-popup') || document.getElementById('gantt-popup') || document.getElementById('event-popup')) return;
         e.preventDefault();
         if (nameBox && app.nodeBeingEdited) app.hideNodeEditPopup(true);
+        // Split screen: both views are already showing - Tab goes to the other one.
+        if (app._splitOn) { if (typeof app.splitFocusOther === 'function') app.splitFocusOther(); return; }
         if (app._kanbanMode) {
             app._tabBack = 'kanban';
             const id = app._kbSelected;
@@ -4658,7 +4662,7 @@
     // flowchart's own handlers, which would act on hidden nodes.
     document.addEventListener('keydown', (e) => {
         const app = window.__flowchartApp;
-        if (!app || !app._kanbanMode) return;
+        if (!app || !kbKeys(app)) return;
         const a = document.activeElement;
         const typing = a && ((a.tagName === 'INPUT' && !['checkbox', 'radio', 'button'].includes(a.type)) ||
             a.tagName === 'TEXTAREA' || a.tagName === 'SELECT' || a.isContentEditable);

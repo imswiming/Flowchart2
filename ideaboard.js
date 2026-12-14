@@ -3504,15 +3504,15 @@
     });
     // ⤢ Reset view: whatever is showing, all of it fitted on the screen.
     wrap('resetView', function (orig, args) {
-        if (this._ibMode) { const cv = this._ibMode === 'board' ? this._ibBoardCv : this._ibMorphCv; if (cv) cv.fit(); return undefined; }
-        if (this._kanbanMode) {
+        if (this._ibMode && this.viewHasKeys(this._ibMode)) { const cv = this._ibMode === 'board' ? this._ibBoardCv : this._ibMorphCv; if (cv) cv.fit(); return undefined; }
+        if (this._kanbanMode && this.viewHasKeys('kanban')) {
             const view = document.getElementById('kanban-view');
             const sc = view && (view.querySelector('.kb-rows') || view.querySelector('.kb-board'));
             if (sc) sc.scrollTo({ left: 0, top: 0, behavior: 'smooth' });
             if (view) view.querySelectorAll('.kb-cell').forEach((c) => { c.scrollTop = 0; });
             return undefined;
         }
-        if (this._ganttMode && typeof this.fitGantt === 'function') return this.fitGantt();
+        if (this._ganttMode && this.viewHasKeys('gantt') && typeof this.fitGantt === 'function') return this.fitGantt();
         if (this._vmRank) { this.vmRankFocus(this._vmRank.critId); return undefined; }
         return orig.apply(this, args);
     });
@@ -3545,10 +3545,11 @@
             done(url);
         })();
     });
-    wrap('undo', function (orig, args) { if (this._ibMode) return this.ibStep(-1); return orig.apply(this, args); });
-    wrap('redo', function (orig, args) { if (this._ibMode) return this.ibStep(1); return orig.apply(this, args); });
+    const ibKeys = app => !!app._ibMode && app.viewHasKeys(app._ibMode);
+    wrap('undo', function (orig, args) { if (ibKeys(this)) return this.ibStep(-1); return orig.apply(this, args); });
+    wrap('redo', function (orig, args) { if (ibKeys(this)) return this.ibStep(1); return orig.apply(this, args); });
     wrap('updateUndoRedoButtons', function (orig, args) {
-        if (!this._ibMode || !this._ibHist) return orig.apply(this, args);
+        if (!ibKeys(this) || !this._ibHist) return orig.apply(this, args);
         const h = this._ibHist[this._ibMode];
         [[this.undoBtn, h.undo.length], [this.topUndoBtn, h.undo.length], [this.redoBtn, h.redo.length], [this.topRedoBtn, h.redo.length]].forEach(([b, on]) => {
             if (!b) return;
@@ -3562,7 +3563,7 @@
     // board's own handlers, which would act on hidden nodes).
     window.addEventListener('keydown', (e) => {
         const app = window.__flowchartApp;
-        if (!app || !app._ibMode) return;
+        if (!app || !ibKeys(app)) return;
         if (document.querySelector('.ib-modal-back, .ib-preview')) return;
         if (app.drawingOverlay && app.drawingOverlay.style.display === 'block') return;
         if (e.key === 'Escape') document.querySelectorAll('.ib-menu').forEach(m => m.remove());
@@ -3582,7 +3583,7 @@
         else if (mod && (k === 'y' || (k === 'z' && e.shiftKey))) app.ibStep(1);
         else if (mod && k === 'd') app.ibDuplicate(cv);
         else if (mod && k === 'a') cv.select(cv.selected().length ? [] : (app._ibMode === 'board' ? ((app.ibBoard() || {}).items || []) : (app.vmorph ? app.vmorph.items : [])).map(i => i.id));
-        else if (e.key === 'Tab' && !e.shiftKey && !mod) app.toggleIdeaView(app._ibMode, false);
+        else if (e.key === 'Tab' && !e.shiftKey && !mod && !app._splitOn) app.toggleIdeaView(app._ibMode, false);
         else if (!mod && (k === '+' || k === '=')) cv.zoomBy(1.25);
         else if (!mod && (k === '-' || k === '_')) cv.zoomBy(0.8);
         else if (!mod && k === '0') cv.fit();
@@ -3593,7 +3594,7 @@
     // Pasted pictures (and text, as a note on a board).
     window.addEventListener('paste', (e) => {
         const app = window.__flowchartApp;
-        if (!app || !app._ibMode) return;
+        if (!app || !ibKeys(app)) return;
         if (app.drawingOverlay && app.drawingOverlay.style.display === 'block') return;
         const a = document.activeElement;
         if (a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.isContentEditable)) return;

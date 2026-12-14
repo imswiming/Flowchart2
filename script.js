@@ -3494,6 +3494,13 @@ class FlowchartViewer {
         svg.call(this._zoomBehavior.transform, newTransform);
     }
 
+    // Split screen (splitview.js): with two views on screen, the keyboard, undo /
+    // redo and Reset view go to the one last clicked ('flow', 'kanban', 'gantt',
+    // 'board' or 'morph'). With one view, to whichever is showing.
+    viewHasKeys(kind) {
+        return !this._splitOn || this._splitFocusKind === kind;
+    }
+
     resetView() {
         // fitView (not just an identity transform) recomputes pan/zoom from the
         // tree's actual bounding box, so this centers and scales the whole

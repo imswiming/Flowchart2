@@ -35,6 +35,7 @@
   <link rel="stylesheet" href="style.css">
   <link rel="stylesheet" href="kanban.css">
 <link rel="stylesheet" href="ideaboard.css">
+  <link rel="stylesheet" href="splitview.css">
   <!-- d3 and CKEditor are served from this site (not a third-party CDN) and
        deferred, so the page isn't held up waiting on them to download before
        anything can paint; deferred scripts still run in this order, before
@@ -68,6 +69,7 @@
   <script src="fastnote.js" defer></script>
 <script src="ideaboard.js" defer></script>
 <script src="notetools.js" defer></script>
+  <script src="splitview.js" defer></script>
   <style>
     /* Hamburger menu styles */
     .hamburger-menu {
@@ -410,6 +412,7 @@
         <div class="zoom-btn" id="top-kanban-btn" title="Kanban board">📋</div>
         <div class="zoom-btn" id="top-board-btn" title="Idea boards">🖼</div>
         <div class="zoom-btn" id="top-vmorph-btn" title="Visual morph matrix">🧩</div>
+        <div class="zoom-btn" id="top-split-btn" title="Split screen: two views at once"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16"/></svg></div>
         <div class="zoom-btn" id="top-pugh-matrix-btn" title="Pugh Matrix">📊</div>
         <div class="zoom-btn" id="top-notes-btn" title="Notes">📝</div>
         <div class="zoom-btn" id="top-help-btn" title="Help">?</div>

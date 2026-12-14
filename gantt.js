@@ -1619,7 +1619,7 @@
             if (!g.tasks.length) {
                 if (branch && !(branch.children || []).some(c => !c._gantt && !this.isPlaceholderNodeData(c) && (c.name || '').trim())) {
                     top.children = top.children.filter(c => c !== branch);
-                    if (!this._ganttMode) this.renderFlowchart(this.rootData);
+                    if (!this._ganttMode || this._splitFlow) this.renderFlowchart(this.rootData);
                 }
                 return;
             }
@@ -1680,7 +1680,8 @@
             const mainNodes = reconcile(branch, this.ganttMains());
             this.ganttMains().forEach((m, i) => reconcile(mainNodes[i], this.ganttChildren(m.id)));
             this.ensureRightmostPlaceholderNodes(branch);
-            if (!this._ganttMode && !this._ganttFlowRenderPending) {
+            // (Split screen: the flowchart beside the chart follows it.)
+            if ((!this._ganttMode || this._splitFlow) && !this._ganttFlowRenderPending) {
                 this._ganttFlowRenderPending = true;
                 requestAnimationFrame(() => { this._ganttFlowRenderPending = false; this.renderFlowchart(this.rootData); });
             }
@@ -1759,14 +1760,15 @@
     const origUndo = FlowchartViewer.prototype.undo;
     const origRedo = FlowchartViewer.prototype.redo;
     const origButtons = FlowchartViewer.prototype.updateUndoRedoButtons;
+    const ganttKeys = app => app._ganttMode && app.viewHasKeys('gantt');
     FlowchartViewer.prototype.undo = function (...args) {
-        return this._ganttMode ? this.undoGantt() : origUndo.apply(this, args);
+        return ganttKeys(this) ? this.undoGantt() : origUndo.apply(this, args);
     };
     FlowchartViewer.prototype.redo = function (...args) {
-        return this._ganttMode ? this.redoGantt() : origRedo.apply(this, args);
+        return ganttKeys(this) ? this.redoGantt() : origRedo.apply(this, args);
     };
     FlowchartViewer.prototype.updateUndoRedoButtons = function (...args) {
-        if (!this._ganttMode) return origButtons.apply(this, args);
+        if (!ganttKeys(this)) return origButtons.apply(this, args);
         const canUndo = !!(this._ganttUndo && this._ganttUndo.length);
         const canRedo = !!(this._ganttRedo && this._ganttRedo.length);
         [[this.undoBtn, canUndo], [this.topUndoBtn, canUndo], [this.redoBtn, canRedo], [this.topRedoBtn, canRedo]].forEach(([b, on]) => {
@@ -1784,7 +1786,7 @@
     // flowchart's own Delete handler, which would remove a hidden node.
     document.addEventListener('keydown', (e) => {
         const app = window.__flowchartApp;
-        if (!app || !app._ganttMode) return;
+        if (!app || !ganttKeys(app)) return;
         if (e.key !== 'Delete' && e.key !== 'Del' && e.key !== 'Backspace') return;
         const a = document.activeElement;
         const typing = a && ((a.tagName === 'INPUT' && !['checkbox', 'radio', 'button'].includes(a.type)) ||
@@ -1802,7 +1804,7 @@
     // Also Ctrl+Y, and Cmd+Z / Cmd+Shift+Z on a Mac (script.js handles Ctrl+Z / Ctrl+Shift+Z).
     document.addEventListener('keydown', (e) => {
         const app = window.__flowchartApp;
-        if (!app || !app._ganttMode) return;
+        if (!app || !ganttKeys(app)) return;
         const a = document.activeElement;
         if (a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.tagName === 'SELECT' || a.isContentEditable)) return;
         const k = (e.key || '').toLowerCase();

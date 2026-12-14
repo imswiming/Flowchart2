@@ -80,8 +80,10 @@
     const currentView = (a) => {
         const ov = document.getElementById('drawing-overlay');
         if (ov && getComputedStyle(ov).display !== 'none') return 'drawing';
-        if (document.body.classList.contains('gantt-mode')) return 'gantt';
-        if (document.body.classList.contains('kanban-mode')) return 'kanban';
+        // (Split screen: the one of the two last clicked.)
+        const split = a && a._splitOn;
+        if (split ? a._splitFocusKind === 'gantt' : document.body.classList.contains('gantt-mode')) return 'gantt';
+        if (split ? a._splitFocusKind === 'kanban' : document.body.classList.contains('kanban-mode')) return 'kanban';
         const full = document.getElementById('notes-fullscreen-overlay');
         if (full && getComputedStyle(full).display !== 'none') return 'notes';
         const mode = a && a._leftPanelMode;

@@ -1,0 +1,126 @@
+/* ===== Split screen (splitview.js): two views in the flowchart panel ===== */
+#split-wrap { display: none; }
+body.split-on #split-wrap {
+    display: flex;
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 0;
+    width: 100%;
+    height: 100%;
+    position: relative;
+    --split-pos: 50%;
+}
+body.split-on.split-h #split-wrap { flex-direction: column; }
+
+/* The views not in a pane stay hidden; the two in panes always show (their
+   modes would otherwise hide the flowchart). */
+body.split-on #flowchart-panel > #flowchart,
+body.split-on #flowchart-panel > #kanban-view,
+body.split-on #flowchart-panel > #gantt-view,
+body.split-on #flowchart-panel > .ib-view { display: none !important; }
+body.split-on .split-body > #flowchart { display: block !important; flex: 1 1 0; min-height: 0; }
+body.split-on .split-body > #kanban-view,
+body.split-on .split-body > #gantt-view,
+body.split-on .split-body > .ib-view { display: flex !important; }
+/* The flowchart's own buttons (e.g. a selected connector's) while it shows. */
+body.split-on.split-flow .reset-view-controls { display: flex !important; }
+body.split-on.split-flow #connection-controls-row[style*="display: flex"] { display: flex !important; }
+
+.split-pane {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+}
+.split-pane.sp-a { flex: 0 0 calc(var(--split-pos) - 3px); }
+.split-pane.sp-b { flex: 1 1 0; }
+.split-body {
+    position: relative;
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+}
+/* Side by side, the left pane is clear of the icon column. */
+body.split-v .sp-a #kanban-view,
+body.split-v .sp-a #gantt-view { padding-right: 0; }
+
+/* Each pane's strip: its view picker (and, on the first, the layout buttons). */
+.split-bar {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: 30px;
+    padding: 0 8px;
+    box-sizing: border-box;
+    background: var(--panel-bg);
+    color: var(--text);
+    border-bottom: 1px solid var(--border);
+    font: 12px/1 -apple-system, "Segoe UI", system-ui, Roboto, sans-serif;
+    position: relative;
+    z-index: 3;
+}
+.split-pane.focus .split-bar { box-shadow: inset 0 -2px 0 var(--accent); }
+.split-gap { flex: 1 1 auto; }
+.split-pick {
+    height: 22px;
+    padding: 0 6px;
+    font: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text);
+    background: var(--control-bg);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    cursor: pointer;
+}
+.split-pick:focus { outline: none; border-color: var(--accent); }
+.split-mini {
+    width: 24px;
+    height: 22px;
+    padding: 0;
+    font: inherit;
+    font-size: 13px;
+    color: var(--text);
+    background: var(--control-bg);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    cursor: pointer;
+}
+.split-mini:hover, .split-pick:hover { background: var(--control-hover); }
+/* Clear of the icon column, which sits over the right-hand pane's strip. */
+body.split-v .sp-b .split-close, body.split-h .split-close { margin-right: 52px; }
+
+.split-divider {
+    flex: 0 0 6px;
+    position: relative;
+    z-index: 4;
+    background: var(--border);
+    cursor: col-resize;
+    touch-action: none;
+    user-select: none;
+}
+body.split-h .split-divider { cursor: row-resize; }
+/* A wider grip than it looks. */
+.split-divider::after { content: ""; position: absolute; inset: 0 -6px; }
+body.split-h .split-divider::after { inset: -6px 0; }
+.split-divider:hover, .split-divider.dragging { background: var(--accent); }
+body.split-dragging { cursor: col-resize; user-select: none; }
+body.split-dragging.split-h { cursor: row-resize; }
+body.split-dragging .split-body { pointer-events: none; }
+
+/* The right-hand column's button (and the views showing in a pane). */
+#top-split-btn svg { width: 17px; height: 17px; }
+#top-split-btn.on,
+#flowchart-panel .zoom-btn.split-shown { border-color: var(--accent) !important; box-shadow: inset 0 0 0 1px var(--accent); }
+@media (max-width: 600px) { #top-split-btn { display: none !important; } }
+
+html.theme-paper .split-bar { background: #f3eddf; border-bottom-color: #d6cdb8; }
+html.theme-paper .split-pick, html.theme-paper .split-mini { background: #fdfcf6; border-color: rgba(190, 175, 140, 0.55); }
+html.theme-paper .split-divider { background: #e0d6c0; }
+html.theme-paper .split-divider:hover, html.theme-paper .split-divider.dragging { background: #6f8f69; }
