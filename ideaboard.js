@@ -76,7 +76,7 @@
     const PUGH_COL = 220;
     const PUGH_HEAD = 240; // the ideas, at the top
     const PUGH_FOLD = 54;  // a folded column
-    const PUGH_ADD = 190;  // the ＋ square after the last idea
+    const PUGH_ADD = 44;   // the thin ＋ column after the last idea
     const PUGH_NEWROW = 76; // ＋ criterion, after the last criterion (the last row)
     const PUGH_WT = 120;   // the weights' column, between the criteria and the ideas
     const VM_HOST = 'vm-host'; // the criteria option holding nodes made in the matrix
@@ -2823,8 +2823,8 @@
             // The ideas' columns start after the criteria and their weights.
             const IX = LABEL_W + PUGH_WT;
             // One box round the ideas' row and the table, with the title in its corner.
-            frame.append(box('ib-frame ib-pugh-table', 0, 0, TW, H));
-            frame.append(box('ib-pugh-headline', 0, PUGH_HEAD - 1, TW, 2));
+            frame.append(box('ib-frame ib-pugh-table', 0, 0, W, H));
+            frame.append(box('ib-pugh-headline', 0, PUGH_HEAD - 1, W, 2));
             // The ideas at the top, with their fold buttons (each while the mouse is over its column).
             const foldBtns = [];
             const overCol = (n, k) => {
@@ -2916,11 +2916,10 @@
                 frame.append(f);
             });
             // A new idea: an empty square after the last one (its criterion is asked for).
-            const add = button(el('button', { class: 'ib-rowslot ib-ui', type: 'button', text: '＋ idea', title: 'New idea: choose the criterion it belongs to' }));
+            const add = button(el('button', { class: 'ib-pugh-addcol ib-ui', type: 'button', text: '＋', 'aria-label': 'New idea', title: 'New idea: choose the criterion it belongs to' }));
             add.addEventListener('click', (e) => { e.stopPropagation(); pickRow(this, this.vmCardMode() ? 'Which checklist item does the new idea belong to?' : 'Which criterion does the new idea belong to?', (id, name) => this.vmPughAdd(e, { id, name })); });
-            // In the middle of its own cell, after the last idea's column.
-            const AS = 160;
-            add.style.cssText = `left:${TW + (PUGH_ADD - AS) / 2}px;top:${(PUGH_HEAD - AS) / 2}px;width:${AS}px;height:${AS}px`;
+            // A thin empty column after the last idea's, the ＋ level with the ideas.
+            add.style.cssText = `left:${TW}px;top:0;width:${PUGH_ADD}px;height:${PUGH_HEAD + crits.length * PUGH_ROW}px;padding-top:${PUGH_HEAD / 2 - 14}px`;
             frame.append(add);
             // ＋ criterion after the last criterion: the Pugh matrix's last row (the
             // totals aren't drawn; they still put the best ideas on the left, vmIdeas).

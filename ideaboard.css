@@ -230,7 +230,10 @@ html.theme-paper body {
 
 /* The ideas at the top (a fold button over each); folded ideas as thin strips */
 .ib-pugh, .ib-pugh-head { position: absolute; }
-.ib-pugh-table { border-radius: 4px; }
+/* No edge along the top: the ideas stand above the table. */
+.ib-pugh-table { border-radius: 4px; clip-path: inset(0 -24px -24px -24px); }
+.ib-pugh-addcol { position: absolute; box-sizing: border-box; display: flex; align-items: flex-start; justify-content: center; background: transparent; border: 0; border-left: 1px solid var(--ib-line); color: var(--ib-sub); font-size: 24px; line-height: 1; cursor: pointer; }
+.ib-pugh-addcol:hover { background: var(--ib-surface-2); color: var(--ib-crit); }
 .ib-th-idea.picking { cursor: pointer; }
 .ib-th-idea.picked { outline: calc(5px * var(--inv, 1)) solid var(--ib-sel); outline-offset: calc(2px * var(--inv, 1)); border-radius: 4px; }
 .ib-pugh-fold { position: absolute; display: flex; align-items: center; justify-content: center; }
