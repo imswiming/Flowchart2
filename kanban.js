@@ -2987,6 +2987,7 @@
             if (!name || !this.criteria || !this.criteria.length) return false;
             const card = this.kbFindNode(cardId);
             if (!card) return false;
+            if (typeof this.pushUndo === 'function') this.pushUndo();
             const g = this.kbCardCritGroup(card);
             if (!g) return false;
             let added = false;
@@ -3051,6 +3052,39 @@
             const blank = rest.filter(x => this.isPlaceholderNodeData(x));
             g.children = rest.filter(x => !blank.includes(x)).concat(out, blank);
             return g;
+        },
+
+        // 💡 on a selected node (script.js refreshRadialButtons): the node's
+        // name goes as an idea under every criterion - its card's own Criteria
+        // node when it's in a Kanban card's branch (like the 💡 beside a
+        // checklist item in the card's notes), otherwise the global criteria.
+        nodeIdeaButton(d) {
+            if (!d || !d.parent || !d.data || this.isPlaceholderNodeData(d.data)) return null;
+            if (!Array.isArray(this.criteria) || !this.criteria.length) return null;
+            const name = kbNorm(String(d.data.name || '').replace(/(\s*\(Simplify\?\))+\s*$/, ''));
+            if (!name) return null;
+            let cardId = null;
+            for (let a = d; a; a = a.parent) {
+                const x = a.data;
+                if (!x) continue;
+                if (x._cardCritG || x._cardCrit || x._cardCritL || x._critId || x._critG || x._gantt || x._colViewId) return null;
+                if (!cardId && x._kanban && x._kanban !== 'root' && !/^(col|ck|row|bl):/.test(x._kanban)) cardId = x._kanban;
+            }
+            return {
+                label: '💡',
+                title: cardId ? 'Add as an idea under every criterion of this card' : 'Add as an idea under every criterion',
+                fontSize: 18,
+                activate: () => {
+                    if (cardId) { this.kbAddCardCriteriaIdea(cardId, name); return; }
+                    if (!Array.isArray(this.criteriaOptions)) this.criteriaOptions = [];
+                    const key = name.toLowerCase();
+                    if (this.criteriaOptions.some(o => o && kbNorm(o.name).toLowerCase() === key)) return;
+                    if (typeof this.pushUndo === 'function') this.pushUndo();
+                    this.criteriaOptions.push({ id: uid('op'), name, color: '#00a67e', _crit: {} });
+                    this.renderFlowchart(this.rootData);
+                    this.autosave();
+                }
+            };
         },
 
         // Every card's Criteria node in the tree (any card, any column view).

@@ -15299,6 +15299,11 @@ class FlowchartViewer {
             const b = self.criteriaRowButton(targetDatum);
             if (b) deleteRowBtns.push(...(Array.isArray(b) ? b : [b]));
         }
+        // 💡: the node as an idea under every criterion (kanban.js).
+        if (typeof self.nodeIdeaButton === 'function') {
+            const ib = self.nodeIdeaButton(targetDatum);
+            if (ib) deleteRowBtns.push(ib);
+        }
         if (critLock && critLock.keep) {
             for (let i = deleteRowBtns.length - 1; i >= 0; i--) {
                 if (!critLock.keep.includes(deleteRowBtns[i].label)) deleteRowBtns.splice(i, 1);
