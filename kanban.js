@@ -3769,6 +3769,7 @@
                 };
                 w(branch);
             };
+            let repaired = false;
             k.columns.forEach((col, i) => {
                 const cards = k.cards.filter(c => c.column === col.id);
                 const nested = nestedIn(colNodes[i]);
@@ -3823,8 +3824,9 @@
                         }
                         n._kbCol = card.column;
                     }
+                    if (this.kbRepairCardCrit(card, n)) repaired = true;
                     this.kbCardCritHead(n, false);
-                    const liveItems = card.checklist.filter(it => it.text.trim());
+                    const liveItems =card.checklist.filter(it => it.text.trim());
                     const itemNodes = reconcile(n, liveItems.map(it => Object.assign({ id: `ck:${it.id}` }, itemNode(it, card))));
                     // A card's own children (its checklist items, and nodes made by hand
                     // right under it) take the card's colour; everything below them is
@@ -3842,6 +3844,97 @@
             });
             if (typeof this.ensureRightmostPlaceholderNodes === 'function') this.ensureRightmostPlaceholderNodes(branch);
             this.kbFlowRender();
+            // Criterion nodes put back (kbRepairCardCrit): saved, and the
+            // board and its notes drawn without those checklist items.
+            if (repaired) {
+                setTimeout(() => {
+                    // Not kanbanChanged: that first reads the card notes back in,
+                    // which still list the old items and would add them again.
+                    try { this.renderKanban(); } catch (e) { /* drawn next time */ }
+                    try { this.syncKanbanNotes(); } catch (e) { /* drawn next time */ }
+                    try {
+                        const shown = this._kbCardTabFor && this.kbCard(this._kbCardTabFor);
+                        if (shown) this.writeKbCardTab(shown);
+                    } catch (e) { /* drawn next time */ }
+                    this.autosave();
+                }, 0);
+            }
+        },
+
+        // Criterion nodes saved before their marker was (_cardCrit was not
+        // kept on save) came back as ordinary nodes under the card, and the
+        // board then took them as new checklist items, one per criterion -
+        // twice over where the idea button was used again. A card whose
+        // checklist has items named after most of the criteria (at least two)
+        // has those items turned back into its criterion nodes, under its
+        // "Criteria nodes", with what was under them (the ideas) kept. A
+        // "Criteria nodes" item is undone the same way. True if anything changed.
+        kbRepairCardCrit(card, n) {
+            const crits = this.criteria || [];
+            if (crits.length < 2 || !card || !Array.isArray(card.checklist) || !n) return false;
+            const key = s => kbNorm(String(s || '')).replace(/(\s*\(Simplify\?\))+\s*$/, '').replace(/^✓\s*/, '').trim().toLowerCase();
+            const byKey = new Map(crits.map(c => [key(c.name), c]));
+            const HEAD = 'criteria nodes';
+            const kidsOf = x => (Array.isArray(x[x._critOn ? '_critSaved' : x._kbColView ? '_kbColSaved' : 'children']) ? x[x._critOn ? '_critSaved' : x._kbColView ? '_kbColSaved' : 'children'] : []);
+            const cardKids = kidsOf(n);
+            const nodeOf = it => cardKids.find(x => x && x._kanban === `ck:${it.id}`);
+            // [item, criterion, node whose children are the ideas (or null)]
+            const found = [];
+            card.checklist.forEach((it) => {
+                const k = key(it.text);
+                if (byKey.has(k)) found.push({ it, crit: byKey.get(k), node: nodeOf(it) });
+                else if (k === HEAD) {
+                    const hn = nodeOf(it);
+                    const under = hn ? kidsOf(hn).filter(x => x && byKey.has(key(x.name))) : [];
+                    found.push({ it, head: true, node: hn, under });
+                }
+            });
+            const distinct = new Set(found.filter(f => f.crit).map(f => f.crit.id)
+                .concat(found.filter(f => f.head).flatMap(f => f.under.map(x => byKey.get(key(x.name)).id))));
+            if (distinct.size < Math.max(2, Math.ceil(crits.length / 2))) return false;
+            if (typeof this.pushUndo === 'function') { try { this.pushUndo(); } catch (e) { /* no undo */ } }
+            // The ideas: the item's nodes under it (bullets of its note drawn as
+            // nodes, and nodes made by hand), now plain nodes - or its note's
+            // bullets if it has no node drawn.
+            const plain = (x) => {
+                if (!x || typeof x !== 'object') return x;
+                if (typeof x._kanban === 'string' && /^(bl|ck):/.test(x._kanban)) delete x._kanban;
+                delete x._kbBl;
+                kidsOf(x).forEach(plain);
+                return x;
+            };
+            const live = arr => arr.filter(x => x && (!this.isPlaceholderNodeData(x) || (x.name || '').trim()));
+            const fromNote = (it) => {
+                const conv = b => ({ name: b.text, children: (b.kids || []).map(conv) });
+                return it.note ? kbBulletTree(kbNoteDoc(it.note)).map(conv) : [];
+            };
+            const head = this.kbCardCritHead(n, true);
+            const bare = s => key(s);
+            const put = (crit, ideas) => {
+                let cn = head.children.find(x => x && x._cardCrit === crit.id);
+                if (!cn) { cn = { name: crit.name, color: this.critColorOf(crit), _cardCrit: crit.id, children: [] }; head.children.push(cn); }
+                if (!Array.isArray(cn.children)) cn.children = [];
+                ideas.forEach((idea) => {
+                    if (!idea || !bare(idea.name)) return;
+                    if (!cn.children.some(x => x && bare(x.name) === bare(idea.name))) cn.children.push(plain(idea));
+                });
+            };
+            const gone = new Set();
+            found.forEach((f) => {
+                if (f.crit) {
+                    put(f.crit, f.node ? live(kidsOf(f.node)) : fromNote(f.it));
+                    gone.add(f.it.id);
+                } else if (f.head && f.node) {
+                    f.under.forEach(x => put(byKey.get(key(x.name)), live(kidsOf(x))));
+                    const rest = live(kidsOf(f.node)).filter(x => !f.under.includes(x));
+                    // Anything else under it stays (the item stays too).
+                    if (!rest.length) gone.add(f.it.id); else f.node.children = rest;
+                }
+            });
+            card.checklist = card.checklist.filter(it => !gone.has(it.id));
+            const field = n._critOn ? '_critSaved' : n._kbColView ? '_kbColSaved' : 'children';
+            n[field] = kidsOf(n).filter(x => !(x && typeof x._kanban === 'string' && gone.has(x._kanban.slice(3)) && x._kanban.startsWith('ck:')));
+            return true;
         },
 
         // ----- Edits made in the flowchart's Kanban branch go to the board -----
