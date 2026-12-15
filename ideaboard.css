@@ -467,3 +467,24 @@ body.ib-ranking #reflection-panel { display: none !important; }
 .ib-score.ib-datum-0 { cursor: default; background: transparent; border-style: dashed; }
 .ib-pugh-hovfold:hover .ib-pugh-colbtns .ib-btn, .ib-pugh-fold.col:hover .ib-pugh-colbtns .ib-datum-tgl, .ib-pugh-fold.col .ib-pugh-colbtns .ib-datum-tgl.ib-on { opacity: 1; }
 .ib-pugh-fold.col.ib-datum-on .ib-th { outline: 2px dashed var(--ib-crit, #6b8f6b); outline-offset: 2px; }
+/* Ranking on the Pugh matrix: the row, the baseline and the compared column, their trees */
+.ib-rank-rowhl { position: absolute; box-sizing: border-box; z-index: 3; border: 3px solid var(--ib-sel); border-radius: 8px; background: color-mix(in srgb, var(--ib-sel) 10%, transparent); }
+.ib-rank-colhl { position: absolute; box-sizing: border-box; z-index: 3; border: 3px solid; border-radius: 12px; }
+.ib-rank-colhl.base { border-color: #6b7a8f; background: color-mix(in srgb, #6b7a8f 8%, transparent); }
+.ib-rank-colhl.cmp { border-color: #d98a1c; background: color-mix(in srgb, #d98a1c 8%, transparent); }
+.ib-rank-coltag { padding: 1px 8px; border-radius: 8px; font-size: 12px; color: #fff; white-space: nowrap; }
+.ib-rank-colhl .ib-rank-coltag { position: absolute; top: -12px; left: 50%; transform: translateX(-50%); }
+.ib-rank-colhl.base .ib-rank-coltag, .ib-rank-tree.base .ib-rank-coltag { background: #6b7a8f; }
+.ib-rank-colhl.cmp .ib-rank-coltag, .ib-rank-tree.cmp .ib-rank-coltag { background: #d98a1c; }
+.ib-rank-trees { position: absolute; display: flex; gap: 24px; align-items: flex-start; }
+.ib-rank-tree { width: 380px; max-height: 900px; overflow: auto; box-sizing: border-box; padding: 14px 16px; border: 3px solid; border-radius: 12px; background: var(--ib-surface, #fff); color: var(--ib-text); font-size: 15px; }
+.ib-rank-tree.base { border-color: #6b7a8f; }
+.ib-rank-tree.cmp { border-color: #d98a1c; }
+.ib-rank-treehead { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin-bottom: 8px; }
+.ib-rank-treehead b { font-size: 17px; }
+.ib-tree-ul { margin: 0; padding-left: 18px; }
+.ib-tree-ul .ib-tree-ul { margin-top: 3px; }
+.ib-tree-li { margin: 3px 0; line-height: 1.35; }
+.ib-tree-li.assump > span { color: #c0397a; }
+.ib-tree-pic { display: block; max-width: 140px; max-height: 100px; margin: 4px 0; border-radius: 6px; }
+.ib-tree-none { color: var(--ib-sub); font-style: italic; }

@@ -3367,6 +3367,7 @@
                 hl.style.pointerEvents = 'none';
                 frame.append(hl);
             });
+            this.vmPughRankHL(frame, box, items, crits, IX, layer, X + W + 60, Y);
             layer.append(frame);
         },
         pughBack(layer) {
@@ -3523,6 +3524,7 @@
                 hl.style.pointerEvents = 'none';
                 frame.append(hl);
             });
+            this.vmPughRankHL(frame, box, ideas, crits, IX, layer, X + W + 60, Y);
             layer.append(frame);
         },
         // Rank mode: two cards, the baseline at the left and the one being
@@ -3724,12 +3726,9 @@
             const scoreOf = (it, cid) => (cm ? this.vmCardScore(cm, it.id, cid) : this.vmScore(it, cid));
             if (!crit || pool().length < 2) return;
             if (this._vmRank) this._vmRank.dispose();
-            // The flowchart takes the view's place meanwhile, at the criterion:
-            // edit it there and the cards follow.
-            if (this._ibMode === 'morph') {
-                this._vmRankBack = this._ibMorphCv ? Object.assign({}, this._ibMorphCv.v) : null;
-                this.toggleIdeaView('morph', false, true);
-            }
+            // The Pugh matrix stays in view: the criterion's row and the two
+            // columns being compared are highlighted there, and their node
+            // trees are drawn to its right (vmPughRankHL).
             let byId = new Map(pool().map(it => [it.id, it]));
             let st;
             let hist = [];
@@ -3817,16 +3816,13 @@
                 window.removeEventListener('keydown', key, true);
                 window.removeEventListener('pointerdown', where, true);
                 this._vmRank = null;
-                // Every node back.
-                this.renderFlowchart(this.rootData);
+                // The highlights go.
+                if (this._ibMode === 'morph') this.renderMorphView();
             };
-            // Back to the matrices, as they were left.
+            // Back to the matrix (it never left).
             const close = () => {
                 dispose();
                 if (this.nodeBeingEdited && typeof this.hideNodeEditPopup === 'function') this.hideNodeEditPopup(true);
-                this._vmKeepMatrix = true;
-                try { this.toggleIdeaView('morph', true); } finally { this._vmKeepMatrix = false; }
-                if (this._vmRankBack && this._ibMorphCv) { Object.assign(this._ibMorphCv.v, this._vmRankBack); this._ibMorphCv.zoomBy(1); }
             };
             // After a change in the flowchart: ideas renamed, added or deleted.
             let late = [];
@@ -3889,7 +3885,7 @@
                     strip.append(el('div', { class: `ib-rank-mini${!done && id === st.s.baselineId ? ' base' : ''}${!done && id === cur ? ' cmp' : ''}` }, el('b', { text: String(gs.length - i) }), this.vmThumb(byId.get(id))));
                 }));
                 dock.append(el('div', { class: 'ib-rank-cap', text: done ? 'Final order, best on the left (saved)' : 'Order so far, best on the left' }), strip);
-                const foot = el('div', { class: 'ib-modal-foot' }, B('🎯 Centre', 'Bring the nodes back into view', () => this.vmRankFocus(critId)), el('span', { class: 'ib-grow' }));
+                const foot = el('div', { class: 'ib-modal-foot' }, B('🎯 Centre', 'Bring the row, the two columns and their node trees into view', () => this.vmRankPughFocus()), el('span', { class: 'ib-grow' }));
                 if (done) {
                     const qn = queue.map(id => critsNow().find(c => c.id === id)).find(Boolean);
                     const next = qn || critsNow().find(c => c.id !== critId && pool().some(it => scoreOf(it, c.id) === null));
@@ -3908,15 +3904,13 @@
             // The flowchart shows only the two being compared; each new pair is brought in view.
             let shown = '';
             let known = new Set();
-            const pair = () => { if (cm) return null; const id = current(); return st.s.finished || !id ? null : [st.s.baselineId, id].map(i => byId.get(i)).filter(Boolean).flatMap(it => (it.picks ? it.picks.map(p => (this.vmorph.items.find(x => x.id === p) || {}).cnode) : [it.cnode])).filter(Boolean); };
+            // (The flowchart isn't narrowed: the Pugh matrix shows the pair.)
+            const pair = () => null;
             const isolate = () => {
-                if (cm) return;
-                const now = st.s.finished ? '' : `${st.s.baselineId} ${current()}`;
+                const now = st.s.finished ? 'done' : `${st.s.baselineId} ${current()}`;
                 if (now === shown || !this._vmRank) return;
                 shown = now;
-                known = new Set(this.vmCritIndex().keys());
-                this.renderFlowchart(this.rootData);
-                this.vmRankFocus(critId);
+                if (this._ibMode === 'morph') { this.renderMorphView(); this.vmRankPughFocus(); }
             };
             draw();
             dock.classList.add('active');
@@ -3924,8 +3918,95 @@
             window.addEventListener('pointerdown', where, true);
             document.body.append(dock);
             document.body.classList.add('ib-ranking');
-            this._vmRank = { sync, close, dispose, dock, critId, pair, known: () => known };
+            this._vmRank = { sync, close, dispose, dock, critId, pair, known: () => known, hl: () => (st.s.finished ? { crit: critId } : { crit: critId, base: st.s.baselineId, cmp: current() }) };
             isolate();
+        },
+        // What's being compared, for the Pugh matrix's highlights: { crit, base, cmp }.
+        vmRankHL() { return this._vmRank && this._vmRank.hl ? this._vmRank.hl() : null; },
+        // An option's node(s) in the flowchart: a checklist item's node, an
+        // idea's node, a combination's pictures' nodes.
+        vmOptionNodes(id) {
+            const cm = this.vmCardMode();
+            if (cm) { const r = this.vmCardRows(cm).find(x => x.item.id === id); return r && r.node ? [r.node] : []; }
+            const idx = this.vmCritIndex();
+            const it = (this.vmorph.items || []).find(x => x.id === id) || (this.vmorph.combos || []).find(x => x.id === id);
+            if (!it) return [];
+            const keys = it.picks ? it.picks.map(p => (this.vmorph.items.find(x => x.id === p) || {}).cnode) : [it.cnode];
+            return keys.map(k => k && idx.get(k)).filter(Boolean).map(e => e.node);
+        },
+        // A node and what's under it, as an indented list.
+        vmTreeEl(nodes) {
+            const plain = n => String(n || '').replace(/<[^>]*>/g, '').replace(/\s*\(Simplify\?\)\s*$/, '').trim();
+            const list = (arr, depth) => {
+                const ul = el('ul', { class: 'ib-tree-ul' });
+                arr.forEach((n) => {
+                    if (!n || typeof n !== 'object' || this.isPlaceholderNodeData(n) || n._cardCritG) return;
+                    const nm = plain(n.name);
+                    if (!nm && !n._nodePhotoUrl) return;
+                    const li = el('li', { class: `ib-tree-li${/^Assumption:/i.test(nm) ? ' assump' : ''}` }, el('span', { text: nm || '(picture)' }), n._nodePhotoUrl ? el('img', { class: 'ib-tree-pic', src: n._nodePhotoUrl, alt: '' }) : null);
+                    const kids = kidsOf(n);
+                    if (kids.length && depth < 12) li.append(list(kids, depth + 1));
+                    ul.append(li);
+                });
+                return ul;
+            };
+            // One node: what's under it (its name is the heading); a combination: each part.
+            const top = nodes.length === 1 ? kidsOf(nodes[0]) : nodes;
+            return nodes.length ? (top.length ? list(top, 0) : el('div', { class: 'ib-tree-none', text: 'Nothing under it yet' })) : el('div', { class: 'ib-tree-none', text: 'No nodes in the flowchart' });
+        },
+        // While ranking: the criterion's row, the baseline's column and the one
+        // compared with it outlined on the Pugh matrix, and the two node trees
+        // to its right (x, y: where they start, in the canvas).
+        vmPughRankHL(frame, box, cols, crits, IX, layer, x, y) {
+            const hl = this.vmRankHL();
+            if (!hl) return;
+            const H = PUGH_HEAD + crits.length * PUGH_ROW;
+            const i = crits.findIndex(c => c.id === hl.crit);
+            if (i >= 0) {
+                const r = box('ib-rank-rowhl', 0, PUGH_HEAD + i * PUGH_ROW, IX + cols.length * PUGH_COL, PUGH_ROW);
+                r.style.pointerEvents = 'none';
+                frame.append(r);
+            }
+            const sides = [['base', 'Baseline'], ['cmp', 'Compared']];
+            sides.forEach(([k, label]) => {
+                const at = cols.findIndex(it => it.id === hl[k]);
+                if (at < 0) return;
+                const f = box(`ib-rank-colhl ${k}`, IX + at * PUGH_COL, 0, PUGH_COL, H, el('span', { class: 'ib-rank-coltag', text: label }));
+                f.style.pointerEvents = 'none';
+                frame.append(f);
+            });
+            if (!hl.base || !hl.cmp || !layer) return;
+            const name = (id) => { const c = cols.find(it => it.id === id); return c ? (c.text || c.name || 'Option') : 'Option'; };
+            const wrap = el('div', { class: 'ib-rank-trees', style: `left:${x}px;top:${y}px` });
+            sides.forEach(([k, label]) => {
+                wrap.append(el('div', { class: `ib-rank-tree ${k}` }, el('div', { class: 'ib-rank-treehead' }, el('span', { class: 'ib-rank-coltag', text: label }), el('b', { text: name(hl[k]) })), this.vmTreeEl(this.vmOptionNodes(hl[k]))));
+            });
+            ['pointerdown', 'wheel'].forEach(t => wrap.addEventListener(t, e => e.stopPropagation()));
+            layer.append(wrap);
+        },
+        // The highlighted row, columns and trees brought into view, beside the cards.
+        vmRankPughFocus(again) {
+            const cv = this._ibMorphCv;
+            if (!cv || this._ibMode !== 'morph') return;
+            requestAnimationFrame(() => {
+                const els = [...document.querySelectorAll('.ib-pugh .ib-rank-rowhl, .ib-pugh .ib-rank-colhl, .ib-rank-trees')];
+                if (!els.length) return;
+                const rs = els.map(e => e.getBoundingClientRect());
+                const b = { x0: Math.min(...rs.map(r => r.left)), y0: Math.min(...rs.map(r => r.top)), x1: Math.max(...rs.map(r => r.right)), y1: Math.max(...rs.map(r => r.bottom)) };
+                const host = cv.host.getBoundingClientRect();
+                const dock = this._vmRank && this._vmRank.dock.getBoundingClientRect();
+                let x1 = host.right - 24;
+                let y1 = host.bottom - 24;
+                if (dock && dock.width) { if (dock.width < window.innerWidth * 0.7) x1 = Math.min(x1, dock.left - 24); else y1 = Math.min(y1, dock.top - 24); }
+                const x0 = host.left + 24;
+                const y0 = host.top + 24;
+                // Smaller if it doesn't fit, then centred (its top in view).
+                const f = Math.min(1, (x1 - x0) / (b.x1 - b.x0), (y1 - y0) / (b.y1 - b.y0));
+                if (f < 0.98 && !again) { cv.zoomBy(Math.max(f, 0.3)); this.vmRankPughFocus(true); return; }
+                cv.v.x += (x0 + x1) / 2 - (b.x0 + b.x1) / 2;
+                cv.v.y += Math.max(y0 - b.y0, (y0 + y1) / 2 - (b.y0 + b.y1) / 2);
+                cv.zoomBy(1);
+            });
         },
         // The nodes the flowchart draws while two are compared: those two with what's
         // under them, ideas added meanwhile, and the way down to them.
