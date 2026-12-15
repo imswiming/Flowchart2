@@ -400,3 +400,10 @@ body.ib-ranking #reflection-panel { display: none !important; }
 /* A folded morph row: a thin strip with its name and how many ideas it hides. */
 .ib-rowlabel.folded { flex-direction: row; align-items: center; gap: 10px; }
 .ib-rowlabel .ib-foldcount { font-size: 12px; color: var(--ib-sub); font-weight: 500; white-space: nowrap; }
+/* Morph matrix: an idea's delete button, top right while the mouse is over it. */
+.ib-delbtn { position: absolute; top: -12px; right: -12px; width: 26px; height: 26px; padding: 0; border-radius: 50%; border: 1px solid var(--ib-line); background: var(--ib-surface); color: var(--ib-text); font-size: 14px; line-height: 24px; cursor: pointer; display: none; z-index: 5; box-shadow: 0 2px 6px var(--ib-shadow); }
+.ib-item:hover > .ib-delbtn { display: block; }
+.ib-delbtn:hover { background: #e75480; border-color: #e75480; color: #fff; }
+/* An assumption's row: pink, like its node. */
+.ib-rowlabel.assump { border-left-color: #e75480; background: rgba(231, 84, 128, 0.12); }
+.ib-rowlabel.assump > span { color: #c2185b; }

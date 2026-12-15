@@ -1,0 +1,515 @@
+// Export to AI / Import from AI (the morph matrix's bar).
+//
+// Export: everything about what's open - a Kanban card's matrix (the card, its
+// checklist and notes, its criteria, Pugh scores, morph rows, its flowchart
+// branch) or the flowchart's own matrix - plus every flowchart's nodes, as one
+// Markdown text to paste into a Claude session. It ends with how to reply: a
+// `flowchart-import` JSON block of changes.
+//
+// Import: paste Claude's reply; the changes in its block are listed with tick
+// boxes, and the ticked ones are made (one undo step in the flowchart and one
+// in the matrix).
+(function () {
+    'use strict';
+    if (typeof FlowchartViewer === 'undefined') return;
+    const proto = FlowchartViewer.prototype;
+
+    const el = (tag, attrs, ...kids) => {
+        const n = document.createElement(tag);
+        Object.entries(attrs || {}).forEach(([k, v]) => {
+            if (v == null) return;
+            if (k === 'text') n.textContent = v;
+            else if (k.startsWith('on') && typeof v === 'function') n.addEventListener(k.slice(2), v);
+            else n.setAttribute(k, v);
+        });
+        kids.flat().forEach(c => c != null && n.append(c));
+        return n;
+    };
+    const uid = p => `${p}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+    const clean = s => String(s == null ? '' : s).replace(/(\s*\(Simplify\?\))+\s*$/, '').replace(/(\s*🃏)+\s*$/u, '').replace(/\s+/g, ' ').trim();
+    const key = s => clean(s).toLowerCase();
+    const cell = s => clean(s).replace(/\|/g, '/');
+    const kidsOf = n => [].concat(n._critSaved || [], n._kbColSaved || [], n.children || []);
+
+    // A card note (HTML) as indented Markdown bullets and lines.
+    const noteText = (html, pad) => {
+        if (!html) return [];
+        const doc = new DOMParser().parseFromString(`<body>${html}</body>`, 'text/html');
+        const out = [];
+        const img = t => t.replace(/\[\[(image|drawing):[^\]]*\]\]/g, '[picture]');
+        const walk = (n, depth) => {
+            Array.from(n.children).forEach((c) => {
+                const tag = c.tagName;
+                if (tag === 'UL' || tag === 'OL') { walk(c, depth); return; }
+                if (tag === 'LI') {
+                    const own = Array.from(c.childNodes).filter(x => !(x.nodeType === 1 && (x.tagName === 'UL' || x.tagName === 'OL'))).map(x => x.textContent).join('').trim();
+                    if (own) out.push(`${pad}${'  '.repeat(depth)}- ${img(own)}`);
+                    Array.from(c.children).filter(x => x.tagName === 'UL' || x.tagName === 'OL').forEach(x => walk(x, depth + 1));
+                    return;
+                }
+                const t = c.textContent.trim();
+                if (t) out.push(`${pad}${'  '.repeat(depth)}${img(t)}`);
+            });
+        };
+        walk(doc.body, 0);
+        return out;
+    };
+
+    // A node tree as an indented outline (empty + nodes and generated groups left out).
+    proto.aiOutline = function (root, skipRoot) {
+        const lines = [];
+        const tag = (n) => {
+            const t = [];
+            if (n._cardCritG) t.push('criteria group');
+            else if (n._cardCrit) t.push('criterion');
+            else if (n._cardCritL) t.push('card-only criterion');
+            else if (typeof n._kanban === 'string') {
+                if (n._kanban.startsWith('ck:')) t.push('checklist item');
+                else if (n._kanban.startsWith('bl:')) t.push('bullet');
+                else if (n._kanban.startsWith('col:')) t.push('Kanban column');
+                else if (n._kanban === 'root') t.push('Kanban board');
+                else if (!n._kanban.startsWith('row:')) t.push('Kanban card');
+            }
+            if (/^Assumption: /.test(String(n.name || ''))) t.push('assumption');
+            if (n._nodePhotoUrl) t.push(n._nodePhotoIsDrawing ? 'drawing' : 'picture');
+            return t.length ? ` _(${t.join(', ')})_` : '';
+        };
+        const walk = (n, depth) => {
+            if (!n || typeof n !== 'object' || n._critG) return;
+            if (this.isPlaceholderNodeData(n) && !n._nodePhotoUrl) return;
+            const name = clean(n.name);
+            if (name || n._nodePhotoUrl) lines.push(`${'  '.repeat(depth)}- ${name || '(no text)'}${tag(n)}`);
+            kidsOf(n).forEach(c => walk(c, depth + 1));
+        };
+        if (skipRoot) kidsOf(root).forEach(c => walk(c, 0)); else walk(root, 0);
+        return lines;
+    };
+
+    // ----- Export -----
+    proto.aiExportText = function () {
+        const cm = typeof this.vmCardMode === 'function' ? this.vmCardMode() : null;
+        const vm = this.vmorph;
+        const L = [];
+        const title = (this.flowchartList && this.flowchartList[this.currentSlotIndex] && this.flowchartList[this.currentSlotIndex].title) || 'Flowchart';
+        const card = cm && this.kbCard ? this.kbCard(cm.card) : null;
+        L.push(`# Design project export for analysis`);
+        L.push('');
+        L.push(`This is an export from my flowchart / Kanban / morph matrix / Pugh matrix design tool (flowchart "${clean(title)}"${card ? `, Kanban card "${clean(card.title)}"` : ''}). Please read all of it, analyse the design problem, and think about it critically: gaps in the criteria, ideas worth adding, how the options compare, risks and assumptions, and what to do next.`);
+        L.push('');
+        L.push('Conventions: Pugh scores are ranks, **1 = best**; a lower weighted total is better. Weights multiply a criterion\'s scores (1 = normal, 0 = ignored). "Card-only" criteria belong to this Kanban card; the others are shared (global).');
+        L.push('');
+
+        if (card) {
+            const col = this.kbColumn && this.kbColumn(card.column);
+            const labels = (card.labels || []).map(id => ((this.kanban.labels || []).find(l => l.id === id) || {}).name).filter(Boolean);
+            L.push(`## Kanban card: ${clean(card.title)}`);
+            L.push(`- Card id: \`${card.id}\``);
+            if (col) L.push(`- Column: ${col.name}`);
+            if (labels.length) L.push(`- Labels: ${labels.join(', ')}`);
+            if (card.due) L.push(`- Due: ${card.due}`);
+            if (card.blocked) L.push(`- Blocked: ${card.blockReason || 'yes'}`);
+            if (card.desc && String(card.desc).trim()) { L.push('- Description:'); L.push(...noteText(card.desc, '  ')); }
+            L.push('');
+            L.push('### Checklist (with each item\'s notes)');
+            (card.checklist || []).filter(it => String(it.text || '').trim()).forEach((it) => {
+                L.push(`- [${it.done ? 'x' : ' '}] ${clean(it.text)}  \`id: ${it.id}\``);
+                L.push(...noteText(it.note, '    '));
+            });
+            L.push('');
+        }
+
+        // Criteria and their ideas.
+        const crits = cm ? this.vmCardCrits(cm) : (typeof this.vmCrits === 'function' ? this.vmCrits() : (this.criteria || []));
+        L.push('## Criteria');
+        if (!crits.length) L.push('_(none yet)_');
+        crits.forEach((c) => {
+            const w = typeof this.vmWeight === 'function' ? this.vmWeight(c.id) : 1;
+            L.push(`- ${clean(c.name)}${c.local ? ' _(card-only)_' : ''} - weight ×${w}  \`id: ${c.id}\``);
+        });
+        if (cm && this.kbFindNode) {
+            const cn = this.kbFindNode(cm.card);
+            const g = cn && kidsOf(cn).find(x => x && x._cardCritG);
+            const withIdeas = g ? (g.children || []).filter(x => x && (x._cardCrit || x._cardCritL) && (x.children || []).some(y => y && !this.isPlaceholderNodeData(y))) : [];
+            if (withIdeas.length) {
+                L.push('');
+                L.push('### Ideas under each criterion (this card)');
+                withIdeas.forEach((x) => {
+                    L.push(`- ${clean(x.name)}`);
+                    (x.children || []).forEach((y) => { if (y && !this.isPlaceholderNodeData(y)) L.push(...this.aiOutline(y).map(l => `  ${l}`)); });
+                });
+            }
+        } else if (Array.isArray(this.criteriaOptions) && this.criteriaOptions.length) {
+            L.push('');
+            L.push('### Ideas listed under every criterion');
+            this.criteriaOptions.forEach(o => L.push(`- ${clean(o.name)}`));
+        }
+        L.push('');
+
+        // Pugh matrix.
+        L.push('## Pugh matrix');
+        if (cm) {
+            const items = this.vmCardRows(cm).map(r => r.item);
+            if (!items.length || !crits.length) L.push('_(nothing to score yet)_');
+            else {
+                L.push('Columns are the card\'s checklist items; rows are the criteria.');
+                L.push('');
+                L.push(`| Criterion | Weight | ${items.map(i => cell(i.text)).join(' | ')} |`);
+                L.push(`|---|---|${items.map(() => '---').join('|')}|`);
+                crits.forEach((c) => { L.push(`| ${cell(c.name)} | ×${this.vmWeight(c.id)} | ${items.map((i) => { const s = this.vmCardScore(cm, i.id, c.id); return s === null ? '–' : String(s); }).join(' | ')} |`); });
+                const tot = items.map((i) => { let sum = 0; let n = 0; crits.forEach((c) => { const s = this.vmCardScore(cm, i.id, c.id); if (s !== null) { sum += s * this.vmWeight(c.id); n++; } }); return n ? `${Math.round(sum * 100) / 100}${n < crits.length ? ` (${n}/${crits.length})` : ''}` : '–'; });
+                L.push(`| **Weighted total** | | ${tot.join(' | ')} |`);
+            }
+        } else {
+            const ideas = typeof this.vmActive === 'function' ? this.vmActive() : [];
+            const name = it => (it.picks ? `Combination: ${it.name}` : it.type === 'note' ? clean(it.text) || 'Text' : `Picture${it.text ? `: ${clean(it.text)}` : ''}`);
+            if (!ideas.length || !crits.length) L.push('_(nothing to score yet)_');
+            else {
+                L.push(`| Criterion | Weight | ${ideas.map(it => `${cell(name(it))} \`${it.id}\``).join(' | ')} |`);
+                L.push(`|---|---|${ideas.map(() => '---').join('|')}|`);
+                crits.forEach((c) => { L.push(`| ${cell(c.name)} | ×${this.vmWeight(c.id)} | ${ideas.map((it) => { const s = this.vmScore(it, c.id); return s === null ? '–' : String(s); }).join(' | ')} |`); });
+                L.push(`| **Weighted total** | | ${ideas.map((it) => { const t = this.vmTotal(it); return t.n ? `${t.sum}${t.full ? '' : ` (${t.n}/${t.of})`}` : '–'; }).join(' | ')} |`);
+            }
+        }
+        L.push('');
+
+        // Morph matrix.
+        if (vm && typeof this.vmRows === 'function') {
+            const rows = this.vmRows();
+            L.push(`## Morph matrix${cm ? ' (rows: the checklist items; ideas: the bullets in their notes)' : ' (rows: the criteria)'}`);
+            if (!rows.length) L.push('_(empty)_');
+            rows.forEach((r, i) => {
+                const ideas = vm.items.filter(it => !it.combo && this.vmRowIndex(it) === i).sort((a, b) => a.x - b.x);
+                L.push(`- **${clean(r.name) || '(no name)'}**${r.sub ? ' (sub-row)' : ''}: ${ideas.length ? ideas.map(it => (it.type === 'note' ? `"${clean(it.text)}"${it.pic ? ' (with picture)' : ''}` : 'picture')).join('; ') : '(no ideas)'}`);
+            });
+            if (vm.combos && vm.combos.length) {
+                L.push('');
+                L.push('### Combinations');
+                vm.combos.forEach((c) => {
+                    const parts = c.picks.map(id => vm.items.find(x => x.id === id)).filter(Boolean).map(it => (it.type === 'note' ? clean(it.text) : 'picture'));
+                    L.push(`- ${clean(c.name)}: ${parts.join(' + ') || '(nothing picked)'}`);
+                });
+            }
+            L.push('');
+        }
+
+        // The card's own branch in the flowchart.
+        if (card && this.kbFindNode) {
+            const cn = this.kbFindNode(card.id);
+            if (cn) { L.push('## This card\'s branch in the flowchart'); L.push(...this.aiOutline(cn)); L.push(''); }
+        }
+
+        // Every flowchart.
+        L.push('## All flowcharts (every node)');
+        (this.flowchartList || []).forEach((f, i) => {
+            const live = i === this.currentSlotIndex;
+            let tree = live ? this.rootData : null;
+            if (!tree) { try { tree = JSON.parse(f.data || '{}').tree; } catch (e) { tree = null; } }
+            L.push('');
+            L.push(`### ${clean(f.title) || `Flowchart ${i + 1}`}${live ? ' (open)' : ''}`);
+            const lines = tree ? this.aiOutline(tree) : [];
+            L.push(...(lines.length ? lines : ['_(empty)_']));
+        });
+        if (!(this.flowchartList || []).length) L.push(...this.aiOutline(this.rootData));
+        L.push('');
+
+        // How to answer.
+        const ex = cm ? {
+            version: 1, scope: 'card', card: cm.card,
+            summary: 'One or two lines on what these changes are for.',
+            actions: [
+                { type: 'add_checklist_item', text: 'New option to explore', bullets: ['A first idea under it'] },
+                { type: 'add_bullets', item: 'Existing checklist item text or id', bullets: ['Another idea'] },
+                { type: 'add_idea', criterion: 'Criterion name or id (omit for every criterion)', text: 'An idea' },
+                { type: 'add_local_criterion', name: 'A criterion just for this card' },
+                { type: 'add_global_criterion', name: 'A criterion for every card' },
+                { type: 'set_score', item: 'Checklist item text or id', criterion: 'Criterion name or id', score: 1 },
+                { type: 'set_weight', criterion: 'Criterion name or id', weight: 2 },
+                { type: 'add_node', parent: 'Exact name of a node in this card\'s branch', name: 'New child node' }
+            ]
+        } : {
+            version: 1, scope: 'flowchart',
+            summary: 'One or two lines on what these changes are for.',
+            actions: [
+                { type: 'add_global_criterion', name: 'A new criterion' },
+                { type: 'add_idea', criterion: 'Criterion name or id', text: 'An idea (a text box in that morph row)' },
+                { type: 'set_score', idea: 'Idea text or id', criterion: 'Criterion name or id', score: 1 },
+                { type: 'set_weight', criterion: 'Criterion name or id', weight: 2 },
+                { type: 'add_node', parent: 'Exact name of a node', name: 'New child node' }
+            ]
+        };
+        L.push('## How to reply');
+        L.push('Answer in plain language first. Then, if you suggest changes I can load back into the tool, end with **one** fenced code block whose language is `flowchart-import`, holding JSON like this (use only the action types shown; names must match the export exactly, or use the ids):');
+        L.push('');
+        L.push('```flowchart-import');
+        L.push(JSON.stringify(ex, null, 2));
+        L.push('```');
+        return L.join('\n');
+    };
+
+    const modal = (titleText) => {
+        document.querySelectorAll('.ai-x-back').forEach(m => m.remove());
+        const back = el('div', { class: 'ib-modal-back ai-x-back' });
+        const box = el('div', { class: 'ib-modal ai-x' });
+        const close = () => back.remove();
+        box.append(el('div', { class: 'ib-modal-head' }, el('b', { text: titleText }), el('button', { class: 'ib-btn', type: 'button', text: '✕', title: 'Close', onclick: close })));
+        back.append(box);
+        back.addEventListener('pointerdown', (e) => { if (e.target === back) close(); });
+        document.body.append(back);
+        return { box, close };
+    };
+
+    proto.aiExport = function () {
+        const text = this.aiExportText();
+        const { box, close } = modal('🤖 Export to AI');
+        const ta = el('textarea', { class: 'ai-x-text', readonly: 'readonly' });
+        ta.value = text;
+        const note = el('div', { class: 'ai-x-note', text: 'Paste this into a Claude session. Its reply can come back in with 📥 Import from AI. Pictures aren\'t included, only that they are there.' });
+        const copy = el('button', { class: 'ib-btn ib-primary', type: 'button', text: '📋 Copy' });
+        copy.addEventListener('click', async () => {
+            try { await navigator.clipboard.writeText(text); copy.textContent = '✓ Copied'; } catch (e) { ta.select(); document.execCommand('copy'); copy.textContent = '✓ Copied'; }
+        });
+        const dl = el('button', { class: 'ib-btn', type: 'button', text: '⬇ Download .md' });
+        dl.addEventListener('click', () => {
+            const a = el('a', { href: URL.createObjectURL(new Blob([text], { type: 'text/markdown' })), download: 'flowchart-for-ai.md' });
+            document.body.append(a); a.click(); a.remove();
+        });
+        box.append(note, ta, el('div', { class: 'ib-modal-foot ai-x-foot' }, dl, copy, el('button', { class: 'ib-btn', type: 'button', text: 'Close', onclick: close })));
+        ta.focus();
+        ta.select();
+    };
+
+    // ----- Import -----
+    // The JSON from a reply: a ```flowchart-import block, else a ```json block
+    // with actions, else the whole text.
+    const parseReply = (text) => {
+        const tries = [];
+        const re = /```([\w-]*)\s*\n([\s\S]*?)```/g;
+        let m;
+        while ((m = re.exec(text))) tries.push({ lang: m[1].toLowerCase(), body: m[2] });
+        const order = tries.filter(t => t.lang === 'flowchart-import').concat(tries.filter(t => t.lang !== 'flowchart-import'), [{ body: text }]);
+        for (const t of order) {
+            try {
+                const j = JSON.parse(t.body.trim());
+                if (j && Array.isArray(j.actions)) return j;
+            } catch (e) { /* next */ }
+        }
+        return null;
+    };
+
+    // What an action will do, in words (and whether it can be done here).
+    proto.aiDescribe = function (a) {
+        const q = s => `"${clean(s)}"`;
+        switch (a && a.type) {
+            case 'add_checklist_item': return `Add checklist item ${q(a.text)}${Array.isArray(a.bullets) && a.bullets.length ? ` with ${a.bullets.length} bullet${a.bullets.length === 1 ? '' : 's'}` : ''}`;
+            case 'add_bullets': return `Add ${(a.bullets || []).length} bullet${(a.bullets || []).length === 1 ? '' : 's'} under ${q(a.item)}: ${(a.bullets || []).map(clean).join('; ')}`;
+            case 'add_idea': return `Add idea ${q(a.text)} under ${a.criterion ? q(a.criterion) : 'every criterion'}`;
+            case 'add_local_criterion': return `Add card-only criterion ${q(a.name)}`;
+            case 'add_global_criterion': return `Add global criterion ${q(a.name)}`;
+            case 'set_score': return `Score ${q(a.item || a.idea)} on ${q(a.criterion)}: ${a.score === null ? 'clear' : a.score}`;
+            case 'set_weight': return `Weight of ${q(a.criterion)}: ×${a.weight}`;
+            case 'add_node': return `Add node ${q(a.name)} under ${q(a.parent)}`;
+            default: return `Unknown change "${a && a.type}" (skipped)`;
+        }
+    };
+
+    proto.aiImport = function () {
+        const { box, close } = modal('📥 Import from AI');
+        const ta = el('textarea', { class: 'ai-x-text', placeholder: 'Paste Claude\'s whole reply here (it ends with a flowchart-import block)' });
+        const list = el('div', { class: 'ai-x-list' });
+        const foot = el('div', { class: 'ib-modal-foot ai-x-foot' });
+        let parsed = null;
+        let ticks = [];
+        const read = () => {
+            list.textContent = '';
+            foot.textContent = '';
+            parsed = parseReply(ta.value || '');
+            if (!parsed) {
+                list.append(el('div', { class: 'ai-x-note', text: ta.value.trim() ? 'No flowchart-import block found in that text.' : '' }));
+                foot.append(el('button', { class: 'ib-btn', type: 'button', text: 'Close', onclick: close }));
+                return;
+            }
+            const cm = this.vmCardMode();
+            if (parsed.scope === 'card' && (!cm || (parsed.card && parsed.card !== cm.card))) {
+                list.append(el('div', { class: 'ai-x-warn', text: 'These changes are for a Kanban card\'s matrix - open that card\'s morph matrix first, then import.' }));
+            } else if (parsed.scope === 'flowchart' && cm) {
+                list.append(el('div', { class: 'ai-x-warn', text: 'These changes are for the flowchart\'s own matrix - open it (not a card\'s) first, then import.' }));
+            }
+            if (parsed.summary) list.append(el('div', { class: 'ai-x-note', text: String(parsed.summary) }));
+            ticks = parsed.actions.map((a) => {
+                const cb = el('input', { type: 'checkbox' });
+                cb.checked = true;
+                list.append(el('label', { class: 'ai-x-row' }, cb, el('span', { text: this.aiDescribe(a) })));
+                return cb;
+            });
+            const apply = el('button', { class: 'ib-btn ib-primary', type: 'button', text: `Apply ticked (${parsed.actions.length})` });
+            const count = () => { apply.textContent = `Apply ticked (${ticks.filter(t => t.checked).length})`; };
+            ticks.forEach(t => t.addEventListener('change', count));
+            apply.addEventListener('click', () => {
+                const chosen = parsed.actions.filter((a, i) => ticks[i].checked);
+                const res = this.aiApply(parsed, chosen);
+                close();
+                this.showNotification(res.failed.length ? `Applied ${res.done} change${res.done === 1 ? '' : 's'}; ${res.failed.length} couldn't be: ${res.failed.slice(0, 3).join('; ')}${res.failed.length > 3 ? '…' : ''}` : `Applied ${res.done} change${res.done === 1 ? '' : 's'} from the AI.`);
+            });
+            foot.append(el('button', { class: 'ib-btn', type: 'button', text: 'Cancel', onclick: close }), apply);
+        };
+        ta.addEventListener('input', read);
+        box.append(el('div', { class: 'ai-x-note', text: 'Paste the reply; each change it suggests is listed below - untick any you don\'t want.' }), ta, list, foot);
+        foot.append(el('button', { class: 'ib-btn', type: 'button', text: 'Close', onclick: close }));
+        ta.focus();
+    };
+
+    // Makes the changes. Returns { done, failed: [why] }.
+    proto.aiApply = function (data, actions) {
+        const cm = this.vmCardMode();
+        if ((data.scope === 'card' && (!cm || (data.card && data.card !== cm.card))) || (data.scope === 'flowchart' && cm)) return { done: 0, failed: ['open the matrix these changes are for first'] };
+        const vm = this.vmEnsure();
+        if (typeof this.pushUndo === 'function') this.pushUndo();
+        this.ibBefore('morph');
+        const failed = [];
+        let done = 0;
+        let kbDirty = false;
+        let flowDirty = false;
+        const card = cm ? this.kbCard(cm.card) : null;
+        const crits = () => (cm ? this.vmCardCrits(cm) : (this.vmCrits() || []));
+        const findCrit = s => crits().find(c => c.id === s) || crits().find(c => key(c.name) === key(s));
+        const findItem = s => card && ((card.checklist || []).find(i => i.id === s) || (card.checklist || []).find(i => key(i.text) === key(s)));
+        const findIdea = s => vm.items.find(i => i.id === s) || vm.items.find(i => !i.combo && i.type === 'note' && key(i.text) === key(s)) || (vm.combos || []).find(c => c.id === s || key(c.name) === key(s));
+        const bulletsHtml = list => (list && list.length ? `<ul>${list.map(b => `<li>${String(b).replace(/[&<>]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[ch])}</li>`).join('')}</ul>` : '');
+        const insertKid = (parent, node) => {
+            const kids = parent.children || (parent.children = []);
+            let at = kids.length;
+            while (at > 0 && kids[at - 1] && this.isPlaceholderNodeData(kids[at - 1])) at--;
+            kids.splice(at, 0, node);
+        };
+        const fail = (a, why) => failed.push(`${this.aiDescribe(a)} - ${why}`);
+        actions.forEach((a) => {
+            try {
+                switch (a.type) {
+                    case 'add_checklist_item': {
+                        if (!card) { fail(a, 'not a card'); return; }
+                        if (!clean(a.text)) { fail(a, 'no text'); return; }
+                        if (findItem(a.text)) { fail(a, 'already there'); return; }
+                        card.checklist.push({ id: uid('ck'), text: clean(a.text), done: false, note: bulletsHtml(a.bullets) });
+                        kbDirty = true; done++; return;
+                    }
+                    case 'add_bullets': {
+                        const it = findItem(a.item);
+                        if (!it) { fail(a, 'no such checklist item'); return; }
+                        const add = bulletsHtml((a.bullets || []).map(clean).filter(Boolean));
+                        if (!add) { fail(a, 'no bullets'); return; }
+                        const doc = new DOMParser().parseFromString(`<body>${it.note || ''}</body>`, 'text/html');
+                        const ul = Array.from(doc.body.children).filter(x => x.tagName === 'UL' || x.tagName === 'OL').pop();
+                        const fresh = new DOMParser().parseFromString(add, 'text/html').body.firstChild;
+                        if (ul) Array.from(fresh.children).forEach(li => ul.append(li)); else doc.body.append(fresh);
+                        it.note = doc.body.innerHTML;
+                        kbDirty = true; done++; return;
+                    }
+                    case 'add_idea': {
+                        const text = clean(a.text);
+                        if (!text) { fail(a, 'no text'); return; }
+                        if (cm) {
+                            const cardNode = this.kbFindNode(cm.card);
+                            const g = cardNode && this.kbCardCritGroup(cardNode);
+                            if (!g) { fail(a, 'no criteria yet'); return; }
+                            const targets = (g.children || []).filter(x => x && (x._cardCrit || x._cardCritL) && (!a.criterion || x._cardCrit === a.criterion || x._cardCritL === a.criterion || key(x.name) === key(a.criterion)));
+                            if (!targets.length) { fail(a, 'no such criterion'); return; }
+                            targets.forEach((x) => { if (!(x.children || []).some(y => y && key(y.name) === key(text))) insertKid(x, { name: text }); });
+                            flowDirty = true; done++; return;
+                        }
+                        const c = findCrit(a.criterion);
+                        if (!c) { fail(a, 'no such criterion'); return; }
+                        this._vmTarget = c.id;
+                        const w = Math.max(200, Math.min(420, Math.round(Math.sqrt(text.length) * 34)));
+                        this.morphAddItems([{ id: uid('it'), type: 'note', text, color: '#ffffff', w, h: Math.round(w * 0.75), x: 0, y: 0 }]);
+                        done++; return;
+                    }
+                    case 'add_local_criterion': {
+                        if (!cm) { fail(a, 'not a card'); return; }
+                        const name = clean(a.name);
+                        const cardNode = this.kbFindNode(cm.card);
+                        const g = cardNode && this.kbCardCritGroup(cardNode);
+                        if (!g) { fail(a, 'add a global criterion first'); return; }
+                        if (!name || findCrit(name)) { fail(a, name ? 'already there' : 'no name'); return; }
+                        insertKid(g, { name, _cardCritL: uid('lc'), color: '#0c66e4', children: [] });
+                        flowDirty = true; done++; return;
+                    }
+                    case 'add_global_criterion': {
+                        const name = clean(a.name);
+                        if (!name || (this.criteria || []).some(c => key(c.name) === key(name))) { fail(a, name ? 'already there' : 'no name'); return; }
+                        if (!Array.isArray(this.criteria)) this.criteria = [];
+                        this.criteria.push({ id: uid('cr'), name });
+                        if (typeof this.vmRowAdd === 'function') this.vmRowAdd(this.criteria[this.criteria.length - 1].id);
+                        try { this.syncPughCriteria(); } catch (e) { /* synced next time */ }
+                        flowDirty = true; done++; return;
+                    }
+                    case 'set_score': {
+                        const c = findCrit(a.criterion);
+                        if (!c) { fail(a, 'no such criterion'); return; }
+                        const n = a.score === null || a.score === '' ? null : Number(a.score);
+                        if (n !== null && !Number.isFinite(n)) { fail(a, 'score isn\'t a number'); return; }
+                        if (cm) {
+                            const it = findItem(a.item || a.idea);
+                            if (!it) { fail(a, 'no such checklist item'); return; }
+                            const all = Object.assign({}, cm.cardScores);
+                            const one = Object.assign({}, all[it.id]);
+                            if (n === null) delete one[c.id]; else one[c.id] = n;
+                            if (Object.keys(one).length) all[it.id] = one; else delete all[it.id];
+                            if (Object.keys(all).length) cm.cardScores = all; else delete cm.cardScores;
+                        } else {
+                            const it = findIdea(a.idea || a.item);
+                            if (!it) { fail(a, 'no such idea'); return; }
+                            const sc = Object.assign({}, it.scores);
+                            if (n === null) delete sc[c.id]; else sc[c.id] = n;
+                            if (Object.keys(sc).length) it.scores = sc; else delete it.scores;
+                        }
+                        done++; return;
+                    }
+                    case 'set_weight': {
+                        const c = findCrit(a.criterion);
+                        const n = Number(a.weight);
+                        if (!c) { fail(a, 'no such criterion'); return; }
+                        if (!Number.isFinite(n) || n < 0) { fail(a, 'weight must be 0 or more'); return; }
+                        const ws = Object.assign({}, vm.weights);
+                        if (n === 1) delete ws[c.id]; else ws[c.id] = n;
+                        if (Object.keys(ws).length) vm.weights = ws; else delete vm.weights;
+                        done++; return;
+                    }
+                    case 'add_node': {
+                        const name = clean(a.name);
+                        if (!name) { fail(a, 'no name'); return; }
+                        const root = cm ? this.kbFindNode(cm.card) : this.rootData;
+                        let hit = null;
+                        const walk = (n) => { if (hit || !n || typeof n !== 'object') return; if (key(n.name) === key(a.parent) && !this.isPlaceholderNodeData(n)) { hit = n; return; } kidsOf(n).forEach(walk); };
+                        walk(root);
+                        if (!hit) { fail(a, 'no node with that name'); return; }
+                        insertKid(hit, { name });
+                        flowDirty = true; done++; return;
+                    }
+                    default: fail(a, 'unknown change');
+                }
+            } catch (e) {
+                console.error('Import from AI:', e);
+                fail(a, 'error');
+            }
+        });
+        if (kbDirty) this.kanbanChanged();
+        if (flowDirty || kbDirty) { this.renderFlowchart(this.rootData); this.autosave(); }
+        if (typeof this.vmReorder === 'function' && !cm) this.vmReorder();
+        this.ibChanged();
+        this.renderMorphView();
+        return { done, failed };
+    };
+
+    const css = document.createElement('style');
+    css.textContent = `
+.ai-x { width: min(820px, 94vw); }
+.ai-x-text { margin: 0 14px; min-height: 240px; max-height: 50vh; resize: vertical; font: 13px/1.45 ui-monospace, Consolas, monospace; padding: 10px; border: 1px solid var(--ib-line); border-radius: 8px; background: var(--ib-surface-2, transparent); color: var(--ib-text); }
+.ai-x-note { margin: 0 14px 10px; font-size: 14px; color: var(--ib-sub); }
+.ai-x-warn { margin: 8px 14px; padding: 8px 10px; border-radius: 8px; background: rgba(231, 84, 128, 0.15); color: var(--ib-text); font-size: 14px; }
+.ai-x-list { overflow: auto; max-height: 34vh; padding: 8px 0; }
+.ai-x-row { display: flex; gap: 10px; align-items: flex-start; margin: 0 14px; padding: 6px 4px; font-size: 14px; border-bottom: 1px solid var(--ib-line); cursor: pointer; }
+.ai-x-row input { margin-top: 3px; }
+.ai-x-foot { gap: 8px; }
+`;
+    document.head.appendChild(css);
+})();

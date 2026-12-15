@@ -82,6 +82,8 @@
     // The Pugh matrix's box: over the title and weights it starts just above
     // the title; over the ideas, at the top (so it steps up where they start).
     // Its shadow is left on the sides and bottom.
+    // An assumption (its name starts "Assumption: ") is pink, as in the flowchart.
+    const isAssump = name => /^(?:[^\p{L}\p{N}]+\s*)?Assumption: /u.test(String(name || ''));
     const pughCrop = (n, ix, w, h) => {
         const t = PUGH_HEAD - 60;
         n.style.clipPath = `polygon(-24px ${t}px, ${ix}px ${t}px, ${ix}px 0, ${w + 24}px 0, ${w + 24}px ${h + 24}px, -24px ${h + 24}px)`;
@@ -1936,6 +1938,12 @@
                     this.renderMorphView();
                 }, 'ib-danger');
             }
+            // The whole matrix (and the flowcharts) out to a Claude session, and its reply back in (aiexchange.js).
+            if (typeof this.aiExport === 'function') {
+                bar.append(el('span', { class: 'ib-sep' }));
+                B('🤖 Export to AI', 'Everything here (and every flowchart\'s nodes) as text to paste into a Claude session', () => this.aiExport());
+                B('📥 Import from AI', 'Paste Claude\'s reply: pick which of its suggested changes to make', () => this.aiImport());
+            }
             bar.append(el('span', { class: 'ib-sep' }));
             this.ibZoomButtons(bar, this._ibMorphCv);
             if (this._ibMorphCv) bar.append(this.ibSelBar(this._ibMorphCv));
@@ -1967,6 +1975,11 @@
                         if (app._vmPick.has(it.id)) node.classList.add('ib-pick');
                         const c = app._vmCombo && app.vmorph && app.vmorph.combos.find(x => x.id === app._vmCombo);
                         if (c && c.picks.includes(it.id)) node.classList.add('ib-combo-hl');
+                        // ✕ at the top right (while the mouse is over it): delete it.
+                        const del = el('button', { class: 'ib-delbtn ib-ui', type: 'button', text: '✕', title: 'Delete' });
+                        del.addEventListener('pointerdown', e => e.stopPropagation());
+                        del.addEventListener('click', (e) => { e.stopPropagation(); const cv = app._ibMorphCv; if (!cv) return; cv.select([it.id]); app.ibDelete(cv); app.renderMorphView(); });
+                        node.append(del);
                         // On hover: this picture on the board, in its criterion's border.
                         if (it.type === 'img' && !it.combo && (app.criteria || []).some(q => q.id === it.crit)) {
                             const brd = el('button', { class: 'ib-brdbtn ib-ui', type: 'button', text: '🖼 Board', title: 'Show it on the idea board' });
@@ -3010,7 +3023,7 @@
                 const rank = button(el('button', { class: 'ib-btn ib-rowadd ib-pugh-rank ib-ui', type: 'button', text: '🏆 Rank', title: `Compare the checklist items two at a time on "${c.name}"` }));
                 rank.addEventListener('click', (e) => { e.stopPropagation(); this.vmRankMenu(e, c.id); });
                 if (items.length < 2) { rank.disabled = true; rank.title = 'Needs at least two checklist items'; }
-                const label = box(`ib-rowlabel${c.local ? ' ib-pugh-local' : ''}`, 0, y, LABEL_W, PUGH_ROW, el('span', { text: c.name || '(no name)' }), el('div', { class: 'ib-pugh-tools' }, rank));
+                const label = box(`ib-rowlabel${c.local ? ' ib-pugh-local' : ''}${isAssump(c.name) ? ' assump' : ''}`, 0, y, LABEL_W, PUGH_ROW, el('span', { text: c.name || '(no name)' }), el('div', { class: 'ib-pugh-tools' }, rank));
                 if (c.local) label.title = 'This card\'s own criterion';
                 frame.append(label);
                 frame.append(box('ib-pugh-wtcell', LABEL_W, y, PUGH_WT, PUGH_ROW, weigh));
@@ -3135,7 +3148,7 @@
                     this.vmSetWeight(c.id, n);
                 });
                 frame.append(box('ib-row', 0, y, TW, PUGH_ROW));
-                frame.append(box('ib-rowlabel', 0, y, LABEL_W, PUGH_ROW, el('span', { text: c.name || '(no name)' }), el('div', { class: 'ib-pugh-tools' }, rank, addCrit)));
+                frame.append(box(`ib-rowlabel${isAssump(c.name) ? ' assump' : ''}`, 0, y, LABEL_W, PUGH_ROW, el('span', { text: c.name || '(no name)' }), el('div', { class: 'ib-pugh-tools' }, rank, addCrit)));
                 frame.append(box('ib-pugh-wtcell', LABEL_W, y, PUGH_WT, PUGH_ROW, weigh));
                 ideas.forEach((it, k) => {
                     const x = IX + k * PUGH_COL;
@@ -3549,7 +3562,7 @@
                 layer.append(band);
                 const IND = r.sub ? 36 : 0; // a sub-row starts further in, under its criterion
                 const nIdeas = folded ? (vm ? vm.items.filter(it => !it.combo && this.vmRowIndex(it) === i).length : 0) : 0;
-                const lab = el('div', { class: `ib-rowlabel${r.loose ? ' loose' : ''}${folded ? ' folded' : ''}`, style: `left:${IND}px;top:${y}px;width:${LABEL_W - IND}px;height:${RH}px` }, el('span', { text: r.name || '(no name)' }), folded ? el('small', { class: 'ib-foldcount', text: `${nIdeas} idea${nIdeas === 1 ? '' : 's'} folded` }) : null);
+                const lab = el('div', { class: `ib-rowlabel${r.loose ? ' loose' : ''}${folded ? ' folded' : ''}${isAssump(r.name) ? ' assump' : ''}`, style: `left:${IND}px;top:${y}px;width:${LABEL_W - IND}px;height:${RH}px` }, el('span', { text: r.name || '(no name)' }), folded ? el('small', { class: 'ib-foldcount', text: `${nIdeas} idea${nIdeas === 1 ? '' : 's'} folded` }) : null);
                 // Fold / unfold the row (a thin strip, its ideas hidden).
                 const foldB = el('button', { class: 'ib-btn ib-rowadd', type: 'button', text: folded ? '▾ Unfold' : '▴ Fold', title: folded ? `Show "${r.name}" again` : `Fold "${r.name}" to a thin strip (its ideas hidden)` });
                 foldB.addEventListener('click', (e) => { e.stopPropagation(); this.vmToggleRowFold(r.id); });
