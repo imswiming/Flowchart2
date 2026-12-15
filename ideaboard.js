@@ -2535,6 +2535,43 @@
             }
             this.vmCardPull();
         },
+        // 🖼 on a Pugh column: a picture for the option. A card's option (a
+        // checklist item) keeps it on its flowchart node - so the flowchart, the
+        // card's pictures, the Pugh heading and the ranking all show it; an idea
+        // of the morph matrix on itself, written back to its node.
+        vmOptionPicBtn(id) {
+            const cm = this.vmCardMode();
+            let has;
+            let it = null;
+            if (cm) { const r = this.vmCardRows(cm).find(x => x.item.id === id); if (!r || !r.node) return null; has = !!r.node._nodePhotoUrl; } else {
+                it = (this.vmorph.items || []).find(x => x.id === id);
+                if (!it || it.type !== 'note') return null;
+                has = !!it.pic;
+            }
+            const b = el('button', { class: 'ib-btn ib-ui', type: 'button', text: has ? '🖼' : '＋🖼', title: has ? 'Change its picture (Shift + click: take it off)' : 'Add a picture' });
+            b.addEventListener('pointerdown', e => e.stopPropagation());
+            b.addEventListener('click', async (e) => {
+                e.stopPropagation();
+                const off = e.shiftKey && has;
+                let src = null;
+                if (!off) {
+                    const got = await this.ibImagesFrom(await pickFiles(false));
+                    if (!got.length) return;
+                    src = got[0].src;
+                }
+                if (it) {
+                    if (off) { this.ibBefore('morph'); delete it.pic; this.vmCritWriteBack(it); this.ibChanged(); this.renderIdeaView(); } else this.ibSetPic(it, src);
+                    return;
+                }
+                const r = this.vmCardRows(this.vmCardMode()).find(x => x.item.id === id);
+                if (!r || !r.node) return;
+                if (typeof this.pushUndo === 'function') this.pushUndo();
+                if (off) { delete r.node._nodePhotoUrl; delete r.node._nodePhotoIsDrawing; } else { r.node._nodePhotoUrl = src; delete r.node._nodePhotoIsDrawing; }
+                this.autosave();
+                this.renderMorphView();
+            });
+            return b;
+        },
         // A picture above a text box's text.
         async ibAddPic(it) {
             const f = await pickFiles(false);
@@ -3357,7 +3394,8 @@
             const sel = this.vmRankSel();
             items.forEach((it, k) => {
                 // A click on the item selects it (🏆 Rank → "Rank selection" compares those).
-                const th = button(this.vmThumb({ type: 'note', text: it.text }, 'ib-th-idea ib-th-pick'));
+                const rowOf = this.vmCardRows(m).find(x => x.item.id === it.id);
+                const th = button(this.vmThumb({ type: 'note', text: it.text, pic: rowOf && rowOf.node && rowOf.node._nodePhotoUrl }, 'ib-th-idea ib-th-pick'));
                 th.title = sel.has(it.id) ? 'Selected for ranking - click to leave it out' : 'Click to select for ranking (🏆 Rank → Rank selection)';
                 th.addEventListener('click', (e) => {
                     e.stopPropagation();
@@ -3368,7 +3406,7 @@
                 const f = button(el('button', { class: 'ib-btn ib-ui', type: 'button', text: '⇥ Fold', title: 'Fold this column away (not ranked while folded)' }));
                 f.addEventListener('click', (e) => { e.stopPropagation(); setFold([it.id], true); });
                 const tags = el('div', { class: 'ib-pugh-coltags' }, this.vmFailsGate(it.id, m) ? el('span', { class: 'ib-tag-fail', text: '✗ fails a check' }) : null);
-                head.append(box(`ib-pugh-fold col ib-pugh-hovfold${sel.has(it.id) ? ' ib-pugh-selcol' : ''}${m.datum === it.id ? ' ib-datum-on' : ''}`, IX + k * PUGH_COL, 0, PUGH_COL, PUGH_HEAD, el('div', { class: 'ib-pugh-colbtns' }, f, this.vmDatumBtn(it.id)), th, tags));
+                head.append(box(`ib-pugh-fold col ib-pugh-hovfold${sel.has(it.id) ? ' ib-pugh-selcol' : ''}${m.datum === it.id ? ' ib-datum-on' : ''}`, IX + k * PUGH_COL, 0, PUGH_COL, PUGH_HEAD, el('div', { class: 'ib-pugh-colbtns' }, f, this.vmOptionPicBtn(it.id), this.vmDatumBtn(it.id)), th, tags));
             });
             if (foldedItems.length) {
                 const all = button(el('button', { class: 'ib-btn ib-ui', type: 'button', text: `Unfold all (${foldedItems.length})`, title: 'Bring every folded column back' }));
@@ -3521,7 +3559,7 @@
                 th.title = `${sel.has(it.id) ? 'Selected for ranking - click to leave it out' : 'Click to select for ranking (🏆 Rank → Rank selection)'}${it.picks ? '' : ' · double-click: picture, drawing or text'} · ${this._vmComboMode ? 'click to pick it for the combination' : 'Shift + click to pick it for a combination'}`;
                 const isDatum = this.vmorph.datum === it.id;
                 const tags = el('div', { class: 'ib-pugh-coltags' }, this.vmFailsGate(it.id) ? el('span', { class: 'ib-tag-fail', text: '✗ fails a check' }) : null);
-                const colBox = overCol(box(`ib-pugh-fold col${sel.has(it.id) ? ' ib-pugh-selcol' : ''}${isDatum ? ' ib-datum-on' : ''}`, IX + k * PUGH_COL, 0, PUGH_COL, PUGH_HEAD, el('div', { class: 'ib-pugh-colbtns' }, f, this.vmDatumBtn(it.id)), th, tags), k);
+                const colBox = overCol(box(`ib-pugh-fold col${sel.has(it.id) ? ' ib-pugh-selcol' : ''}${isDatum ? ' ib-datum-on' : ''}`, IX + k * PUGH_COL, 0, PUGH_COL, PUGH_HEAD, el('div', { class: 'ib-pugh-colbtns' }, f, it.picks ? null : this.vmOptionPicBtn(it.id), this.vmDatumBtn(it.id)), th, tags), k);
                 head.append(colBox);
             });
             frame.append(head);
@@ -4091,7 +4129,32 @@
             const name = (id) => { const c = cols.find(it => it.id === id); return c ? (c.text || c.name || 'Option') : 'Option'; };
             // Read as a sentence: <compared> is [worse | same | better] than <baseline>.
             const wrap = el('div', { class: 'ib-rank-trees', style: `left:${x}px;top:${y}px` });
-            const tree = ([k, label]) => el('div', { class: `ib-rank-tree ${k}` }, el('div', { class: 'ib-rank-treehead' }, el('span', { class: 'ib-rank-coltag', text: label }), el('b', { text: name(hl[k]) })), this.vmTreeEl(this.vmOptionNodes(hl[k])));
+            const picOf = (id) => {
+                const ns = this.vmOptionNodes(id);
+                const src = ns.length === 1 && ns[0]._nodePhotoUrl ? ns[0]._nodePhotoUrl : '';
+                return src ? el('img', { class: 'ib-rank-optpic', src: this.ibSrc(src), alt: '', draggable: 'false' }) : null;
+            };
+            // Cards (each option's node tree) or thumbnails (its picture and name,
+            // as at the top of the Pugh matrix): the user's pick, kept.
+            const thumbs = localStorage.getItem('flowchart-rank-view') === 'thumbs';
+            const thumbOf = (id) => {
+                const cm = this.vmCardMode();
+                if (cm) {
+                    const ns = this.vmOptionNodes(id);
+                    return this.vmThumb({ type: 'note', text: name(id), pic: ns.length === 1 ? ns[0]._nodePhotoUrl : '' }, 'ib-rank-thumb');
+                }
+                const it = (this.vmorph.items || []).find(x => x.id === id) || (this.vmorph.combos || []).find(x => x.id === id);
+                return it ? this.vmThumb(it, 'ib-rank-thumb') : el('div', { text: name(id) });
+            };
+            const tree = ([k, label]) => thumbs
+                ? el('div', { class: `ib-rank-tree ib-rank-thumbcard ${k}` }, el('div', { class: 'ib-rank-treehead' }, el('span', { class: 'ib-rank-coltag', text: label })), thumbOf(hl[k]))
+                : el('div', { class: `ib-rank-tree ${k}` }, el('div', { class: 'ib-rank-treehead' }, el('span', { class: 'ib-rank-coltag', text: label }), el('b', { text: name(hl[k]) })), picOf(hl[k]), this.vmTreeEl(this.vmOptionNodes(hl[k])));
+            const viewBtn = (v, text) => {
+                const b = el('button', { class: `ib-btn ib-ui${(v === 'thumbs') === thumbs ? ' ib-on' : ''}`, type: 'button', text, title: v === 'thumbs' ? 'Compare their pictures' : 'Compare their node trees' });
+                b.addEventListener('click', (e) => { e.stopPropagation(); localStorage.setItem('flowchart-rank-view', v); this.renderMorphView(); });
+                return b;
+            };
+            const viewTgl = el('div', { class: 'ib-rank-viewtgl' }, viewBtn('cards', '☰ Cards'), viewBtn('thumbs', '▦ Thumbnails'));
             const btn = (text, a, cls, title) => { const b = el('button', { class: `ib-btn ib-ui ${cls}`, type: 'button', text, title }); b.addEventListener('click', (e) => { e.stopPropagation(); if (this._vmRank && this._vmRank.answer) this._vmRank.answer(a); }); return b; };
             const cr = crits.find(c => c.id === hl.crit) || {};
             // <compared>  is [worse | same | better] than  <baseline>  for <criterion>
@@ -4101,7 +4164,7 @@
                     btn('− Worse', '-', 'ib-rank-worse', 'Worse (left arrow)'), btn('S Same', 'S', '', 'Same (down arrow)'), btn('+ Better', '+', 'ib-rank-better', 'Better (right arrow)'),
                     el('span', { class: 'ib-rank-is', text: 'than' })));
             const wrt = el('div', { class: 'ib-rank-treemid ib-rank-wrtline' }, el('div', { class: 'ib-rank-treeline' }, el('span', { class: 'ib-rank-is', text: 'for' }), el('b', { class: `ib-rank-wrtname${cr.local ? ' local' : ''}`, text: cr.name || '' })));
-            wrap.append(el('div', { class: 'ib-rank-treerow' }, tree(sides[1]), line, tree(sides[0]), wrt));
+            wrap.append(el('div', { class: 'ib-rank-treerow' }, viewTgl, tree(sides[1]), line, tree(sides[0]), wrt));
             wrap.querySelectorAll('button').forEach(b => b.addEventListener('pointerdown', e => e.stopPropagation()));
             layer.append(wrap);
         },
