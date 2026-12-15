@@ -14,7 +14,7 @@
 // Only this site's own files are touched - cloud sync calls and anything else
 // go straight to the network.
 
-const CACHE_NAME = 'flowchart-v176';
+const CACHE_NAME = 'flowchart-v177';
 
 const IMMUTABLE = [
     'd3.v7.min.js',

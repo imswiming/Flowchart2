@@ -345,7 +345,7 @@ body.ib-ranking #reflection-panel { display: none !important; }
 .ib-pugh-wtcell { border-right: 2px solid var(--ib-line); background: color-mix(in srgb, var(--ib-surface-2) 40%, var(--ib-surface)); }
 .ib-pugh-wt { min-width: 52px; height: 40px; padding: 0 8px; border: 1px solid var(--ib-line); border-radius: 8px; background: var(--ib-surface); color: var(--ib-text); font: inherit; font-size: 20px; font-weight: 600; cursor: pointer; }
 .ib-pugh-wt:hover { border-color: var(--ib-sel); color: var(--ib-sel); }
-.ib-pugh-wt.ib-on { background: var(--ib-text); color: var(--ib-surface); }
+.ib-pugh-wt.ib-on { background: color-mix(in srgb, var(--ib-accent) 16%, var(--ib-surface)); border-color: color-mix(in srgb, var(--ib-accent) 55%, var(--ib-line)); color: var(--ib-text); font-weight: 700; }
 /* Rank: only while the mouse is over its criterion (always on touch screens) */
 .ib-pugh-rank { opacity: 0; transition: opacity 0.12s; }
 .ib-pugh .ib-rowlabel:hover .ib-pugh-rank, .ib-pugh-rank:focus-visible { opacity: 1; }
@@ -489,3 +489,5 @@ body.ib-ranking #reflection-panel { display: none !important; }
 .ib-tree-li.assump > span { color: #c0397a; }
 .ib-tree-pic { display: block; max-width: 140px; max-height: 100px; margin: 4px 0; border-radius: 6px; }
 .ib-tree-none { color: var(--ib-sub); font-style: italic; }
+.ib-btn.ib-gate-tgl.ib-on, .ib-btn.ib-datum-tgl.ib-on { background: color-mix(in srgb, var(--ib-accent) 16%, var(--ib-surface)); border-color: color-mix(in srgb, var(--ib-accent) 55%, var(--ib-line)); color: var(--ib-text); }
+.ib-score.neg { background: #d64545; border-color: #d64545; color: #fff; }
