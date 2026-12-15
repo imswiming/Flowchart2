@@ -117,7 +117,8 @@
     // The bottom: the columns end with the last criterion (yb); only the labels'
     // part (lx wide) goes on down, round the ＋ criterion button.
     const pughCrop = (n, ix, w, h, yb, lx) => {
-        const t = PUGH_HEAD - 60;
+        // (The title and "Weight" above the criteria sit on the canvas.)
+        const t = PUGH_HEAD;
         const R = 12;
         const m = 24;
         const bottom = yb !== undefined && yb + R < h
@@ -2132,6 +2133,7 @@
                         if (app.vmOnCombos(p)) {
                             const c = app.vmComboAt(p);
                             app._vmCombo = c ? c.id : null;
+                            app._vmTarget = null;
                         } else {
                             const rows = app.vmRows();
                             const r = rows[clamp(app.vmRowAtY(p.y), 0, Math.max(0, rows.length - 1))];
@@ -2142,7 +2144,11 @@
                         app.renderMorphBar();
                     },
                     dblBg: p => app.morphRenameAt(p),
-                    onSel: () => app.renderMorphBar(),
+                    onSel: () => {
+                        const cv = app._ibMorphCv;
+                        if (cv && cv.sel && cv.sel.size && app.vmClearPughPick()) app.renderMorphView();
+                        app.renderMorphBar();
+                    },
                     contextMenu: (e, p) => app.ibInsertMenu(e, p),
                     onView: (v) => { const z = view.querySelector('.ib-zoom'); if (z) z.textContent = `${Math.round(v.k * 100)}%`; }
                 });
@@ -3180,6 +3186,7 @@
                 th.addEventListener('click', (e) => {
                     e.stopPropagation();
                     if (sel.has(it.id)) sel.delete(it.id); else sel.add(it.id);
+                    this.vmClearMorphPick();
                     this.renderMorphView();
                 });
                 const f = button(el('button', { class: 'ib-btn ib-ui', type: 'button', text: '⇥ Fold', title: 'Fold this column away (not ranked while folded)' }));
@@ -3230,7 +3237,7 @@
             // Folded columns: thin strips, a click brings one back.
             foldedItems.forEach((it, k) => {
                 const f = button(el('button', { class: 'ib-pugh-strip ib-ui', type: 'button', title: 'Folded (not ranked) - click to unfold' }, el('span', { text: it.text })));
-                f.style.cssText = `left:${IX + items.length * PUGH_COL + k * PUGH_FOLD}px;top:${PUGH_HEAD}px;width:${PUGH_FOLD}px;height:${H - PUGH_HEAD}px`;
+                f.style.cssText = `left:${IX + items.length * PUGH_COL + k * PUGH_FOLD}px;top:${PUGH_HEAD}px;width:${PUGH_FOLD}px;height:${crits.length * PUGH_ROW}px`;
                 f.addEventListener('click', (e) => { e.stopPropagation(); setFold([it.id], false); });
                 frame.append(f);
             });
@@ -3315,6 +3322,7 @@
                     // (Held back a moment, so a double-click doesn't flip it twice.)
                     this._vmSelTimer = setTimeout(() => {
                         if (sel.has(it.id)) sel.delete(it.id); else sel.add(it.id);
+                        this.vmClearMorphPick();
                         this.renderMorphView();
                     }, 220);
                 });
@@ -3375,7 +3383,7 @@
             // Folded ideas: thin strips, a click brings one back.
             folded.forEach((it, k) => {
                 const f = button(el('button', { class: 'ib-pugh-strip ib-ui', type: 'button', title: 'Folded (not ranked) - click to unfold' }, it.picks ? null : this.vmThumb(it.type === 'note' && !it.pic ? { type: 'img' } : { type: 'img', src: it.src || it.pic }), el('span', { text: it.picks ? it.name : it.type === 'note' ? (it.text || 'Text box') : 'Picture' })));
-                f.style.cssText = `left:${IX + ideas.length * PUGH_COL + k * PUGH_FOLD}px;top:${PUGH_HEAD}px;width:${PUGH_FOLD}px;height:${H - PUGH_HEAD}px`;
+                f.style.cssText = `left:${IX + ideas.length * PUGH_COL + k * PUGH_FOLD}px;top:${PUGH_HEAD}px;width:${PUGH_FOLD}px;height:${crits.length * PUGH_ROW}px`;
                 f.addEventListener('click', (e) => { e.stopPropagation(); this.vmFold([it], false); });
                 frame.append(f);
             });
@@ -3486,6 +3494,22 @@
             span.addEventListener('paste', (e) => { e.preventDefault(); document.execCommand('insertText', false, (e.clipboardData.getData('text/plain') || '').replace(/\s+/g, ' ')); });
             span.addEventListener('blur', () => done(true), { once: true });
         },
+        // Picking in the Pugh matrix: what's picked in the morph matrix (its row,
+        // its ideas) goes, and the other way round - one at a time.
+        vmClearMorphPick() {
+            let any = false;
+            if (this._vmTarget) { this._vmTarget = null; any = true; }
+            const cv = this._ibMorphCv;
+            if (cv && cv.sel && cv.sel.size) { cv.sel.clear(); any = true; }
+            if (any) { this.vmShowTarget(); if (cv && cv.render) cv.render(); this.renderMorphBar(); }
+            return any;
+        },
+        vmClearPughPick() {
+            const had = (this._vmRankSel && this._vmRankSel.size) || (this._vmRowSel && this._vmRowSel.size);
+            if (this._vmRankSel) this._vmRankSel.clear();
+            if (this._vmRowSel) this._vmRowSel.clear();
+            return !!had;
+        },
         // Pugh rows (criteria) picked with Shift + click: 🏆 Rank goes through them in turn.
         vmRowSel() {
             if (!this._vmRowSel) this._vmRowSel = new Set();
@@ -3514,6 +3538,7 @@
                 // cancel out, so renaming leaves the selection as it was.
                 if (rs.has(critId)) rs.delete(critId); else rs.add(critId);
                 label.classList.toggle('ib-pugh-rowsel', rs.has(critId));
+                this.vmClearMorphPick();
             }, true);
             // Double-click the name: rename it (everywhere).
             const span = label.querySelector(':scope > span');
