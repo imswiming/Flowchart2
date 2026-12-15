@@ -479,8 +479,8 @@ body.ib-ranking #reflection-panel { display: none !important; }
 .ib-rank-colhl.base .ib-rank-coltag, .ib-rank-tree.base .ib-rank-coltag { background: #6b7a8f; }
 .ib-rank-colhl.cmp .ib-rank-coltag, .ib-rank-tree.cmp .ib-rank-coltag { background: #d98a1c; }
 .ib-rank-trees { position: absolute; display: flex; flex-direction: column; gap: 14px; align-items: flex-start; }
-.ib-rank-treerow { display: flex; gap: 12px; align-items: flex-start; }
-.ib-rank-treerow > .ib-rank-treemid { align-self: center; }
+.ib-rank-treerow { display: flex; flex-direction: column; gap: 12px; align-items: flex-start; }
+.ib-rank-treerow > .ib-rank-treemid { align-self: flex-start; padding: 0; }
 .ib-rank-treeline { display: flex; flex-wrap: nowrap; align-items: center; gap: 10px; white-space: nowrap; }
 .ib-rank-treeline .ib-btn { font-size: 17px; padding: 8px 14px; }
 .ib-rank-treeline .ib-rank-is { font-size: 18px; font-weight: 600; color: var(--ib-sub); }
