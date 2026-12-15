@@ -3793,9 +3793,16 @@
                 this.advanceRankTaskStack(st.s);
                 if (st.s.finished) {
                     save();
-                    // Selected rows: straight on to the next one.
-                    const nx = queue.find(id => critsNow().some(c => c.id === id));
-                    if (nx) setTimeout(() => { if (this._vmRank && this._vmRank.critId === critId) this.vmRankOpen(nx, only, queue.slice(queue.indexOf(nx) + 1)); }, 700);
+                    // Straight on to the next criterion (the selected rows', else the
+                    // next one not scored yet, pass / fail checks left out); none left:
+                    // back to the matrix.
+                    const qn = queue.find(id => critsNow().some(c => c.id === id));
+                    const next = qn || (critsNow().find(c => c.id !== critId && !this.vmIsGate(c.id) && pool().some(it => scoreOf(it, c.id) === null)) || {}).id;
+                    setTimeout(() => {
+                        if (!this._vmRank || this._vmRank.critId !== critId) return;
+                        if (next) this.vmRankOpen(next, only, qn ? queue.slice(queue.indexOf(qn) + 1) : []);
+                        else close();
+                    }, 0);
                 }
             };
             const answer = (a) => {
