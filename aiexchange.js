@@ -96,7 +96,7 @@
         L.push('');
         L.push(`This is an export from my flowchart / Kanban / morph matrix / Pugh matrix design tool (flowchart "${clean(title)}"${card ? `, Kanban card "${clean(card.title)}"` : ''}). Please read all of it, analyse the design problem, and think about it critically: gaps in the criteria, ideas worth adding, how the options compare, risks and assumptions, and what to do next.`);
         L.push('');
-        L.push('Conventions: Pugh scores are ranks, **1 = best**; a lower weighted total is better. Weights multiply a criterion\'s scores (1 = normal, 0 = ignored). "Card-only" criteria belong to this Kanban card; the others are shared (global).');
+        L.push('Conventions: in the Pugh matrix the **highest score is the best** on each criterion; a higher weighted total is better. Weights multiply a criterion\'s scores (1 = normal, 0 = ignored). "Card-only" criteria belong to this Kanban card; the others are shared (global).');
         L.push('');
         const GUIDE_AT = L.length; // the layout and reply guide goes here (written at the end)
 
@@ -261,14 +261,14 @@
         if (cm) {
             G.push('1. **Kanban card** - the card I\'m working on: column, labels, description, then its **checklist**. Each checklist item is one design option; the bullets in its notes are the ideas / sub-parts of that option. Every item has an `id`.');
             G.push('2. **Criteria** - what the options are judged on, with each one\'s weight and `id`. _(card-only)_ marks criteria that belong to this card; the rest are global (shared by every card). Then the ideas listed under each criterion in this card\'s branch of the flowchart.');
-            G.push('3. **Pugh matrix** - a table: one row per criterion, one column per checklist item. Each cell is a rank on that criterion (**1 = best**, ties allowed, – = not scored). The last row is the weighted total (lower is better; "(n/m)" means only n of m criteria are scored).');
+            G.push('3. **Pugh matrix** - a table: one row per criterion, one column per checklist item. Each cell is a score on that criterion (**highest = best**, ties allowed, – = not scored). The last row is the weighted total (higher is better; "(n/m)" means only n of m criteria are scored).');
             G.push('4. **Comparison notes** (if any) - notes I wrote while comparing two options on a criterion.');
             G.push('5. **Morph matrix** - one row per checklist item; the ideas in each row are the bullets from that item\'s notes. **Combinations** pick one idea from several rows to make a full concept.');
             G.push('6. **This card\'s branch in the flowchart** - an indented outline of the card\'s nodes (its checklist items, their bullets, its Criteria group).');
             G.push('7. **All flowcharts** - every node of every flowchart I have, as indented outlines, for context.');
         } else {
             G.push('1. **Criteria** - what the ideas are judged on (the rows of the morph matrix), with each one\'s weight and `id`, and ideas listed under every criterion.');
-            G.push('2. **Pugh matrix** - a table: one row per criterion, one column per idea (or combination), each with its `id`. Each cell is a rank (**1 = best**, ties allowed, – = not scored). The last row is the weighted total (lower is better).');
+            G.push('2. **Pugh matrix** - a table: one row per criterion, one column per idea (or combination), each with its `id`. Each cell is a score (**highest = best**, ties allowed, – = not scored). The last row is the weighted total (higher is better).');
             G.push('3. **Comparison notes** (if any) - notes I wrote while comparing two ideas on a criterion.');
             G.push('4. **Morph matrix** - one row per criterion with the ideas (text or pictures) in it; **combinations** pick one idea from several rows to make a full concept.');
             G.push('5. **All flowcharts** - every node of every flowchart I have, as indented outlines.');
@@ -309,16 +309,16 @@
             G.push('| `add_idea` | `text`, `criterion` (optional: name or id; leave out for every criterion) | Adds an idea under the criterion in this card\'s Criteria group. |');
             G.push('| `add_local_criterion` | `name` | Adds a criterion for this card only. |');
             G.push('| `add_global_criterion` | `name` | Adds a criterion shared by every card. |');
-            G.push('| `set_score` | `item` (checklist item text or id), `criterion` (name or id), `score` (number, 1 = best; `null` clears) | Sets one Pugh cell. |');
+            G.push('| `set_score` | `item` (checklist item text or id), `criterion` (name or id), `score` (number, highest = best; `null` clears) | Sets one Pugh cell. |');
         } else {
             G.push('| `add_global_criterion` | `name` | Adds a criterion (a new morph row). |');
             G.push('| `add_idea` | `criterion` (name or id), `text` | Adds a text idea to that criterion\'s morph row. |');
-            G.push('| `set_score` | `idea` (idea text or id), `criterion` (name or id), `score` (number, 1 = best; `null` clears) | Sets one Pugh cell. |');
+            G.push('| `set_score` | `idea` (idea text or id), `criterion` (name or id), `score` (number, highest = best; `null` clears) | Sets one Pugh cell. |');
         }
         G.push('| `set_weight` | `criterion` (name or id), `weight` (number ≥ 0; 1 = normal, 2 = counts double, 0 = ignored) | Sets how much a criterion counts. |');
         G.push(`| \`add_node\` | \`parent\` (exact name of an existing node${cm ? ' in this card\'s branch' : ''}), \`name\` | Adds a child node in the flowchart. |`);
         G.push('');
-        G.push('Rules: valid JSON only (double quotes, no comments, no trailing commas); scores are ranks, so give the best option 1, the next 2, and equal options the same number; only include changes you actually recommend.');
+        G.push('Rules: valid JSON only (double quotes, no comments, no trailing commas); the highest score is the best, so give the best option the highest number (e.g. with three options: 3, 2, 1) and equal options the same number; only include changes you actually recommend.');
         G.push('');
         G.push('### Example');
         G.push('');

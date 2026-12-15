@@ -86,6 +86,17 @@
     // A long criterion name gets smaller type (and is cut off with … if it's still too long).
     const labelSize = (t) => { const n = (t || '').length; return n > 90 ? 'ib-lab-xl' : n > 55 ? 'ib-lab-l' : n > 32 ? 'ib-lab-m' : ''; };
     const isAssump = name => /^(?:[^\p{L}\p{N}]+\s*)?Assumption: /u.test(String(name || ''));
+    // A matrix's Pugh scores turned round, criterion by criterion (the best
+    // becomes the highest): new = highest + 1 - old.
+    const vmFlipScores = (m) => {
+        const flip = (cells) => {
+            const max = {};
+            cells.forEach((sc) => { Object.entries(sc).forEach(([c, n]) => { if (Number.isFinite(n)) max[c] = Math.max(max[c] === undefined ? -Infinity : max[c], n); }); });
+            cells.forEach((sc) => { Object.keys(sc).forEach((c) => { if (Number.isFinite(sc[c])) sc[c] = Math.round((max[c] + 1 - sc[c]) * 1000) / 1000; }); });
+        };
+        flip((m.items || []).concat(m.combos || []).map(x => x.scores).filter(x => x && typeof x === 'object'));
+        if (m.cardScores) flip(Object.values(m.cardScores).filter(x => x && typeof x === 'object'));
+    };
     // Edit a number in place: the chip becomes a small box you type into.
     // Enter / leaving it saves (empty: done(null)), Escape cancels.
     const editInPlace = (chip, value, done) => {
@@ -190,7 +201,7 @@
         if (typeof it.cnode === 'string' && it.cnode) o.cnode = it.cnode;
         // A text box's picture, shown above its text.
         if (o.type === 'note' && typeof it.pic === 'string' && it.pic) o.pic = it.pic;
-        // Pugh scores, by criterion (1 = best).
+        // Pugh scores, by criterion (the highest is the best).
         if (it.scores && typeof it.scores === 'object') {
             const sc = Object.fromEntries(Object.entries(it.scores).filter(([, x]) => Number.isFinite(x)));
             if (Object.keys(sc).length) o.scores = sc;
@@ -768,7 +779,10 @@
             if (!list.length) { const one = this.sanitizeVMorph(old); list = one ? [one] : []; }
             if (!list.length) return null;
             list.forEach((m, i) => { if (!m.id) m.id = uid('mx'); if (!m.name) m.name = i ? `Morph matrix ${i + 1}` : 'Morph matrix'; });
-            return { list, active: list.some(m => m.id === (raw && raw.active)) ? raw.active : list[0].id };
+            // Pugh scores used to be ranks with 1 the best; now the highest is the
+            // best. Saved before that: each criterion's scores turned round once.
+            if (!(raw && raw.hiBest === true)) list.forEach(m => vmFlipScores(m));
+            return { list, active: list.some(m => m.id === (raw && raw.active)) ? raw.active : list[0].id, hiBest: true };
         },
         // The criteria (rows) of the open matrix, in the flowchart's order.
         vmCrits(vm) {
@@ -2908,7 +2922,7 @@
         // ----- Pugh mode -----
         // One Pugh matrix, under the combinations: every criterion is a
         // row, every idea in the morph matrix (picture, drawing, text box) is a
-        // column, the totals are underneath. Scores are ranks (1 = best, the lowest total
+        // column, the totals are underneath. Scores: the highest is the best (the highest total
         // wins), kept on the idea as it.scores[criterion id], each times the
         // criterion's weight (vmorph.weights[criterion id], 1 if not set). The
         // best total goes to the left, in the morph rows too.
@@ -2938,16 +2952,16 @@
             const ws = got.reduce((a, e) => a + e.w, 0);
             return { sum: Math.round(sum * 1000) / 1000, avg: ws ? sum / ws : null, n: got.length, of: others.length, full: others.length > 0 && got.length === others.length };
         },
-        // Every idea, best on the left: lowest total first, then the ones not fully
+        // Every idea, best on the left: highest total first, then the ones not fully
         // scored by their average so far, then the unscored, then the folded ones.
         vmIdeas() {
             const list = (this.vmorph ? this.vmorph.items : []).filter(it => !it.combo).map(it => ({ it, x: it.x, row: this.vmRowIndex(it), t: this.vmTotal(it) }));
             // Every combination is an idea too.
             (this.vmorph ? this.vmorph.combos : []).forEach((c, i) => { list.push({ it: c, x: i, row: 1e6, t: this.vmTotal(c) }); });
             const full = (a, b) => {
-                if (a.t.full || b.t.full) return a.t.full && b.t.full ? a.t.sum - b.t.sum : a.t.full ? -1 : 1;
+                if (a.t.full || b.t.full) return a.t.full && b.t.full ? b.t.sum - a.t.sum : a.t.full ? -1 : 1;
                 if (a.t.avg === null || b.t.avg === null) return (a.t.avg === null ? 1 : 0) - (b.t.avg === null ? 1 : 0);
-                return a.t.avg - b.t.avg;
+                return b.t.avg - a.t.avg;
             };
             return list.sort((a, b) => (a.it.fold ? 1 : 0) - (b.it.fold ? 1 : 0) || full(a, b) || a.row - b.row || a.x - b.x).map(e => e.it);
         },
@@ -3056,7 +3070,7 @@
         // Its rows are the criteria: the global ones, then the card's own (local)
         // ones from its Criteria node in the flowchart (kanban.js). Its columns
         // are the card's checklist items, best total on the left. Scores are
-        // ranks (1 = best), kept on the matrix as cardScores[item][criterion].
+        // scores (highest = best), kept on the matrix as cardScores[item][criterion].
         vmCardCrits(m) {
             const out = (this.criteria || []).map(c => ({ id: c.id, name: c.name }));
             const card = m && typeof this.kbFindNode === 'function' ? this.kbFindNode(m.card) : null;
@@ -3152,9 +3166,9 @@
                 return { sum, avg: ws ? sum / ws : null, full: got.length === crits.length };
             };
             let items = rows.map((r, i) => ({ it: r.item, i, t: total(r.item) })).sort((a, b) => {
-                if (a.t.full || b.t.full) { if (a.t.full && b.t.full) return a.t.sum - b.t.sum || a.i - b.i; return a.t.full ? -1 : 1; }
+                if (a.t.full || b.t.full) { if (a.t.full && b.t.full) return b.t.sum - a.t.sum || a.i - b.i; return a.t.full ? -1 : 1; }
                 if (a.t.avg === null || b.t.avg === null) return (a.t.avg === null ? 1 : 0) - (b.t.avg === null ? 1 : 0) || a.i - b.i;
-                return a.t.avg - b.t.avg || a.i - b.i;
+                return b.t.avg - a.t.avg || a.i - b.i;
             }).map(e => e.it);
             const foldSet = new Set(m.foldItems || []);
             const foldedItems = items.filter(it => foldSet.has(it.id));
@@ -3202,7 +3216,7 @@
             frame.append(head);
             crits.forEach((c, i) => {
                 const y = PUGH_HEAD + i * PUGH_ROW;
-                const best = (() => { const l = items.map(it => this.vmCardScore(m, it.id, c.id)).filter(x => x !== null); return l.length ? Math.min(...l) : null; })();
+                const best = (() => { const l = items.map(it => this.vmCardScore(m, it.id, c.id)).filter(x => x !== null); return l.length ? Math.max(...l) : null; })();
                 const wt = this.vmWeight(c.id);
                 const weigh = button(el('button', { class: `ib-pugh-wt ib-ui${wt !== 1 ? ' ib-on' : ''}`, type: 'button', text: `×${wt}`, title: `How much "${c.name}" counts: its scores are multiplied by this (click to change)` }));
                 weigh.addEventListener('click', (e) => {
@@ -3224,7 +3238,7 @@
                 frame.append(box('ib-pugh-wtcell', LABEL_W, y, PUGH_WT, PUGH_ROW, weigh));
                 items.forEach((it, k) => {
                     const s = this.vmCardScore(m, it.id, c.id);
-                    const chip = button(el('button', { class: `ib-score ib-ui${s !== null && s === best ? ' best' : ''}${s === null ? ' none' : ''}`, type: 'button', text: s === null ? '–' : String(s), title: 'Click and type a score (1 = best; empty clears it)' }));
+                    const chip = button(el('button', { class: `ib-score ib-ui${s !== null && s === best ? ' best' : ''}${s === null ? ' none' : ''}`, type: 'button', text: s === null ? '–' : String(s), title: 'Click and type a score (highest = best; empty clears it)' }));
                     chip.addEventListener('click', (e) => {
                         e.stopPropagation();
                         editInPlace(chip, s === null ? '' : String(s), (v) => {
@@ -3340,7 +3354,7 @@
             // The criterion each idea comes from (a combination: its pictures' ones).
             const home = ideas.map(it => new Set(it.picks ? it.picks.map(p => (this.vmorph.items.find(x => x.id === p) || {}).crit) : [it.crit]));
             const best = {};
-            crits.forEach((c) => { const l = ideas.map(it => this.vmScore(it, c.id)).filter(x => x !== null); best[c.id] = l.length ? Math.min(...l) : null; });
+            crits.forEach((c) => { const l = ideas.map(it => this.vmScore(it, c.id)).filter(x => x !== null); best[c.id] = l.length ? Math.max(...l) : null; });
             crits.forEach((c, i) => {
                 const y = PUGH_HEAD + i * PUGH_ROW;
                 const rank = button(el('button', { class: 'ib-btn ib-rowadd ib-pugh-rank ib-ui', type: 'button', text: '🏆 Rank', title: `Compare the ideas two at a time on "${c.name}"` }));
@@ -3367,7 +3381,7 @@
                 ideas.forEach((it, k) => {
                     const x = IX + k * PUGH_COL;
                     const s = this.vmScore(it, c.id);
-                    const chip = button(el('button', { class: `ib-score ib-ui${s !== null && s === best[c.id] ? ' best' : ''}${s === null ? ' none' : ''}`, type: 'button', text: s === null ? '–' : String(s), title: 'Click and type a score (1 = best; empty clears it)' }));
+                    const chip = button(el('button', { class: `ib-score ib-ui${s !== null && s === best[c.id] ? ' best' : ''}${s === null ? ' none' : ''}`, type: 'button', text: s === null ? '–' : String(s), title: 'Click and type a score (highest = best; empty clears it)' }));
                     chip.addEventListener('click', (e) => {
                         e.stopPropagation();
                         editInPlace(chip, s === null ? '' : String(s), (v) => {
@@ -3631,7 +3645,9 @@
             const save = () => {
                 const sc = {};
                 if (!only && !cm) this.vmIdeas().forEach((it) => { if (it.fold) sc[it.id] = null; });
-                groupsNow().forEach((g, i) => g.forEach((id) => { sc[id] = i + 1; }));
+                // The best group gets the highest score (the number of groups), the worst 1.
+                const gs = groupsNow();
+                gs.forEach((g, i) => g.forEach((id) => { sc[id] = gs.length - i; }));
                 if (cm) this.vmCardSetScores(cm, critId, sc); else this.vmSetScores(critId, sc);
             };
             const dock = el('div', { class: 'ib-modal ib-rank ib-rank-dock', role: 'dialog', 'aria-label': `Rank on ${crit.name}` });
@@ -3749,8 +3765,10 @@
                     dock.append(el('div', { class: 'ib-rank-late' }, el('span', { text: `${late.length} new idea${late.length === 1 ? ' is' : 's are'} not in this ranking.` }), B('Start again with all', 'Rank every idea from the start', () => { late = []; start(); draw(); })));
                 }
                 const strip = el('div', { class: 'ib-rank-strip' });
-                groupsNow().forEach((g, i) => g.forEach((id) => {
-                    strip.append(el('div', { class: `ib-rank-mini${!done && id === st.s.baselineId ? ' base' : ''}${!done && id === cur ? ' cmp' : ''}` }, el('b', { text: String(i + 1) }), this.vmThumb(byId.get(id))));
+                // Each with the score it gets: the best (left) the highest.
+                const gs = groupsNow();
+                gs.forEach((g, i) => g.forEach((id) => {
+                    strip.append(el('div', { class: `ib-rank-mini${!done && id === st.s.baselineId ? ' base' : ''}${!done && id === cur ? ' cmp' : ''}` }, el('b', { text: String(gs.length - i) }), this.vmThumb(byId.get(id))));
                 }));
                 dock.append(el('div', { class: 'ib-rank-cap', text: done ? 'Final order, best on the left (saved)' : 'Order so far, best on the left' }), strip);
                 const foot = el('div', { class: 'ib-modal-foot' }, B('🎯 Centre', 'Bring the nodes back into view', () => this.vmRankFocus(critId)), el('span', { class: 'ib-grow' }));
@@ -4145,7 +4163,7 @@
                 if (!v) { this.vmorphs = null; return; }
                 if (!v.id) v.id = uid('mx');
                 if (!v.name) v.name = 'Morph matrix';
-                this.vmorphs = { list: [v], active: v.id };
+                this.vmorphs = { list: [v], active: v.id, hiBest: true };
                 return;
             }
             const cur = this.vmorph;
