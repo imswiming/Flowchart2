@@ -1417,7 +1417,11 @@
         try { this.paintCritGlobal(); } catch (e) { /* drawn next time */ }
         // The criteria note follows (a moment later, once, not on every redraw).
         clearTimeout(this._critNoteTimer);
-        this._critNoteTimer = setTimeout(() => { try { this.critUpdateNotesTab(); } catch (e) { console.error('Criteria note:', e); } }, 600);
+        this._critNoteTimer = setTimeout(() => {
+            try { this.critUpdateNotesTab(); } catch (e) { console.error('Criteria note:', e); }
+            // Its Kanban counterpart (kanban.js).
+            try { if (typeof this.kbUpdateCritNotesTab === 'function') this.kbUpdateCritNotesTab(); } catch (e) { console.error('Kanban criteria note:', e); }
+        }, 600);
         this.paintCritPicks();
         this.updateCritBanner();
         if (this._critView) this.hideCritScaffold();

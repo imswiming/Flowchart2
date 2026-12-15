@@ -7275,7 +7275,7 @@ class FlowchartViewer {
             // the page - that makes the browser drop the finger). Judged on the
             // layout, with a dead zone near each tab's edges and a short pause
             // between swaps so the row doesn't flicker.
-            const others = pinnedTabs().filter(t => t !== tabEl);
+            const others = pinnedTabs().filter(t => t !== tabEl && t.dataset.group === tabEl.dataset.group);
             tabEl.style.transform = '';
             const now = Date.now();
             const hit = now - lastSwapAt < 90 ? null : others.find((t) => {
@@ -7396,7 +7396,23 @@ class FlowchartViewer {
             entries.push({ scope: this._activeNotesScope, tab: active, pinned: false });
         }
 
-        entries.forEach(({ scope, tab, pinned }) => {
+        // Tabs the app writes itself (Kanban, Gantt, the criteria and morph
+        // notes) come first, then a divider line, then the person's own notes.
+        // Kept in their saved order within each group.
+        const made = entries.filter(e => this.isMadeNotesTab(e.scope, e.tab));
+        const own = entries.filter(e => !made.includes(e));
+        const shown = e => !(typeof this.isHiddenNotesTab === 'function' && this.isHiddenNotesTab(e.tab));
+        const ordered = made.filter(shown).length && own.filter(shown).length
+            ? [...made, { divider: true }, ...own] : [...made, ...own];
+
+        ordered.forEach((entry) => {
+            if (entry.divider) {
+                const d = document.createElement('div');
+                d.className = 'notes-tab-divider';
+                bar.appendChild(d);
+                return;
+            }
+            const { scope, tab, pinned } = entry;
             // A card's own notes (kanban.js) are a hidden tab: never in the bar.
             if (typeof this.isHiddenNotesTab === 'function' && this.isHiddenNotesTab(tab)) return;
             const isActive = `${scope}:${tab.id}` === activeKey;
@@ -7410,6 +7426,8 @@ class FlowchartViewer {
             // and the bar is rebuilt between the two taps.)
             const tabKey = `${scope}:${tab.id}`;
             tabEl.dataset.key = tabKey;
+            // Dragging reorders within its own side of the divider only.
+            tabEl.dataset.group = made.includes(entry) ? 'made' : 'own';
             tabEl.addEventListener('click', (e) => {
                 if (e.target.closest('.matrix-tab-delete-btn') || e.target.tagName === 'INPUT') return;
                 // The click that ends a hold-and-drag reorder isn't a tap.
@@ -7455,6 +7473,16 @@ class FlowchartViewer {
         bar.appendChild(addBtn);
 
         return bar;
+    }
+
+    // A note tab the app writes and keeps up to date itself, not one the
+    // person made: the Kanban and Gantt notes, and the tabs signed with a
+    // "Written from ..." line (the criteria, Kanban criteria and morph notes).
+    isMadeNotesTab(scope, tab) {
+        if (!tab || scope === 'global') return false;
+        if (this.kanban && (tab.id === this.kanban.notesTabId || tab.id === this.kanban.cardTabId)) return true;
+        if (this.gantt && tab.id === this.gantt.notesTabId) return true;
+        return /<p><i>Written from [^<]*- edit them there\.<\/i><\/p>\s*$/.test(tab.content || '');
     }
 
     // Lightweight refresh of just the tab bar - switching/adding/deleting/

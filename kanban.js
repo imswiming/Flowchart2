@@ -2985,10 +2985,10 @@
             if (!name || !this.criteria || !this.criteria.length) return false;
             const card = this.kbFindNode(cardId);
             if (!card) return false;
-            const kidsOf = n => n._critOn ? (n._critSaved || (n._critSaved = [])) : n._kbColView ? (n._kbColSaved || (n._kbColSaved = [])) : (n.children || (n.children = []));
+            const head = this.kbCardCritHead(card, true);
             let added = false;
             this.criteria.forEach((c) => {
-                const kids = kidsOf(card);
+                const kids = head.children;
                 let cn = kids.find(x => x && x._cardCrit === c.id);
                 if (!cn) {
                     cn = { name: c.name, color: this.critColorOf(c), _cardCrit: c.id, children: [] };
@@ -2998,11 +2998,101 @@
                     cn.color = this.critColorOf(c);
                     if (!Array.isArray(cn.children)) cn.children = [];
                 }
-                const dup = cn.children.find(x => x && kbNorm(x.name).toLowerCase() === name.toLowerCase());
+                // The flowchart tags a leaf "(Simplify?)" - not part of its name here.
+                const bare = s => kbNorm(s).replace(/(\s*\(Simplify\?\))+\s*$/, '').toLowerCase();
+                const dup = cn.children.find(x => x && bare(x.name) === bare(name));
                 if (!dup) { cn.children.push({ name }); added = true; }
             });
             if (added) { this.renderFlowchart(this.rootData); this.autosave(); }
             return added;
+        },
+
+        // A card's criterion nodes all sit under one "Criteria nodes" parent
+        // rather than straight under the card. Ones from before that parent
+        // existed (straight under the card) are moved into it here. Made only
+        // when asked to (create) or when there are criterion nodes to hold.
+        kbCardCritHead(card, create) {
+            const field = card._critOn ? '_critSaved' : card._kbColView ? '_kbColSaved' : 'children';
+            if (!Array.isArray(card[field])) card[field] = [];
+            const kids = card[field];
+            const loose = kids.filter(x => x && x._cardCrit);
+            let head = kids.find(x => x && x._cardCritHead);
+            if (!head && !create && !loose.length) return null;
+            if (!head) {
+                head = { name: 'Criteria nodes', _cardCritHead: true, children: [] };
+                const at = loose.length ? kids.indexOf(loose[0]) : kids.length;
+                // Before any trailing empty placeholder, like other added nodes.
+                let pos = at;
+                if (!loose.length) while (pos > 0 && this.isPlaceholderNodeData(kids[pos - 1]) && !(kids[pos - 1].name || '').trim()) pos--;
+                kids.splice(pos, 0, head);
+            }
+            if (!Array.isArray(head.children)) head.children = [];
+            if (loose.length) {
+                card[field] = kids.filter(x => !(x && x._cardCrit));
+                loose.forEach((cn) => {
+                    const same = head.children.find(x => x && x._cardCrit === cn._cardCrit);
+                    if (!same) { head.children.push(cn); return; }
+                    // Already one for this criterion under the parent: merge ideas in.
+                    if (!Array.isArray(same.children)) same.children = [];
+                    (cn.children || []).forEach((idea) => {
+                        const bare = s => kbNorm(s).replace(/(\s*\(Simplify\?\))+\s*$/, '').toLowerCase();
+                        if (idea && bare(idea.name) && !same.children.some(x => x && bare(x.name) === bare(idea.name))) same.children.push(idea);
+                    });
+                });
+            }
+            return head;
+        },
+
+        // A "📋 Kanban criteria" note tab, beside the Global criteria one
+        // (criteria.js): each criterion a Title, under it a bullet for every
+        // Kanban card with ideas under that criterion (its "Criteria nodes"),
+        // and those ideas as bullets under it. Written from the flowchart -
+        // not to type in. Found by its footer line, so renaming it is fine.
+        kbUpdateCritNotesTab() {
+            if (this._critView || this._bakPreview || !Array.isArray(this.notesTabs)) return;
+            if (!this.criteria || !this.criteria.length) return;
+            const NAME = '📋 Kanban criteria';
+            const SIGN = 'Written from the Kanban cards\' criteria nodes';
+            const signed = this.notesTabs.filter(t => t && (t.content || '').includes(SIGN));
+            let tab = signed.find(t => t.name !== NAME) || signed[0];
+            if (!tab) {
+                if (typeof this.getDefaultNotesTab !== 'function') return;
+                tab = this.getDefaultNotesTab(NAME);
+                this.notesTabs.push(tab);
+                if (Array.isArray(this.notesPinned)) this.notesPinned.push(`chart:${tab.id}`);
+                try { this.renderNotesTabBar(); } catch (e) { /* drawn with the notes */ }
+            }
+            const t = this.getActiveNotesTarget && this.getActiveNotesTarget();
+            if (t && t.tabId === tab.id && t.editor && t.editor.ui.focusTracker.isFocused) return;
+            const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+            const clean = s => kbNorm(s).replace(/(\s*\(Simplify\?\))+\s*$/, '').trim();
+            const live = arr => (Array.isArray(arr) ? arr : []).filter(x => x && (!this.isPlaceholderNodeData(x) && clean(x.name) || x._nodePhotoUrl));
+            const list = arr => (live(arr).length ? `<ul>${live(arr).map(x => `<li>${esc(clean(x.name) || '(picture)')}${list(x.children)}</li>`).join('')}</ul>` : '');
+            const kidsOf = n => (n._critOn ? n._critSaved : n._kbColView ? n._kbColSaved : n.children);
+            // Every card node with criterion nodes: [card, { criterionId: node }].
+            const cards = [];
+            const walk = (n) => {
+                if (!n || typeof n !== 'object' || n._critG || n._critId) return;
+                const kids = Array.isArray(kidsOf(n)) ? kidsOf(n) : [];
+                const head = kids.find(x => x && x._cardCritHead);
+                const crits = (head ? head.children || [] : []).concat(kids.filter(x => x && x._cardCrit));
+                if (crits.length) {
+                    const by = {};
+                    crits.forEach((cn) => { if (cn && cn._cardCrit) by[cn._cardCrit] = cn; });
+                    cards.push([n, by]);
+                }
+                kids.forEach(c => { if (c && !c._cardCritHead && !c._cardCrit) walk(c); });
+            };
+            walk(this.rootData);
+            const html = this.criteria.map((c) => {
+                const items = cards.filter(([, by]) => by[c.id] && live(by[c.id].children).length)
+                    .map(([card, by]) => `<li>${esc(clean(card.name) || '(no name)')}${list(by[c.id].children)}</li>`).join('');
+                return `<h4>${esc(c.name)}</h4>${items ? `<ul>${items}</ul>` : '<p>(nothing under it yet)</p>'}`;
+            }).join('') + `<p><i>${SIGN} - edit them there.</i></p>`;
+            if (tab.content === html) return;
+            tab.content = html;
+            try { if (typeof this.refreshEmbeddedEditors === 'function') this.refreshEmbeddedEditors(); } catch (e) { /* drawn next time */ }
+            try { if (typeof this.syncNotesPanesShowingTab === 'function') this.syncNotesPanesShowingTab('chart', tab.id, html); } catch (e) { /* drawn next time */ }
         },
 
         kbWireCardNotes(editor) {
@@ -3733,6 +3823,7 @@
                         }
                         n._kbCol = card.column;
                     }
+                    this.kbCardCritHead(n, false);
                     const liveItems = card.checklist.filter(it => it.text.trim());
                     const itemNodes = reconcile(n, liveItems.map(it => Object.assign({ id: `ck:${it.id}` }, itemNode(it, card))));
                     // A card's own children (its checklist items, and nodes made by hand
@@ -3741,7 +3832,7 @@
                     const GREEN = '#00a67e';
                     itemNodes.forEach((inode, j) => syncBullets(inode, liveItems[j].note ? kbBulletTree(kbNoteDoc(liveItems[j].note)) : [], liveItems[j].id, '', GREEN));
                     const paintUnder = (parent, depth) => realKids(parent).forEach((c) => {
-                        if (!c || typeof c !== 'object' || c._critId || c._cardCrit) return;
+                        if (!c || typeof c !== 'object' || c._critId || c._cardCrit || c._cardCritHead) return;
                         if (!c._kanban && !this.isPlaceholderNodeData(c)) c.color = kbNodeColor(c.name, depth === 1 ? n.color : GREEN);
                         paintUnder(c, depth + 1);
                     });
@@ -3766,7 +3857,7 @@
             const real = n => (n._critOn ? (n._critSaved || []) : n._kbColView ? (n._kbColSaved || []) : (n.children || []));
             // A hand-made node holding cards (a parent added to cards) is a group, not a new card.
             const holdsCards = (n) => !!n._kbGroup || real(n).some(c => c && ((c._kanban && !/^(ck|bl):/.test(c._kanban)) || (!c._kanban && holdsCards(c))));
-            const isNew = n => n && !n._kanban && !n._critId && !n._cardCrit && !this.isPlaceholderNodeData(n) && strip(n.name);
+            const isNew = n => n && !n._kanban && !n._critId && !n._cardCrit && !n._cardCritHead && !this.isPlaceholderNodeData(n) && strip(n.name);
             let changed = false;
             // Bullet nodes under a checklist item go back into the item's note: a renamed one
             // renames its bullet, one added by hand becomes a new bullet (sub-bullet under a
