@@ -491,3 +491,12 @@ body.ib-ranking #reflection-panel { display: none !important; }
 .ib-tree-none { color: var(--ib-sub); font-style: italic; }
 .ib-btn.ib-gate-tgl.ib-on, .ib-btn.ib-datum-tgl.ib-on { background: color-mix(in srgb, var(--ib-accent) 16%, var(--ib-surface)); border-color: color-mix(in srgb, var(--ib-accent) 55%, var(--ib-line)); color: var(--ib-text); }
 .ib-score.neg { background: #d64545; border-color: #d64545; color: #fff; }
+/* The results row under the Pugh matrix */
+.ib-pugh-res, .ib-pugh-reslabel { position: absolute; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; }
+.ib-pugh-reslabel { font-size: 15px; font-weight: 600; color: var(--ib-sub); }
+.ib-res-num { min-width: 60px; padding: 4px 12px; border: 2px solid var(--ib-line); border-radius: 18px; background: var(--ib-surface); color: var(--ib-text); font-size: 22px; font-weight: 800; text-align: center; box-sizing: border-box; }
+.ib-res-num.best { background: var(--ib-accent); border-color: var(--ib-accent); color: #fff; }
+.ib-res-num.neg { color: #d64545; border-color: color-mix(in srgb, #d64545 50%, var(--ib-line)); }
+.ib-pugh-res small { font-size: 12px; color: var(--ib-sub); }
+.ib-pugh-res.fails .ib-res-num { opacity: 0.45; text-decoration: line-through; }
+.ib-pugh-res.fails small { color: #d64545; }

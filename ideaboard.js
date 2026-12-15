@@ -3371,6 +3371,7 @@
                 frame.append(hl);
             });
             this.vmPughRankHL(frame, box, items, crits, IX, layer, X + W + 60, Y);
+            this.vmPughResults(frame, box, items, crits, IX, (it, cid) => this.vmCardScore(m, it.id, cid));
             layer.append(frame);
         },
         pughBack(layer) {
@@ -3528,6 +3529,7 @@
                 frame.append(hl);
             });
             this.vmPughRankHL(frame, box, ideas, crits, IX, layer, X + W + 60, Y);
+            this.vmPughResults(frame, box, ideas, crits, IX, (it, cid) => this.vmScore(it, cid));
             layer.append(frame);
         },
         // Rank mode: two cards, the baseline at the left and the one being
@@ -3923,6 +3925,28 @@
             document.body.classList.add('ib-ranking');
             this._vmRank = { sync, close, dispose, dock, critId, pair, known: () => known, hl: () => (st.s.finished ? { crit: critId } : { crit: critId, base: st.s.baselineId, cmp: current() }) };
             isolate();
+        },
+        // The results: each column's weighted total under the table (pass /
+        // fail checks left out), the best highlighted, "n/m" while part-scored,
+        // ✗ when it fails a check.
+        vmPughResults(frame, box, cols, crits, IX, scoreOf) {
+            if (!cols.length) return;
+            const scored = crits.filter(c => !this.vmIsGate(c.id));
+            const y = PUGH_HEAD + crits.length * PUGH_ROW + 10;
+            const res = cols.map((it) => {
+                const got = scored.map(c => ({ s: scoreOf(it, c.id), w: this.vmWeight(c.id) })).filter(e => e.s !== null);
+                return { n: got.length, sum: Math.round(got.reduce((a, e) => a + e.s * e.w, 0) * 100) / 100, fails: this.vmFailsGate(it.id) };
+            });
+            const ok = res.filter(r => r.n && !r.fails).map(r => r.sum);
+            const best = ok.length > 1 ? Math.max(...ok) : null;
+            frame.append(box('ib-pugh-reslabel', LABEL_W, y, PUGH_WT, 56, el('span', { text: 'Total' })));
+            res.forEach((r, k) => {
+                const datum = this.vmorph && this.vmorph.datum === cols[k].id;
+                const txt = r.n || datum ? (r.sum > 0 && this.vmorph && this.vmorph.datum ? `+${r.sum}` : String(r.sum)) : '–';
+                frame.append(box(`ib-pugh-res${r.fails ? ' fails' : ''}`, IX + k * PUGH_COL, y, PUGH_COL, 56,
+                    el('span', { class: `ib-res-num${!r.fails && r.n && r.sum === best ? ' best' : ''}${r.sum < 0 ? ' neg' : ''}`, text: txt, title: r.n < scored.length && !datum ? `Only ${r.n} of ${scored.length} criteria scored` : 'Weighted total (higher is better)' }),
+                    r.fails ? el('small', { text: '✗ fails a check' }) : r.n < scored.length && !datum ? el('small', { text: `${r.n}/${scored.length} scored` }) : null));
+            });
         },
         // What's being compared, for the Pugh matrix's highlights: { crit, base, cmp }.
         vmRankHL() { return this._vmRank && this._vmRank.hl ? this._vmRank.hl() : null; },
