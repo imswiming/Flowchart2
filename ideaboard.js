@@ -3046,14 +3046,10 @@
             const list = (this.vmorph ? this.vmorph.items : []).filter(it => !it.combo).map(it => ({ it, x: it.x, row: this.vmRowIndex(it), t: this.vmTotal(it) }));
             // Every combination is an idea too.
             (this.vmorph ? this.vmorph.combos : []).forEach((c, i) => { list.push({ it: c, x: i, row: 1e6, t: this.vmTotal(c) }); });
-            const full = (a, b) => {
-                if (a.t.full || b.t.full) return a.t.full && b.t.full ? b.t.sum - a.t.sum : a.t.full ? -1 : 1;
-                if (a.t.avg === null || b.t.avg === null) return (a.t.avg === null ? 1 : 0) - (b.t.avg === null ? 1 : 0);
-                return b.t.avg - a.t.avg;
-            };
+            // Highest total on the left (as in the results row); unscored after.
+            const full = (a, b) => (a.t.n ? 0 : 1) - (b.t.n ? 0 : 1) || b.t.sum - a.t.sum;
             const fails = e => (this.vmFailsGate(e.it.id) ? 1 : 0);
-            const dat = e => (this.vmorph && e.it.id === this.vmorph.datum ? 0 : 1);
-            return list.sort((a, b) => (a.it.fold ? 1 : 0) - (b.it.fold ? 1 : 0) || dat(a) - dat(b) || fails(a) - fails(b) || full(a, b) || a.row - b.row || a.x - b.x).map(e => e.it);
+            return list.sort((a, b) => (a.it.fold ? 1 : 0) - (b.it.fold ? 1 : 0) || fails(a) - fails(b) || full(a, b) || a.row - b.row || a.x - b.x).map(e => e.it);
         },
         // Folded ideas are left out: not ranked, no total.
         vmActive() { return this.vmIdeas().filter(it => !it.fold); },
@@ -3259,14 +3255,15 @@
                 return { sum, avg: ws ? sum / ws : null, full: got.length === scored.length };
             };
             let items = rows.map((r, i) => ({ it: r.item, i, t: total(r.item) })).sort((a, b) => {
-                // The datum first (the reference), then the rest.
-                if ((a.it.id === m.datum) !== (b.it.id === m.datum)) return a.it.id === m.datum ? -1 : 1;
+                // Highest total on the left (as in the results row); failing a
+                // check, or not scored at all, after.
                 const fa = this.vmFailsGate(a.it.id, m) ? 1 : 0;
                 const fb = this.vmFailsGate(b.it.id, m) ? 1 : 0;
                 if (fa !== fb) return fa - fb;
-                if (a.t.full || b.t.full) { if (a.t.full && b.t.full) return b.t.sum - a.t.sum || a.i - b.i; return a.t.full ? -1 : 1; }
-                if (a.t.avg === null || b.t.avg === null) return (a.t.avg === null ? 1 : 0) - (b.t.avg === null ? 1 : 0) || a.i - b.i;
-                return b.t.avg - a.t.avg || a.i - b.i;
+                const na = a.t.avg === null ? 1 : 0;
+                const nb = b.t.avg === null ? 1 : 0;
+                if (na !== nb) return na - nb;
+                return b.t.sum - a.t.sum || a.i - b.i;
             }).map(e => e.it);
             const foldSet = new Set(m.foldItems || []);
             const foldedItems = items.filter(it => foldSet.has(it.id));
@@ -3358,7 +3355,7 @@
             // Folded columns: thin strips, a click brings one back.
             foldedItems.forEach((it, k) => {
                 const f = button(el('button', { class: 'ib-pugh-strip ib-ui', type: 'button', title: 'Folded (not ranked) - click to unfold' }, el('span', { text: it.text })));
-                f.style.cssText = `left:${IX + items.length * PUGH_COL + k * PUGH_FOLD}px;top:0;width:${PUGH_FOLD}px;height:${PUGH_HEAD + crits.length * PUGH_ROW}px`;
+                f.style.cssText = `left:${IX + items.length * PUGH_COL + k * PUGH_FOLD}px;top:${PUGH_HEAD}px;width:${PUGH_FOLD}px;height:${crits.length * PUGH_ROW}px`;
                 f.addEventListener('click', (e) => { e.stopPropagation(); setFold([it.id], false); });
                 frame.append(f);
             });
@@ -3516,7 +3513,7 @@
             // Folded ideas: thin strips, a click brings one back.
             folded.forEach((it, k) => {
                 const f = button(el('button', { class: 'ib-pugh-strip ib-ui', type: 'button', title: 'Folded (not ranked) - click to unfold' }, it.picks ? null : this.vmThumb(it.type === 'note' && !it.pic ? { type: 'img' } : { type: 'img', src: it.src || it.pic }), el('span', { text: it.picks ? it.name : it.type === 'note' ? (it.text || 'Text box') : 'Picture' })));
-                f.style.cssText = `left:${IX + ideas.length * PUGH_COL + k * PUGH_FOLD}px;top:0;width:${PUGH_FOLD}px;height:${PUGH_HEAD + crits.length * PUGH_ROW}px`;
+                f.style.cssText = `left:${IX + ideas.length * PUGH_COL + k * PUGH_FOLD}px;top:${PUGH_HEAD}px;width:${PUGH_FOLD}px;height:${crits.length * PUGH_ROW}px`;
                 f.addEventListener('click', (e) => { e.stopPropagation(); this.vmFold([it], false); });
                 frame.append(f);
             });
