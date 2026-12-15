@@ -3891,8 +3891,11 @@
                 if (!done) {
                     const side = (title, id, cls) => el('div', { class: `ib-rank-card ${cls}` }, el('div', { class: 'ib-rank-cap', text: title }), this.vmThumb(byId.get(id)));
                     dock.append(el('div', { class: 'ib-rank-cards' }, side('Baseline', st.s.baselineId, 'base'), side('Compared with it', cur, 'cmp')));
-                    dock.append(el('div', { class: 'ib-rank-q', text: `On "${crit.name}", the right one is…` }));
+                    // "<compared> is  [worse | same | better]  than <baseline>" (on the criterion).
+                    const nm = (id) => { const it = byId.get(id); const t = String((it && (it.picks ? it.name : it.text)) || 'Picture').replace(/\s+/g, ' ').trim(); return t.length > 70 ? `${t.slice(0, 68)}…` : t; };
+                    dock.append(el('div', { class: 'ib-rank-q' }, el('span', { class: 'ib-rank-crit', text: `On "${crit.name}":` }), el('b', { class: 'ib-rank-cmpname', text: nm(cur) }), el('span', { text: ' is' })));
                     dock.append(el('div', { class: 'ib-rank-btns' }, B('− Worse', 'Left arrow', () => answer('-'), 'ib-rank-worse'), B('S Same', 'Down arrow', () => answer('S')), B('+ Better', 'Right arrow', () => answer('+'), 'ib-rank-better')));
+                    dock.append(el('div', { class: 'ib-rank-q ib-rank-than' }, el('span', { text: 'than ' }), el('b', { class: 'ib-rank-basename', text: nm(st.s.baselineId) })));
                     // Notes on this comparison (kept with the matrix; 💬 on the Pugh cells).
                     const ta = el('textarea', { class: 'ib-rank-note', rows: '2', placeholder: 'Notes on this comparison (why one is better or worse)…' });
                     ta.value = this.vmCmpNote(critId, st.s.baselineId, cur);

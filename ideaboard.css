@@ -501,3 +501,7 @@ body.ib-ranking #reflection-panel { display: none !important; }
 .ib-pugh-res small { font-size: 12px; color: var(--ib-sub); }
 .ib-pugh-res.fails .ib-res-num { opacity: 0.45; text-decoration: line-through; }
 .ib-pugh-res.fails small { color: #d64545; }
+.ib-rank-q .ib-rank-crit { display: block; font-size: 13px; color: var(--ib-sub); margin-bottom: 2px; }
+.ib-rank-q .ib-rank-cmpname { color: #d98a1c; }
+.ib-rank-q.ib-rank-than { padding: 8px 14px 4px; }
+.ib-rank-q .ib-rank-basename { color: var(--ib-text); }
