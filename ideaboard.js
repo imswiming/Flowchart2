@@ -2090,6 +2090,19 @@
         renderMorphView(first) {
             const view = document.getElementById('ib-morph-view');
             if (!view || this._ibMode !== 'morph') return;
+            // The notes panel's card tab follows the card whose matrix is open
+            // (without switching tabs or opening the panel).
+            try {
+                const cid = this.vmorph && this.vmorph.card;
+                const card = cid && this.kanban && typeof this.kbCard === 'function' && this.kbCard(cid);
+                if (card && this._kbCardTabFor !== cid && this.kbCardTab(false)) {
+                    this.pullKbCardTabEdits();
+                    if (typeof this.syncKanbanNotes === 'function') this.syncKanbanNotes();
+                    this.writeKbCardTab(card);
+                    if (typeof this.renderNotesTabBar === 'function') this.renderNotesTabBar();
+                    this.autosave();
+                }
+            } catch (e) { console.error('Card notes follow:', e); }
             const host = this.ibHost(view, 'morph');
             if (!this._ibMorphCv) {
                 const app = this;

@@ -585,9 +585,12 @@
                     case 'add_bullets': {
                         const it = findItem(a.item);
                         if (!it) { fail(a, 'no such checklist item'); return; }
-                        const add = bulletsHtml((a.bullets || []).map(clean).filter(Boolean));
-                        if (!add) { fail(a, 'no bullets'); return; }
                         const doc = new DOMParser().parseFromString(`<body>${it.note || ''}</body>`, 'text/html');
+                        // Lines the item already has aren't added again (the same reply imported twice).
+                        const have = new Set(Array.from(doc.querySelectorAll('li')).map(li => key(li.textContent)));
+                        const want = (a.bullets || []).map(clean).filter(b => b && !have.has(key(b)));
+                        if (!want.length) { fail(a, (a.bullets || []).length ? 'already there' : 'no bullets'); return; }
+                        const add = bulletsHtml(want);
                         const ul = Array.from(doc.body.children).filter(x => x.tagName === 'UL' || x.tagName === 'OL').pop();
                         const fresh = new DOMParser().parseFromString(add, 'text/html').body.firstChild;
                         if (ul) Array.from(fresh.children).forEach(li => ul.append(li)); else doc.body.append(fresh);

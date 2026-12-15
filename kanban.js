@@ -2488,13 +2488,19 @@
             if (!head) return;
             const title = kbNorm(head.textContent.replace(/⁣/g, ''));
             const lines = new Set(Array.from(doc.querySelectorAll('h6')).map(h => kbNorm(h.textContent).replace(/^✓\s*/, '')));
-            const itemsOf = c => this.kanban.columns.reduce((a, col) => a.concat(this.kbColItems(c, col.id).map(x => kbNorm(x.text)).filter(Boolean)), []);
+            const itemsOf = c => this.kbCardTabCols(c).reduce((a, col) => a.concat(this.kbColItems(c, col.id).map(x => kbNorm(x.text)).filter(Boolean)), []);
             const same = this.kbCards().filter(c => kbNorm(c.title) === title);
             const allIn = same.filter(c => itemsOf(c).every(t => lines.has(t)));
             const full = allIn.filter(c => new Set(itemsOf(c)).size === lines.size);
             const card = same.length === 1 ? same[0] : (full.length === 1 ? full[0] : null);
             if (!card) return;
-            if (allIn.includes(card)) { this._kbCardTabFor = card.id; this._kbCardTabSeen = tab.content; }
+            if (allIn.includes(card)) {
+                this._kbCardTabFor = card.id; this._kbCardTabSeen = tab.content;
+                // Written when every board was shown: again, with just the card's.
+                const heads = Array.from(doc.querySelectorAll('h4')).filter(h => !h.textContent.startsWith(MEET_MARK)).length;
+                if (heads !== this.kbCardTabCols(card).length) { this.writeKbCardTab(card); return; }
+                this._kbCardTabCols = this.kbCardTabCols(card).map(c => c.id);
+            }
             else { this.writeKbCardTab(card); return; } // the card has newer items
             this.kbRefreshCardTabLinks(card);
         },
@@ -2523,6 +2529,53 @@
             if (typeof this.syncNotesPanesShowingTab === 'function') this.syncNotesPanesShowingTab('chart', tab.id, tab.content);
         },
 
+        // The same idea twice in one list of a note (an AI reply imported twice):
+        // the later copies go. Only plain lines - nothing under them, no picture.
+        kbDedupeNoteHtml(html) {
+            if (!html || html.indexOf('<li') < 0) return html;
+            const doc = new DOMParser().parseFromString(`<body>${html}</body>`, 'text/html');
+            let gone = 0;
+            const norm = t => String(t || '').replace(/\s+/g, ' ').trim().toLowerCase();
+            doc.querySelectorAll('ul, ol').forEach((list) => {
+                const seen = new Set();
+                Array.from(list.children).forEach((li) => {
+                    if (li.tagName !== 'LI') return;
+                    const t = norm(li.textContent);
+                    if (!t) return;
+                    const plain = !li.querySelector('ul, ol, img') && !/\[\[(image|drawing):/.test(li.innerHTML);
+                    if (plain && seen.has(t)) { li.remove(); gone++; return; }
+                    seen.add(t);
+                });
+            });
+            return gone ? doc.body.innerHTML : html;
+        },
+        kbDedupeAllNotes() {
+            if (!this.kanban) return false;
+            let changed = false;
+            const fix = (it) => { if (it && it.note) { const n = this.kbDedupeNoteHtml(it.note); if (n !== it.note) { it.note = n; changed = true; } } };
+            const seen = new Set();
+            const walk = (o) => {
+                if (!o || typeof o !== 'object' || seen.has(o)) return;
+                seen.add(o);
+                if (Array.isArray(o)) { o.forEach(walk); return; }
+                if (Array.isArray(o.checklist)) o.checklist.forEach(fix);
+                if (o.colChecklists) Object.values(o.colChecklists).forEach(l => (l || []).forEach(fix));
+                if (Array.isArray(o.cards)) o.cards.forEach(walk);
+                if (Array.isArray(o.columns)) o.columns.forEach(walk);
+                if (Array.isArray(o.boards)) o.boards.forEach(walk);
+            };
+            walk(this.kanban);
+            return changed;
+        },
+
+        // The columns a card's notes tab shows: those of the board the card is on.
+        kbCardTabCols(card) {
+            const all = this.kanban.columns;
+            const col = card && all.find(c => c.id === card.column);
+            if (!col || (this.kanban.rows || []).length <= 1) return all;
+            const mine = all.filter(c => c.row === col.row);
+            return mine.length ? mine : all;
+        },
         writeKbCardTab(card) {
             const tab = this.kbCardTab(true);
             if (!tab || !card) return null;
@@ -2533,9 +2586,11 @@
             kbNoteLinkLines(card.links).forEach((t) => { parts.push(`<p>${escHtml(t)}</p>`); });
             // Meeting Notes: a Title of its own, before the columns'.
             parts.push(`<h4>${MEET_MARK}${MEET_TITLE}</h4>`, (card.meetingNotes && !/^\s*<p>(?:&nbsp;|\u00a0|\s|<br[^>]*>)*<\/p>/.test(card.meetingNotes) ? '<p>&nbsp;</p>' : '') + (card.meetingNotes || '<p>&nbsp;</p>'));
-            const multi = (this.kanban.rows || []).length > 1;
+            // Only the board (row) the card is on: the others' columns aren't shown.
+            const shownCols = this.kbCardTabCols(card);
+            const multi = new Set(shownCols.map(c => c.row)).size > 1;
             let lastRow = null;
-            this.kanban.columns.forEach((col) => {
+            shownCols.forEach((col) => {
                 // Several rows: divided by a line with the row's name.
                 if (multi && col.row !== lastRow) {
                     const r = this.kanban.rows.find(x => x.id === col.row);
@@ -2553,6 +2608,7 @@
             });
             const content = parts.join('');
             this._kbCardTabFor = card.id;
+            this._kbCardTabCols = shownCols.map(c => c.id);
             if (tab.content !== content) {
                 tab.content = content;
                 if (typeof this.refreshEmbeddedEditors === 'function') this.refreshEmbeddedEditors();
@@ -2573,7 +2629,7 @@
             if (tab.content === this._kbCardTabSeen) return;
             this._kbCardTabSeen = tab.content;
             const doc = new DOMParser().parseFromString(`<body>${tab.content}</body>`, 'text/html');
-            const cols = this.kanban.columns;
+            const cols = (this._kbCardTabCols && this._kbCardTabCols.map(id => this.kanban.columns.find(c => c.id === id)).filter(Boolean)) || this.kbCardTabCols(card);
             let i = -1;
             let newTitle = '';
             let desc = null; // the lines under the title
@@ -5036,6 +5092,7 @@
         try { this.kbRetireNotes(); } catch (e) { console.error('Kanban notes:', e); }
         if (before !== this.currentSlotIndex) this._kbCardTabFor = null;
         try { if (this.kanban) this.kbFindCardTabCard(); } catch (e) { console.error('Card notes:', e); }
+        try { if (this.kbDedupeAllNotes()) { const sc = this._kbCardTabFor && this.kbCard && this.kbCard(this._kbCardTabFor); if (sc) this.writeKbCardTab(sc); this.autosave(); } } catch (e) { console.error('Duplicate ideas:', e); }
         // The flowchart branch is brought up to date (names and layout as this
         // version draws them).
         if (this.kanban && this.kanban.cards.length) { try { this.syncKanbanFlow(); } catch (e) { console.error('Kanban branch:', e); } }
