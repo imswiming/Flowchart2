@@ -704,6 +704,8 @@
             if (Array.isArray(raw.rows)) own.rows = raw.rows.filter(r => typeof r === 'string');
             // A Kanban card's matrix: its checklist items are the rows (vmCardRows).
             if (typeof raw.card === 'string' && raw.card) own.card = raw.card;
+            // A card matrix's Pugh columns (checklist items) folded away.
+            if (Array.isArray(raw.foldItems)) { const f = raw.foldItems.filter(r => typeof r === 'string'); if (f.length) own.foldItems = f; }
             // Rows folded to a thin strip.
             if (Array.isArray(raw.foldRows)) { const f = raw.foldRows.filter(r => typeof r === 'string'); if (f.length) own.foldRows = f; }
             // A card matrix's Pugh scores: { checklist item id: { criterion id: score } }.
@@ -2059,7 +2061,7 @@
             this.vmLayout();
             this._ibMorphCv.render();
             const hint = view.querySelector('.ib-hint');
-            if (hint) hint.textContent = this._vmPugh && !this._vmComboMode ? '🏆 Rank compares two at a time · click a score to type one · best ideas on the left · click an idea for its picture or text · Shift + click to combine' : this._vmComboMode ? 'Tap pictures to pick them for the combination · then 💾 Save' : 'Click a row (or a combination) then paste pictures into it · drag to move · corner scales · top handle rotates';
+            if (hint) hint.textContent = this._vmPugh && !this._vmComboMode ? '🏆 Rank compares two at a time · click a score to type one · best ideas on the left · click an idea to select it for Rank selection · double-click it for its picture or text · Shift + click to combine' : this._vmComboMode ? 'Tap pictures to pick them for the combination · then 💾 Save' : 'Click a row (or a combination) then paste pictures into it · drag to move · corner scales · top handle rotates';
             if (first) this._ibMorphCv.fit();
             this.vmNotesSoon();
         },
@@ -2831,7 +2833,11 @@
         vmOnPugh(p) { if (!this._vmPugh) return false; const Y = this.vmPughY(); return p.x > this.vmPughX() - 40 && p.y > Y - 90 && p.y < Y + this.vmPughSize().h + 80; },
         vmPughSize() {
             const cm = this.vmCardMode();
-            if (cm) return { w: LABEL_W + PUGH_WT + this.vmCardRows(cm).length * PUGH_COL + PUGH_ADD, h: PUGH_HEAD + this.vmCardCrits(cm).length * PUGH_ROW + PUGH_NEWROW };
+            if (cm) {
+                const all = this.vmCardRows(cm).length;
+                const nf = this.vmCardRows(cm).filter(r => (cm.foldItems || []).includes(r.item.id)).length;
+                return { w: LABEL_W + PUGH_WT + (all - nf) * PUGH_COL + nf * PUGH_FOLD + PUGH_ADD, h: PUGH_HEAD + this.vmCardCrits(cm).length * PUGH_ROW + PUGH_NEWROW };
+            }
             const ideas = this.vmIdeas();
             const on = ideas.filter(it => !it.fold).length;
             return { w: LABEL_W + PUGH_WT + on * PUGH_COL + (ideas.length - on) * PUGH_FOLD + PUGH_ADD, h: PUGH_HEAD + this.vmCrits().length * PUGH_ROW + PUGH_NEWROW };
@@ -2995,11 +3001,23 @@
                 const ws = got.reduce((a, e) => a + e.w, 0);
                 return { sum, avg: ws ? sum / ws : null, full: got.length === crits.length };
             };
-            const items = rows.map((r, i) => ({ it: r.item, i, t: total(r.item) })).sort((a, b) => {
+            let items = rows.map((r, i) => ({ it: r.item, i, t: total(r.item) })).sort((a, b) => {
                 if (a.t.full || b.t.full) { if (a.t.full && b.t.full) return a.t.sum - b.t.sum || a.i - b.i; return a.t.full ? -1 : 1; }
                 if (a.t.avg === null || b.t.avg === null) return (a.t.avg === null ? 1 : 0) - (b.t.avg === null ? 1 : 0) || a.i - b.i;
                 return a.t.avg - b.t.avg || a.i - b.i;
             }).map(e => e.it);
+            const foldSet = new Set(m.foldItems || []);
+            const foldedItems = items.filter(it => foldSet.has(it.id));
+            items = items.filter(it => !foldSet.has(it.id));
+            const setFold = (ids, on) => {
+                this.ibBefore('morph');
+                const f = new Set(m.foldItems || []);
+                ids.forEach(id => (on ? f.add(id) : f.delete(id)));
+                if (f.size) m.foldItems = [...f]; else delete m.foldItems;
+                ids.forEach(id => this.vmRankSel().delete(id));
+                this.ibChanged();
+                this.renderMorphView();
+            };
             const { w: W, h: H } = this.vmPughSize();
             const box = (cls, x, y, w, h, ...kids) => el('div', { class: cls, style: `left:${x}px;top:${y}px;width:${w}px;height:${h}px` }, ...kids);
             const button = (b) => { b.addEventListener('pointerdown', e => e.stopPropagation()); return b; };
@@ -3021,8 +3039,15 @@
                     if (sel.has(it.id)) sel.delete(it.id); else sel.add(it.id);
                     this.renderMorphView();
                 });
-                head.append(box(`ib-pugh-fold col${sel.has(it.id) ? ' ib-pugh-selcol' : ''}`, IX + k * PUGH_COL, 0, PUGH_COL, PUGH_HEAD, th));
+                const f = button(el('button', { class: 'ib-btn ib-ui', type: 'button', text: '⇥ Fold', title: 'Fold this column away (not ranked while folded)' }));
+                f.addEventListener('click', (e) => { e.stopPropagation(); setFold([it.id], true); });
+                head.append(box(`ib-pugh-fold col ib-pugh-hovfold${sel.has(it.id) ? ' ib-pugh-selcol' : ''}`, IX + k * PUGH_COL, 0, PUGH_COL, PUGH_HEAD, f, th));
             });
+            if (foldedItems.length) {
+                const all = button(el('button', { class: 'ib-btn ib-ui', type: 'button', text: `Unfold all (${foldedItems.length})`, title: 'Bring every folded column back' }));
+                all.addEventListener('click', (e) => { e.stopPropagation(); setFold(foldedItems.map(x => x.id), false); });
+                head.append(box('ib-pugh-fold', 0, 0, LABEL_W, PUGH_HEAD, all));
+            }
             frame.append(head);
             crits.forEach((c, i) => {
                 const y = PUGH_HEAD + i * PUGH_ROW;
@@ -3057,6 +3082,13 @@
                     });
                     frame.append(box(`ib-pugh-cell${sel.has(it.id) ? ' ib-pugh-selcol' : ''}`, IX + k * PUGH_COL, y, PUGH_COL, PUGH_ROW, chip, wt !== 1 && s !== null ? el('small', { text: `×${wt} = ${Math.round(s * wt * 100) / 100}` }) : null));
                 });
+            });
+            // Folded columns: thin strips, a click brings one back.
+            foldedItems.forEach((it, k) => {
+                const f = button(el('button', { class: 'ib-pugh-strip ib-ui', type: 'button', title: 'Folded (not ranked) - click to unfold' }, el('span', { text: it.text })));
+                f.style.cssText = `left:${IX + items.length * PUGH_COL + k * PUGH_FOLD}px;top:${PUGH_HEAD}px;width:${PUGH_FOLD}px;height:${H - PUGH_HEAD}px`;
+                f.addEventListener('click', (e) => { e.stopPropagation(); setFold([it.id], false); });
+                frame.append(f);
             });
             // ＋ item: a thin empty column after the last one.
             const add = button(el('button', { class: 'ib-pugh-addcol ib-ui', type: 'button', text: '＋', 'aria-label': 'New checklist item', title: 'New checklist item on the card (a column here)' }));
@@ -3119,28 +3151,28 @@
                 const picks = e => e.button === 0 && (e.shiftKey || this._vmComboMode);
                 th.addEventListener('pointerdown', (e) => { if (picks(e)) { e.stopPropagation(); e.preventDefault(); } });
                 th.addEventListener('click', (e) => { if (picks(e)) { e.stopPropagation(); this.vmPickIdea(it, e.shiftKey); } });
-                // A plain click (not the end of a pan): its picture / drawing / text.
-                if (!it.picks) {
-                    let down = null;
-                    th.addEventListener('pointerdown', (e) => { down = { x: e.clientX, y: e.clientY }; });
-                    th.addEventListener('click', (e) => {
-                        if (picks(e) || !down || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 6) return;
-                        e.stopPropagation();
-                        this.vmIdeaMenu(e, it);
-                    });
-                    th.classList.add('ib-th-menu');
-                    th.title = `${th.title} · click: picture, drawing or text`;
-                }
-                // Ctrl + click: one of the columns 🏆 Rank → "Rank selection" compares.
+                // A plain click (not the end of a pan): select it for 🏆 Rank →
+                // "Rank selection" (or leave it out again). Double-click: its
+                // picture / drawing / text.
                 const sel = this.vmRankSel();
+                let down = null;
+                th.addEventListener('pointerdown', (e) => { down = { x: e.clientX, y: e.clientY }; });
                 th.addEventListener('click', (e) => {
-                    if (!(e.ctrlKey || e.metaKey)) return;
+                    if (picks(e) || !down || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 6) return;
                     e.stopPropagation();
-                    e.stopImmediatePropagation();
-                    if (sel.has(it.id)) sel.delete(it.id); else sel.add(it.id);
-                    this.renderMorphView();
-                }, true);
-                th.title = `${th.title} · Ctrl + click: select for ranking`;
+                    clearTimeout(this._vmSelTimer);
+                    // (Held back a moment, so a double-click doesn't flip it twice.)
+                    this._vmSelTimer = setTimeout(() => {
+                        if (sel.has(it.id)) sel.delete(it.id); else sel.add(it.id);
+                        this.renderMorphView();
+                    }, 220);
+                });
+                if (!it.picks) {
+                    th.addEventListener('dblclick', (e) => { e.stopPropagation(); clearTimeout(this._vmSelTimer); this.vmIdeaMenu(e, it); });
+                    th.classList.add('ib-th-menu');
+                }
+                th.classList.add('ib-th-pick');
+                th.title = `${sel.has(it.id) ? 'Selected for ranking - click to leave it out' : 'Click to select for ranking (🏆 Rank → Rank selection)'}${it.picks ? '' : ' · double-click: picture, drawing or text'} · ${this._vmComboMode ? 'click to pick it for the combination' : 'Shift + click to pick it for a combination'}`;
                 const colBox = overCol(box(`ib-pugh-fold col${sel.has(it.id) ? ' ib-pugh-selcol' : ''}`, IX + k * PUGH_COL, 0, PUGH_COL, PUGH_HEAD, f, th), k);
                 head.append(colBox);
             });
@@ -3234,7 +3266,7 @@
                 menu.append(b);
             };
             item(`🏆 Rank all (${n})`, () => this.vmRankOpen(critId), n < 2);
-            item(`☑ Rank selection (${sel.size})`, () => this.vmRankOpen(critId, new Set(sel)), sel.size < 2, sel.size < 2 ? (cm ? 'Click at least two columns\' items first' : 'Ctrl + click at least two ideas at the top first') : 'Only the selected columns; the others keep their scores');
+            item(`☑ Rank selection (${sel.size})`, () => this.vmRankOpen(critId, new Set(sel)), sel.size < 2, sel.size < 2 ? 'Click at least two columns (the items or ideas at the top) first' : 'Only the selected columns; the others keep their scores');
             if (sel.size) item('Clear selection', () => { sel.clear(); this.renderMorphView(); });
             document.body.append(menu);
             menu.style.left = `${Math.min(e.clientX, window.innerWidth - menu.offsetWidth - 8)}px`;

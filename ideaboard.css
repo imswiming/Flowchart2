@@ -414,3 +414,4 @@ body.ib-ranking #reflection-panel { display: none !important; }
 .ib-row.last { border-bottom-left-radius: 12px; border-bottom-right-radius: 12px; }
 .ib-rowlabel.first { border-top-left-radius: 12px; }
 .ib-rowlabel.last { border-bottom-left-radius: 12px; }
+.ib-pugh-hovfold:hover > .ib-btn { opacity: 1; }
