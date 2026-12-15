@@ -511,8 +511,8 @@ body.ib-ranking #reflection-panel { display: none !important; }
 .ib-rank-treemid .ib-rank-worse { background: #d64545; border-color: #d64545; color: #fff; }
 .ib-rank-treemid .ib-rank-better { background: #2e9b57; border-color: #2e9b57; color: #fff; }
 .ib-rank-q .ib-rank-wrt { color: var(--ib-sub); }
-.ib-rank-wrtname { color: var(--ib-crit); }
-.ib-rank-wrtname.local { color: #0c66e4; }
+.ib-rank-wrtname { display: inline-block; padding: 1px 8px; border-radius: 8px; background: #ffcc00; color: #2b2200; }
+.ib-rank-wrtname.local { background: #0c66e4; color: #fff; }
 .ib-rank-q .ib-rank-basename { color: #6b7a8f; }
 .ib-rank-wrtbox { display: flex; flex-direction: column; gap: 6px; align-self: center; max-width: 260px; font-size: 18px; color: var(--ib-sub); }
 .ib-rank-wrtbox b { font-size: 22px; }

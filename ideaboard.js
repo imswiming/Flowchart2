@@ -358,6 +358,10 @@
             if (e.target.closest('.ib-ui, [contenteditable="true"]')) return;
             if (e.pointerType === 'mouse' && e.button !== 0 && e.button !== 1) return;
             try { host.setPointerCapture(e.pointerId); } catch (err) { /* fine */ }
+            // A mouse is one pointer: one left over from a release that never
+            // arrived (it ended on the ranking cards, a redraw...) would make this
+            // a two-finger pinch, and the drag would do nothing.
+            if (e.pointerType === 'mouse' || pts.size >= 2) pts.clear();
             pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
             if (pts.size === 2) {
                 const [a, b] = twoPts();
@@ -508,6 +512,7 @@
         };
         host.addEventListener('pointerup', up);
         host.addEventListener('pointercancel', up);
+        host.addEventListener('lostpointercapture', (e) => { if (pts.has(e.pointerId)) up(e); });
         host.addEventListener('wheel', (e) => {
             // Something that scrolls by itself under the mouse keeps its scrolling.
             for (let n = e.target; n && n !== host; n = n.parentElement) {
@@ -4043,7 +4048,7 @@
                 el('span', { class: 'ib-rank-is', text: 'than' }));
             const cr = crits.find(c => c.id === hl.crit) || {};
             wrap.append(tree(sides[1]), mid, tree(sides[0]), el('div', { class: 'ib-rank-wrtbox' }, el('span', { text: 'with respect to' }), el('b', { class: `ib-rank-wrtname${cr.local ? ' local' : ''}`, text: cr.name || '' })));
-            ['pointerdown', 'wheel'].forEach(t => wrap.addEventListener(t, e => e.stopPropagation()));
+            wrap.querySelectorAll('button').forEach(b => b.addEventListener('pointerdown', e => e.stopPropagation()));
             layer.append(wrap);
         },
         // The highlighted row, columns and trees brought into view, beside the cards.
