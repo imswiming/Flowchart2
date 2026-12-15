@@ -3225,7 +3225,7 @@
 
         // The ideas under one of a card's criteria: one node per idea (a second
         // one with the same name is merged into the first, children and all),
-        // and a single empty + node, hard right.
+        // and a single empty + node, hard right (none while there are no ideas).
         kbTidyIdeas(cn) {
             if (!cn || !Array.isArray(cn.children)) return;
             const out = [];
@@ -3246,7 +3246,8 @@
             // and done under the card's other criteria too (kbCardCritPull).
             cn._ccIdeas = new Map(out.map(x => [x, kbIdeaKey(x.name)]));
             const ph = cn.children.find(x => x && this.isPlaceholderNodeData(x)) || (typeof this.createPlaceholderNode === 'function' ? this.createPlaceholderNode() : null);
-            if (ph) out.push(ph);
+            // (No empty + node under a criterion with nothing under it yet.)
+            if (ph && out.length) out.push(ph);
             cn.children = out;
         },
 
