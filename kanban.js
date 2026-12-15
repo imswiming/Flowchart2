@@ -3055,6 +3055,13 @@
                 const at = last && this.isPlaceholderNodeData(last) ? kids.length - 1 : kids.length;
                 kids.splice(at, 0, g);
             }
+            // Always the card's rightmost node (only its trailing empty + after it).
+            {
+                const at = kids.indexOf(g);
+                let end = kids.length;
+                while (end > 0 && kids[end - 1] && kids[end - 1] !== g && this.isPlaceholderNodeData(kids[end - 1])) end--;
+                if (at >= 0 && at !== end - 1) { kids.splice(at, 1); kids.splice(end - 1, 0, g); }
+            }
             g.color = YELLOW;
             if (!Array.isArray(g.children)) g.children = [];
             const loose = kids.filter(x => x && x._cardCrit);
