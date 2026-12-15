@@ -392,7 +392,55 @@
                 if (j && Array.isArray(j.actions)) return j;
             } catch (e) { /* next */ }
         }
+        // A reply copied from a chat loses its ``` fences: the JSON object in the
+        // text that has "actions" (braces matched, strings skipped).
+        for (let at = text.indexOf('{'); at >= 0; at = text.indexOf('{', at + 1)) {
+            let depth = 0;
+            let str = false;
+            for (let i = at; i < text.length; i++) {
+                const ch = text[i];
+                if (str) { if (ch === '\\') i++; else if (ch === '"') str = false; continue; }
+                if (ch === '"') str = true;
+                else if (ch === '{') depth++;
+                else if (ch === '}' && --depth === 0) {
+                    try { const j = JSON.parse(text.slice(at, i + 1)); if (j && Array.isArray(j.actions)) return j; } catch (e) { /* next */ }
+                    break;
+                }
+            }
+        }
         return null;
+    };
+
+    // Text that looks like an import but doesn't parse: what's wrong, and where.
+    const replyProblem = (text) => {
+        const fenced = /```flowchart-import\s*\n([\s\S]*?)(```|$)/i.exec(text);
+        let body = fenced ? fenced[1] : null;
+        if (!body && /"actions"\s*:/.test(text)) { const at = text.indexOf('{'); if (at >= 0) body = text.slice(at, text.lastIndexOf('}') + 1); }
+        if (!body || !body.trim()) return null;
+        try {
+            const j = JSON.parse(body.trim());
+            if (!j || typeof j !== 'object') return 'The import block isn\'t a JSON object.';
+            if (!Array.isArray(j.actions)) return 'The import block has no "actions" list.';
+            return null;
+        } catch (e) {
+            const msg = String(e && e.message || e);
+            const b = body.trim();
+            const pos = Number((/position (\d+)/i.exec(msg) || [])[1]);
+            let where = '';
+            if (Number.isFinite(pos)) {
+                const before = b.slice(0, pos);
+                const line = before.split('\n').length;
+                const col = pos - before.lastIndexOf('\n');
+                const lineText = b.split('\n')[line - 1] || '';
+                where = `\n\nLine ${line}, column ${col}:\n${lineText.trim().slice(0, 160)}`;
+            }
+            const hints = [];
+            if (/[“”‘’]/.test(b)) hints.push('it has curly quotes (“ ”) - JSON needs straight quotes (")');
+            if (/,\s*[}\]]/.test(b)) hints.push('there\'s a comma before a } or ]');
+            if (/\/\/|\/\*/.test(b)) hints.push('it has comments, which JSON doesn\'t allow');
+            if (/'[^']*'\s*:/.test(b)) hints.push('it uses single quotes for names');
+            return `The import block's JSON has a syntax error: ${msg}${where}${hints.length ? `\n\nLikely: ${hints.join('; ')}.` : ''}\n\nAsk the AI to send the import block again as valid JSON.`;
+        }
     };
 
     // What an action will do, in words (and whether it can be done here).
@@ -428,7 +476,9 @@
             foot.textContent = '';
             parsed = parseReply(ta.value || '');
             if (!parsed) {
-                list.append(el('div', { class: 'ai-x-note', text: ta.value.trim() ? 'No flowchart-import block found in that text.' : '' }));
+                const bad = ta.value.trim() ? replyProblem(ta.value) : null;
+                if (bad) list.append(el('div', { class: 'ai-x-warn ai-x-err', text: bad }));
+                else list.append(el('div', { class: 'ai-x-note', text: ta.value.trim() ? 'No flowchart-import block found in that text.' : '' }));
                 foot.append(el('button', { class: 'ib-btn', type: 'button', text: 'Close', onclick: close }));
                 return;
             }
@@ -467,9 +517,31 @@
         });
         const openB = el('button', { class: 'ib-btn', type: 'button', text: '📂 Open reply file…', title: 'Load Claude\'s reply from a .md, .txt or .json file' });
         openB.addEventListener('click', () => file.click());
-        box.append(el('div', { class: 'ai-x-note', text: 'Paste the reply, or open it from a file; each change it suggests is listed below - untick any you don\'t want.' }), el('div', { class: 'ai-x-filebar' }, openB, file), ta, list, foot);
+        // The reply is taken from the clipboard (copy it in the chat, then 📥).
+        const note = el('div', { class: 'ai-x-note', text: 'Reading the clipboard…' });
+        const fromClip = async (asked) => {
+            let text = '';
+            try { text = await navigator.clipboard.readText(); } catch (e) { text = ''; }
+            if (text && parseReply(text)) {
+                ta.value = text;
+                note.textContent = 'Taken from the clipboard; each change it suggests is listed below - untick any you don\'t want.';
+                read();
+            } else if (text && replyProblem(text)) {
+                // An import block that doesn't parse: shown, with what's wrong.
+                ta.value = text;
+                note.textContent = 'Taken from the clipboard, but it can\'t be read:';
+                read();
+                alert(replyProblem(text));
+            } else {
+                note.textContent = asked && text ? 'The clipboard has no import block - copy Claude\'s whole reply (or its import block), then click 📋 again.' : 'Copy Claude\'s reply, then click 📋 From clipboard (or paste it below, or open it from a file).';
+                ta.focus();
+            }
+        };
+        const clipB = el('button', { class: 'ib-btn ib-primary', type: 'button', text: '📋 From clipboard', title: 'Take the reply you copied' });
+        clipB.addEventListener('click', () => fromClip(true));
+        box.append(note, el('div', { class: 'ai-x-filebar' }, clipB, openB, file), ta, list, foot);
         foot.append(el('button', { class: 'ib-btn', type: 'button', text: 'Close', onclick: close }));
-        ta.focus();
+        fromClip(false);
     };
 
     // Is this (name or id) a criterion shared by every card?
@@ -658,6 +730,7 @@
 .ai-x { width: min(820px, 94vw); }
 .ai-x-text { margin: 0 14px; min-height: 240px; max-height: 50vh; resize: vertical; font: 13px/1.45 ui-monospace, Consolas, monospace; padding: 10px; border: 1px solid var(--ib-line); border-radius: 8px; background: var(--ib-surface-2, transparent); color: var(--ib-text); }
 .ai-x-note { margin: 0 14px 10px; font-size: 14px; color: var(--ib-sub); }
+.ai-x-err { white-space: pre-wrap; font-size: 13px; }
 .ai-x-warn { margin: 8px 14px; padding: 8px 10px; border-radius: 8px; background: rgba(231, 84, 128, 0.15); color: var(--ib-text); font-size: 14px; }
 .ai-x-list { overflow: auto; max-height: 34vh; padding: 8px 0; }
 .ai-x-row { display: flex; gap: 10px; align-items: flex-start; margin: 0 14px; padding: 6px 4px; font-size: 14px; border-bottom: 1px solid var(--ib-line); cursor: pointer; }
