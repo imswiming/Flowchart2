@@ -7396,7 +7396,26 @@ class FlowchartViewer {
             entries.push({ scope: this._activeNotesScope, tab: active, pinned: false });
         }
 
-        entries.forEach(({ scope, tab, pinned }) => {
+        // Tool tabs (🎯 criteria, 🧩 morph, a Gantt's notes, ... - a name that
+        // starts with a symbol) first; a divider; then the plain notes, global
+        // (🌐) and this flowchart's.
+        const isTool = ({ scope, tab }) => (this.gantt && this.gantt.notesTabId === tab.id)
+            || (scope !== 'global' && /^[^\p{L}\p{N}\s]/u.test(String(tab.name || '').trim()));
+        const tools = entries.filter(isTool);
+        const plain = entries.filter(e => !isTool(e));
+        entries.length = 0;
+        entries.push(...tools);
+        if (tools.length && plain.length) entries.push({ divider: true });
+        entries.push(...plain);
+
+        entries.forEach(({ scope, tab, pinned, divider }) => {
+            if (divider) {
+                const d = document.createElement('div');
+                d.className = 'notes-tab-divider';
+                d.setAttribute('role', 'separator');
+                bar.appendChild(d);
+                return;
+            }
             // A card's own notes (kanban.js) are a hidden tab: never in the bar.
             if (typeof this.isHiddenNotesTab === 'function' && this.isHiddenNotesTab(tab)) return;
             const isActive = `${scope}:${tab.id}` === activeKey;

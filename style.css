@@ -4176,3 +4176,6 @@ body.node-editing #flowchart .fold-arrow-btn { display: none !important; }
     #reflection-panel-header { padding-top: 2px !important; padding-bottom: 2px !important; min-height: 0 !important; }
     #reflection-panel-header .left-panel-tab { padding: 3px 10px; font-size: 11px; }
 }
+
+/* Notes tab bar: tool tabs above, the plain notes (global / this flowchart's) below. */
+.notes-tab-divider { flex: 0 0 100%; height: 0; border-top: 1px solid var(--border); margin: 2px 0; }
