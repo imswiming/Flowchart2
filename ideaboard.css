@@ -505,3 +505,8 @@ body.ib-ranking #reflection-panel { display: none !important; }
 .ib-rank-q .ib-rank-cmpname { color: #d98a1c; }
 .ib-rank-q.ib-rank-than { padding: 8px 14px 4px; }
 .ib-rank-q .ib-rank-basename { color: var(--ib-text); }
+.ib-rank-treemid { display: flex; flex-direction: column; align-items: stretch; justify-content: center; gap: 10px; align-self: center; min-width: 140px; }
+.ib-rank-treemid .ib-btn { font-size: 17px; padding: 10px 14px; }
+.ib-rank-treemid .ib-rank-is { text-align: center; font-size: 18px; font-weight: 600; color: var(--ib-sub); }
+.ib-rank-treemid .ib-rank-worse { background: #d64545; border-color: #d64545; color: #fff; }
+.ib-rank-treemid .ib-rank-better { background: #2e9b57; border-color: #2e9b57; color: #fff; }

@@ -3947,7 +3947,7 @@
             window.addEventListener('pointerdown', where, true);
             document.body.append(dock);
             document.body.classList.add('ib-ranking');
-            this._vmRank = { sync, close, dispose, dock, critId, pair, known: () => known, hl: () => (st.s.finished ? { crit: critId } : { crit: critId, base: st.s.baselineId, cmp: current() }) };
+            this._vmRank = { sync, close, dispose, dock, critId, pair, known: () => known, answer: a => answer(a), hl: () => (st.s.finished ? { crit: critId } : { crit: critId, base: st.s.baselineId, cmp: current() }) };
             isolate();
         },
         // The results: each column's weighted total under the table (pass /
@@ -4028,10 +4028,15 @@
             });
             if (!hl.base || !hl.cmp || !layer) return;
             const name = (id) => { const c = cols.find(it => it.id === id); return c ? (c.text || c.name || 'Option') : 'Option'; };
+            // Read as a sentence: <compared> is [worse | same | better] than <baseline>.
             const wrap = el('div', { class: 'ib-rank-trees', style: `left:${x}px;top:${y}px` });
-            sides.forEach(([k, label]) => {
-                wrap.append(el('div', { class: `ib-rank-tree ${k}` }, el('div', { class: 'ib-rank-treehead' }, el('span', { class: 'ib-rank-coltag', text: label }), el('b', { text: name(hl[k]) })), this.vmTreeEl(this.vmOptionNodes(hl[k]))));
-            });
+            const tree = ([k, label]) => el('div', { class: `ib-rank-tree ${k}` }, el('div', { class: 'ib-rank-treehead' }, el('span', { class: 'ib-rank-coltag', text: label }), el('b', { text: name(hl[k]) })), this.vmTreeEl(this.vmOptionNodes(hl[k])));
+            const btn = (text, a, cls, title) => { const b = el('button', { class: `ib-btn ib-ui ${cls}`, type: 'button', text, title }); b.addEventListener('click', (e) => { e.stopPropagation(); if (this._vmRank && this._vmRank.answer) this._vmRank.answer(a); }); return b; };
+            const mid = el('div', { class: 'ib-rank-treemid' },
+                el('span', { class: 'ib-rank-is', text: 'is' }),
+                btn('− Worse', '-', 'ib-rank-worse', 'Worse (left arrow)'), btn('S Same', 'S', '', 'Same (down arrow)'), btn('+ Better', '+', 'ib-rank-better', 'Better (right arrow)'),
+                el('span', { class: 'ib-rank-is', text: 'than' }));
+            wrap.append(tree(sides[1]), mid, tree(sides[0]));
             ['pointerdown', 'wheel'].forEach(t => wrap.addEventListener(t, e => e.stopPropagation()));
             layer.append(wrap);
         },
