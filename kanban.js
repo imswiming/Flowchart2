@@ -2985,24 +2985,61 @@
             if (!name || !this.criteria || !this.criteria.length) return false;
             const card = this.kbFindNode(cardId);
             if (!card) return false;
-            const kidsOf = n => n._critOn ? (n._critSaved || (n._critSaved = [])) : n._kbColView ? (n._kbColSaved || (n._kbColSaved = [])) : (n.children || (n.children = []));
+            const g = this.kbCardCritGroup(card);
+            if (!g) return false;
             let added = false;
-            this.criteria.forEach((c) => {
-                const kids = kidsOf(card);
-                let cn = kids.find(x => x && x._cardCrit === c.id);
-                if (!cn) {
-                    cn = { name: c.name, color: this.critColorOf(c), _cardCrit: c.id, children: [] };
-                    kids.push(cn);
-                } else {
-                    cn.name = c.name;
-                    cn.color = this.critColorOf(c);
-                    if (!Array.isArray(cn.children)) cn.children = [];
-                }
+            g.children.forEach((cn) => {
+                if (!cn || !cn._cardCrit) return;
+                if (!Array.isArray(cn.children)) cn.children = [];
                 const dup = cn.children.find(x => x && kbNorm(x.name).toLowerCase() === name.toLowerCase());
                 if (!dup) { cn.children.push({ name }); added = true; }
             });
             if (added) { this.renderFlowchart(this.rootData); this.autosave(); }
             return added;
+        },
+
+        // A card node's yellow "Criteria" node, with one yellow child per
+        // criterion (in the criteria's order) - made if missing. Criterion nodes
+        // left straight under the card (made before there was a Criteria node)
+        // move into it. A criterion that's gone keeps its node only while
+        // something is written under it.
+        kbCardCritGroup(card) {
+            const crits = Array.isArray(this.criteria) ? this.criteria : [];
+            if (!card || !crits.length) return null;
+            const field = card._critOn ? '_critSaved' : card._kbColView ? '_kbColSaved' : 'children';
+            if (!Array.isArray(card[field])) card[field] = [];
+            const kids = card[field];
+            const YELLOW = '#ffcc00';
+            let g = kids.find(x => x && x._cardCritG);
+            if (!g) {
+                g = { name: 'Criteria', color: YELLOW, _cardCritG: true, children: [] };
+                const last = kids[kids.length - 1];
+                const at = last && this.isPlaceholderNodeData(last) ? kids.length - 1 : kids.length;
+                kids.splice(at, 0, g);
+            }
+            g.color = YELLOW;
+            if (!Array.isArray(g.children)) g.children = [];
+            const loose = kids.filter(x => x && x._cardCrit);
+            loose.forEach(x => kids.splice(kids.indexOf(x), 1));
+            const have = g.children.filter(x => x && x._cardCrit).concat(loose);
+            const out = [];
+            crits.forEach((c) => {
+                const mine = have.filter(x => x._cardCrit === c.id);
+                let cn = mine[0];
+                if (!cn) cn = { name: c.name, _cardCrit: c.id, children: [] };
+                if (!Array.isArray(cn.children)) cn.children = [];
+                mine.slice(1).forEach(x => (x.children || []).forEach((y) => {
+                    if (y && !cn.children.some(z => z && kbNorm(z.name).toLowerCase() === kbNorm(y.name).toLowerCase())) cn.children.push(y);
+                }));
+                cn.name = c.name;
+                cn.color = this.critColorOf(c);
+                out.push(cn);
+            });
+            const ids = new Set(crits.map(c => c.id));
+            have.forEach((x) => { if (!ids.has(x._cardCrit) && (x.children || []).some(y => y && !this.isPlaceholderNodeData(y))) out.push(x); });
+            // Anything else written straight under the Criteria node stays, after the criteria.
+            g.children = out.concat(g.children.filter(x => x && !x._cardCrit));
+            return g;
         },
 
         kbWireCardNotes(editor) {
@@ -3740,8 +3777,9 @@
                     // green, or pink for an assumption.
                     const GREEN = '#00a67e';
                     itemNodes.forEach((inode, j) => syncBullets(inode, liveItems[j].note ? kbBulletTree(kbNoteDoc(liveItems[j].note)) : [], liveItems[j].id, '', GREEN));
+                    this.kbCardCritGroup(n);
                     const paintUnder = (parent, depth) => realKids(parent).forEach((c) => {
-                        if (!c || typeof c !== 'object' || c._critId || c._cardCrit) return;
+                        if (!c || typeof c !== 'object' || c._critId || c._cardCrit || c._cardCritG) return;
                         if (!c._kanban && !this.isPlaceholderNodeData(c)) c.color = kbNodeColor(c.name, depth === 1 ? n.color : GREEN);
                         paintUnder(c, depth + 1);
                     });
@@ -3766,7 +3804,7 @@
             const real = n => (n._critOn ? (n._critSaved || []) : n._kbColView ? (n._kbColSaved || []) : (n.children || []));
             // A hand-made node holding cards (a parent added to cards) is a group, not a new card.
             const holdsCards = (n) => !!n._kbGroup || real(n).some(c => c && ((c._kanban && !/^(ck|bl):/.test(c._kanban)) || (!c._kanban && holdsCards(c))));
-            const isNew = n => n && !n._kanban && !n._critId && !n._cardCrit && !this.isPlaceholderNodeData(n) && strip(n.name);
+            const isNew = n => n && !n._kanban && !n._critId && !n._cardCrit && !n._cardCritG && !this.isPlaceholderNodeData(n) && strip(n.name);
             let changed = false;
             // Bullet nodes under a checklist item go back into the item's note: a renamed one
             // renames its bullet, one added by hand becomes a new bullet (sub-bullet under a
@@ -3965,8 +4003,8 @@
                     const ideas = i === -1 ? [] : real(kids[i]).filter(y => y && !this.isPlaceholderNodeData(y) && strip(y.name)).map(untag);
                     if (i !== -1) kids.splice(i, 1);
                     card.checklist.splice(card.checklist.indexOf(it), 1);
-                    let cn = kids.find(x => x && x._cardCrit === c.id);
-                    if (!cn) { cn = { name: c.name, color: this.critColorOf(c), _cardCrit: c.id, children: [] }; kids.push(cn); }
+                    const g = this.kbCardCritGroup(node);
+                    let cn = g.children.find(x => x && x._cardCrit === c.id);
                     if (!Array.isArray(cn.children)) cn.children = [];
                     ideas.forEach((d) => { if (!cn.children.some(x => x && key(x.name) === key(d.name))) cn.children.push(d); });
                 });
