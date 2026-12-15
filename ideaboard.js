@@ -4339,6 +4339,7 @@
             } else if (!rows.length) {
                 layer.append(el('div', { class: 'ib-empty', style: `left:0;top:0;width:${W}px`, html: cm ? '<b>This card has no checklist items yet</b><br>Its checklist items are the rows (＋ item adds one), the bullets in their notes the ideas.' : own ? '<b>No criteria in this matrix yet</b><br>＋ Criterion adds one: a new one, or one of the flowchart\'s criteria.' : '<b>No criteria yet</b><br>The rows are the flowchart\'s criteria (🎯 on a node, or ＋ Criterion here).' }));
             }
+            const picOfRow = new Map(cm ? this.vmCardRows(cm).filter(x => x.node && x.node._nodePhotoUrl).map(x => [x.item.id, x.node._nodePhotoUrl]) : []);
             rows.forEach((r, i) => {
                 const y = this.vmRowTop(i);
                 const folded = this.vmRowFolded(i);
@@ -4353,7 +4354,9 @@
                 layer.append(band);
                 const IND = r.sub ? 36 : 0; // a sub-row starts further in, under its criterion
                 const nIdeas = folded ? (vm ? vm.items.filter(it => !it.combo && this.vmRowIndex(it) === i).length : 0) : 0;
-                const lab = el('div', { class: `ib-rowlabel${r.loose ? ' loose' : ''}${folded ? ' folded' : ''}${isAssump(r.name) ? ' assump' : ''}`, style: `left:${IND}px;top:${y}px;width:${LABEL_W - IND}px;height:${RH}px` }, el('span', { text: r.name || '(no name)', title: r.name || '', class: labelSize(r.name) }), folded ? el('small', { class: 'ib-foldcount', text: `${nIdeas} idea${nIdeas === 1 ? '' : 's'} folded` }) : null);
+                // A card's option: its picture (on its flowchart node) above its name.
+                const rowPic = cm && !folded && !r.loose ? (picOfRow.get(r.id) || '') : '';
+                const lab = el('div', { class: `ib-rowlabel${r.loose ? ' loose' : ''}${folded ? ' folded' : ''}${isAssump(r.name) ? ' assump' : ''}${rowPic ? ' ib-haspic' : ''}`, style: `left:${IND}px;top:${y}px;width:${LABEL_W - IND}px;height:${RH}px` }, rowPic ? el('img', { class: 'ib-rowpic', src: this.ibSrc(rowPic), alt: '', draggable: 'false' }) : null, el('span', { text: r.name || '(no name)', title: r.name || '', class: labelSize(r.name) }), folded ? el('small', { class: 'ib-foldcount', text: `${nIdeas} idea${nIdeas === 1 ? '' : 's'} folded` }) : null);
                 if (i === 0 && !IND) lab.classList.add('first');
                 if (i === rows.length - 1 && !IND) lab.classList.add('last');
                 if (!cm && !r.loose && !r.sub) lab.dataset.crit = r.id;
