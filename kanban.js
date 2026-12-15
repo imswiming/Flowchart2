@@ -2913,7 +2913,7 @@
                 const btn = document.createElement('button');
                 btn.type = 'button';
                 btn.className = 'kb-idea-btn';
-                btn.title = 'Add as an idea under every criterion';
+                btn.title = 'Add as an idea under every criterion of this card';
                 btn.textContent = '💡';
                 // Keeps the editor's own selection/focus from jumping when the
                 // button is pressed (it lives outside the editable content, but
@@ -2922,11 +2922,13 @@
                 btn.addEventListener('click', (e) => {
                     e.preventDefault();
                     e.stopPropagation();
+                    this.kbFindCardTabCard();
+                    const cardId = this._kbCardTabFor;
                     // Read straight from the line on screen, not the card's saved
                     // checklist - so it's always exactly what the button sits
                     // beside, even a word typed a moment ago and not yet pulled in.
-                    const opt = this.addCriteriaIdeaFromChecklistText(h.textContent);
-                    if (opt) {
+                    const added = cardId && this.kbAddCardCriteriaIdea(cardId, h.textContent);
+                    if (added) {
                         btn.classList.add('kb-idea-added');
                         setTimeout(() => { try { btn.classList.remove('kb-idea-added'); } catch (e2) { /* button gone */ } }, 700);
                     }
@@ -2971,6 +2973,36 @@
                 btn.style.left = (r.left - spRect.left + sp.scrollLeft) + 'px';
                 btn.style.top = (r.top - spRect.top + sp.scrollTop + r.height / 2 - size / 2) + 'px';
             });
+        },
+
+        // The 💡 idea button's target: this card's own criterion children (one
+        // per criterion, made the first time this card gets an idea put under
+        // it), not the flowchart-wide Global Criteria group (criteria.js) -
+        // another card's own idea under "Cost" stays on that other card, not
+        // mixed in here.
+        kbAddCardCriteriaIdea(cardId, text) {
+            const name = kbNorm(text);
+            if (!name || !this.criteria || !this.criteria.length) return false;
+            const card = this.kbFindNode(cardId);
+            if (!card) return false;
+            const kidsOf = n => n._critOn ? (n._critSaved || (n._critSaved = [])) : n._kbColView ? (n._kbColSaved || (n._kbColSaved = [])) : (n.children || (n.children = []));
+            let added = false;
+            this.criteria.forEach((c) => {
+                const kids = kidsOf(card);
+                let cn = kids.find(x => x && x._cardCrit === c.id);
+                if (!cn) {
+                    cn = { name: c.name, color: this.critColorOf(c), _cardCrit: c.id, children: [] };
+                    kids.push(cn);
+                } else {
+                    cn.name = c.name;
+                    cn.color = this.critColorOf(c);
+                    if (!Array.isArray(cn.children)) cn.children = [];
+                }
+                const dup = cn.children.find(x => x && kbNorm(x.name).toLowerCase() === name.toLowerCase());
+                if (!dup) { cn.children.push({ name }); added = true; }
+            });
+            if (added) { this.renderFlowchart(this.rootData); this.autosave(); }
+            return added;
         },
 
         kbWireCardNotes(editor) {
@@ -3709,7 +3741,7 @@
                     const GREEN = '#00a67e';
                     itemNodes.forEach((inode, j) => syncBullets(inode, liveItems[j].note ? kbBulletTree(kbNoteDoc(liveItems[j].note)) : [], liveItems[j].id, '', GREEN));
                     const paintUnder = (parent, depth) => realKids(parent).forEach((c) => {
-                        if (!c || typeof c !== 'object' || c._critId) return;
+                        if (!c || typeof c !== 'object' || c._critId || c._cardCrit) return;
                         if (!c._kanban && !this.isPlaceholderNodeData(c)) c.color = kbNodeColor(c.name, depth === 1 ? n.color : GREEN);
                         paintUnder(c, depth + 1);
                     });
@@ -3734,7 +3766,7 @@
             const real = n => (n._critOn ? (n._critSaved || []) : n._kbColView ? (n._kbColSaved || []) : (n.children || []));
             // A hand-made node holding cards (a parent added to cards) is a group, not a new card.
             const holdsCards = (n) => !!n._kbGroup || real(n).some(c => c && ((c._kanban && !/^(ck|bl):/.test(c._kanban)) || (!c._kanban && holdsCards(c))));
-            const isNew = n => n && !n._kanban && !n._critId && !this.isPlaceholderNodeData(n) && strip(n.name);
+            const isNew = n => n && !n._kanban && !n._critId && !n._cardCrit && !this.isPlaceholderNodeData(n) && strip(n.name);
             let changed = false;
             // Bullet nodes under a checklist item go back into the item's note: a renamed one
             // renames its bullet, one added by hand becomes a new bullet (sub-bullet under a
@@ -3775,6 +3807,38 @@
                             });
                             c._kanban = `bl:${item.id}:${at}`;
                             dirty = true;
+                        }
+                    } else if (mine(c)) {
+                        // An existing bullet, dragged under a different one (or
+                        // back under the item itself) in the flowchart: its tag,
+                        // and the note's own nesting, follow it here - otherwise
+                        // the note's old nesting (untouched by the drag) would
+                        // just rebuild it back where it was on the next sync.
+                        const hostPath = n === node ? '' : (mine(n) ? pathOf(n) : null);
+                        if (hostPath !== null) {
+                            const myPath = pathOf(c);
+                            const dot = myPath.lastIndexOf('.');
+                            const curParentPath = dot === -1 ? '' : myPath.slice(0, dot);
+                            if (curParentPath !== hostPath) {
+                                const mover = liAt(myPath);
+                                const hostLi = hostPath ? liAt(hostPath) : null;
+                                const hostContainer = hostPath ? (hostLi && hostLi.li) : doc.body;
+                                if (mover && hostContainer) {
+                                    const oldUl = mover.li.parentNode;
+                                    let ul = Array.from(hostContainer.children).filter(kbIsList).pop();
+                                    if (!ul) { ul = doc.createElement('ul'); hostContainer.appendChild(ul); }
+                                    ul.appendChild(mover.li);
+                                    if (oldUl && oldUl !== ul && !Array.from(oldUl.children).some(x => x.tagName === 'LI')) oldUl.remove();
+                                    const at = Array.from(ul.children).filter(x => x.tagName === 'LI').indexOf(mover.li);
+                                    const from = myPath, to = `${hostPath}${hostPath ? '.' : ''}${at}`;
+                                    const shift = (y) => {
+                                        if (mine(y)) { const p = pathOf(y); if (p === from || p.startsWith(from + '.')) y._kanban = `bl:${item.id}:${to}${p.slice(from.length)}`; }
+                                        real(y).filter(Boolean).forEach(shift);
+                                    };
+                                    shift(c);
+                                    dirty = true;
+                                }
+                            }
                         }
                     }
                     reparent(c);
