@@ -384,3 +384,9 @@ body.ib-ranking #reflection-panel { display: none !important; }
 /* The Pugh matrix's title, in the top-left corner of its box; a line under the ideas' row. */
 .ib-pugh-title { position: absolute; box-sizing: border-box; display: flex; align-items: flex-end; padding: 0 24px 12px; line-height: 1; font-family: var(--ib-head-font); font-size: 30px; font-weight: 700; color: var(--ib-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
 .ib-pugh-headline { position: absolute; background: var(--ib-line); }
+
+/* A Kanban card's own criterion in its Pugh matrix: blue, like its node. */
+.ib-rowlabel.ib-pugh-local span { color: #0c66e4; }
+.ib-rowlabel.ib-pugh-local { box-shadow: inset 4px 0 0 #0c66e4; }
+/* The morph row that pasted pictures go into (the one last clicked). */
+.ib-row.on { background: var(--ib-row-on); box-shadow: inset 0 0 0 2px var(--ib-accent); }

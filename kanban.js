@@ -3082,7 +3082,13 @@
             // criteria, blue - goes hard left, the shared ones hard right (then
             // the empty + nodes, as everywhere).
             const rest = g.children.filter(x => x && !x._cardCrit);
-            rest.forEach((x) => { if (x._cardCritL) { x.color = LOCAL_CRIT; this.kbTidyIdeas(x); } });
+            rest.forEach((x) => {
+                if (!x._cardCritL) return;
+                // (An id of its own, for its Pugh scores - ideaboard.js.)
+                if (typeof x._cardCritL !== 'string') x._cardCritL = uid('lc');
+                x.color = LOCAL_CRIT;
+                this.kbTidyIdeas(x);
+            });
             const blank = rest.filter(x => this.isPlaceholderNodeData(x));
             g.children = rest.filter(x => !blank.includes(x)).concat(out, blank);
             return g;
@@ -3183,7 +3189,7 @@
                     // A node added here, once named, is this card's own criterion
                     // (blue, outlined) - only on this card.
                     if (cn._cardCritL || this.isPlaceholderNodeData(cn) || !plain(cn.name)) return;
-                    cn._cardCritL = true;
+                    cn._cardCritL = uid('lc');
                     cn.color = LOCAL_CRIT;
                 });
             });

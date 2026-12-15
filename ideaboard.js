@@ -690,6 +690,16 @@
             if (Array.isArray(raw.rows)) own.rows = raw.rows.filter(r => typeof r === 'string');
             // A Kanban card's matrix: its checklist items are the rows (vmCardRows).
             if (typeof raw.card === 'string' && raw.card) own.card = raw.card;
+            // A card matrix's Pugh scores: { checklist item id: { criterion id: score } }.
+            if (raw.cardScores && typeof raw.cardScores === 'object') {
+                const cs = {};
+                Object.entries(raw.cardScores).forEach(([iid, m]) => {
+                    if (!m || typeof m !== 'object') return;
+                    const sc = Object.entries(m).filter(([, n]) => Number.isFinite(n));
+                    if (sc.length) cs[iid] = Object.fromEntries(sc);
+                });
+                if (Object.keys(cs).length) own.cardScores = cs;
+            }
             if (!own.id && !items.length && !combos.length && !skip.length && !out.length && !loose && !ws.length) return null;
             return Object.assign(own, { items, combos }, loose ? { loose } : null, ws.length ? { weights: Object.fromEntries(ws) } : null, skip.length ? { skip } : null, out.length ? { out } : null);
         },
@@ -1766,6 +1776,15 @@
         },
         vmOnCombos(p) { return p.y > this.vmRowsEnd() && !this.vmOnPugh(p); },
         vmEnsure() { if (!this.vmorph) this.vmorph = { items: [], combos: [] }; return this.vmorph; },
+        // The row pictures are pasted into (the one last clicked): outlined,
+        // straight away (no redraw).
+        vmShowTarget() {
+            const view = document.getElementById('ib-morph-view');
+            if (!view) return;
+            view.querySelectorAll('.ib-row[data-row]').forEach((b) => {
+                b.classList.toggle('on', !this._vmCombo && b.dataset.row === String(this._vmTarget));
+            });
+        },
         morphAddItems(items, at) {
             // Dropped on the Pugh matrices: to the row last clicked.
             if (at && this.vmOnPugh(at)) at = null;
@@ -1953,6 +1972,7 @@
                             app._vmTarget = r ? r.id : null;
                             app._vmCombo = null;
                         }
+                        app.vmShowTarget();
                         app.renderMorphBar();
                     },
                     dblBg: p => app.morphRenameAt(p),
@@ -2739,6 +2759,8 @@
         vmPughY() { return 0; },
         vmOnPugh(p) { if (!this._vmPugh) return false; const Y = this.vmPughY(); return p.x > this.vmPughX() - 40 && p.y > Y - 90 && p.y < Y + this.vmPughSize().h + 80; },
         vmPughSize() {
+            const cm = this.vmCardMode();
+            if (cm) return { w: LABEL_W + PUGH_WT + this.vmCardRows(cm).length * PUGH_COL + PUGH_ADD, h: PUGH_HEAD + this.vmCardCrits(cm).length * PUGH_ROW + PUGH_NEWROW };
             const ideas = this.vmIdeas();
             const on = ideas.filter(it => !it.fold).length;
             return { w: LABEL_W + PUGH_WT + on * PUGH_COL + (ideas.length - on) * PUGH_FOLD + PUGH_ADD, h: PUGH_HEAD + this.vmCrits().length * PUGH_ROW + PUGH_NEWROW };
@@ -2803,7 +2825,133 @@
             const ri = this.vmRows().findIndex(r => r.id === crit.id);
             if (ri >= 0) this.ibInsertMenu(e, { x: this.vmWidth() - 100, y: ri * ROW_H + ROW_H / 2 }, `New idea under "${crit.name}"`);
         },
+        // ----- A Kanban card's Pugh matrix -----
+        // Its rows are the criteria: the global ones, then the card's own (local)
+        // ones from its Criteria node in the flowchart (kanban.js). Its columns
+        // are the card's checklist items, best total on the left. Scores are
+        // ranks (1 = best), kept on the matrix as cardScores[item][criterion].
+        vmCardCrits(m) {
+            const out = (this.criteria || []).map(c => ({ id: c.id, name: c.name }));
+            const card = m && typeof this.kbFindNode === 'function' ? this.kbFindNode(m.card) : null;
+            const g = card ? kidsOf(card).find(x => x && x._cardCritG) : null;
+            (g ? g.children || [] : []).forEach((x) => {
+                if (x && x._cardCritL && typeof x._cardCritL === 'string') out.push({ id: x._cardCritL, name: String(x.name || '').replace(/(\s*\(Simplify\?\))+\s*$/, ''), local: true });
+            });
+            return out;
+        },
+        vmCardScore(m, itemId, critId) {
+            const n = m.cardScores && m.cardScores[itemId] && m.cardScores[itemId][critId];
+            return Number.isFinite(n) ? n : null;
+        },
+        vmCardSetScore(m, itemId, critId, n) {
+            this.ibBefore('morph');
+            const all = Object.assign({}, m.cardScores);
+            const one = Object.assign({}, all[itemId]);
+            if (n === null) delete one[critId]; else one[critId] = n;
+            if (Object.keys(one).length) all[itemId] = one; else delete all[itemId];
+            if (Object.keys(all).length) m.cardScores = all; else delete m.cardScores;
+            this.ibChanged();
+            this.renderMorphView();
+        },
+        // A criterion for this card only: a local criterion node under its
+        // Criteria node in the flowchart.
+        vmCardAddCrit(m) {
+            const n = prompt('New criterion for this card only');
+            if (!n || !n.trim() || typeof this.kbCardCritGroup !== 'function') return;
+            const card = this.kbFindNode(m.card);
+            const g = card && this.kbCardCritGroup(card);
+            if (!g) { this.showNotification('Make a global criterion first, then this card can have its own.'); return; }
+            if (typeof this.pushUndo === 'function') this.pushUndo();
+            let at = g.children.length;
+            while (at > 0 && g.children[at - 1] && this.isPlaceholderNodeData(g.children[at - 1])) at--;
+            g.children.splice(at, 0, { name: n.trim(), _cardCritL: uid('lc'), color: '#0c66e4', children: [] });
+            this.renderFlowchart(this.rootData);
+            this.autosave();
+            this.renderMorphView();
+        },
+        pughCardBack(layer, m) {
+            const X = this.vmPughX();
+            const Y = this.vmPughY();
+            const crits = this.vmCardCrits(m);
+            const rows = this.vmCardRows(m);
+            if (!crits.length || !rows.length) {
+                layer.append(el('div', { class: 'ib-cat', style: `left:${X}px;top:${Y - 64}px`, text: 'Pugh matrix' }));
+                layer.append(el('div', { class: 'ib-empty', style: `left:${X}px;top:${Y}px;width:760px`, html: !crits.length ? '<b>No criteria yet</b><br>Add criteria (the rows) - global ones, or this card\'s own under its Criteria node in the flowchart.' : '<b>Nothing to score yet</b><br>Add checklist items to the card (the columns).' }));
+                if (!crits.length) return;
+            }
+            // Best total on the left: fully scored ones by their total, then the
+            // part-scored by their average, then the unscored.
+            const total = (it) => {
+                const got = crits.map(c => ({ s: this.vmCardScore(m, it.id, c.id), w: this.vmWeight(c.id) })).filter(e => e.s !== null);
+                const sum = got.reduce((a, e) => a + e.s * e.w, 0);
+                const ws = got.reduce((a, e) => a + e.w, 0);
+                return { sum, avg: ws ? sum / ws : null, full: got.length === crits.length };
+            };
+            const items = rows.map((r, i) => ({ it: r.item, i, t: total(r.item) })).sort((a, b) => {
+                if (a.t.full || b.t.full) { if (a.t.full && b.t.full) return a.t.sum - b.t.sum || a.i - b.i; return a.t.full ? -1 : 1; }
+                if (a.t.avg === null || b.t.avg === null) return (a.t.avg === null ? 1 : 0) - (b.t.avg === null ? 1 : 0) || a.i - b.i;
+                return a.t.avg - b.t.avg || a.i - b.i;
+            }).map(e => e.it);
+            const { w: W, h: H } = this.vmPughSize();
+            const box = (cls, x, y, w, h, ...kids) => el('div', { class: cls, style: `left:${x}px;top:${y}px;width:${w}px;height:${h}px` }, ...kids);
+            const button = (b) => { b.addEventListener('pointerdown', e => e.stopPropagation()); return b; };
+            const frame = box('ib-pugh', X, Y, W, H);
+            const TW = W - PUGH_ADD;
+            const IX = LABEL_W + PUGH_WT;
+            frame.append(box('ib-frame ib-pugh-table', 0, 0, W, H));
+            frame.append(box('ib-pugh-headline', 0, PUGH_HEAD - 1, W, 2));
+            const head = box('ib-pugh-head', 0, 0, W, PUGH_HEAD);
+            head.append(el('div', { class: 'ib-pugh-title', style: `left:0;top:0;width:${LABEL_W}px;height:${PUGH_HEAD}px`, text: 'Pugh matrix' }));
+            head.append(box('ib-pugh-wthead', LABEL_W, 0, PUGH_WT, PUGH_HEAD, el('span', { text: 'Weight' })));
+            items.forEach((it, k) => {
+                head.append(box('ib-pugh-fold col', IX + k * PUGH_COL, 0, PUGH_COL, PUGH_HEAD, this.vmThumb({ type: 'note', text: it.text }, 'ib-th-idea')));
+            });
+            frame.append(head);
+            crits.forEach((c, i) => {
+                const y = PUGH_HEAD + i * PUGH_ROW;
+                const best = (() => { const l = items.map(it => this.vmCardScore(m, it.id, c.id)).filter(x => x !== null); return l.length ? Math.min(...l) : null; })();
+                const wt = this.vmWeight(c.id);
+                const weigh = button(el('button', { class: `ib-pugh-wt ib-ui${wt !== 1 ? ' ib-on' : ''}`, type: 'button', text: `×${wt}`, title: `How much "${c.name}" counts: its scores are multiplied by this (click to change)` }));
+                weigh.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    const v = prompt(`Weight of "${c.name}" (1 = normal, 2 = counts double, 0 = not counted)`, String(wt));
+                    if (v === null) return;
+                    const n = v.trim() ? Number(v.trim().replace(',', '.')) : 1;
+                    if (!Number.isFinite(n) || n < 0) { this.showNotification('A weight is a number, 0 or more.'); return; }
+                    this.vmSetWeight(c.id, n);
+                });
+                frame.append(box('ib-row', 0, y, TW, PUGH_ROW));
+                const label = box(`ib-rowlabel${c.local ? ' ib-pugh-local' : ''}`, 0, y, LABEL_W, PUGH_ROW, el('span', { text: c.name || '(no name)' }));
+                if (c.local) label.title = 'This card\'s own criterion';
+                frame.append(label);
+                frame.append(box('ib-pugh-wtcell', LABEL_W, y, PUGH_WT, PUGH_ROW, weigh));
+                items.forEach((it, k) => {
+                    const s = this.vmCardScore(m, it.id, c.id);
+                    const chip = button(el('button', { class: `ib-score ib-ui${s !== null && s === best ? ' best' : ''}${s === null ? ' none' : ''}`, type: 'button', text: s === null ? '–' : String(s), title: 'Type a score (1 = best)' }));
+                    chip.addEventListener('click', (e) => {
+                        e.stopPropagation();
+                        const v = prompt(`"${it.text}" on "${c.name}" (1 = best, empty clears it)`, s === null ? '' : String(s));
+                        if (v === null) return;
+                        if (v.trim() && !Number.isFinite(+v)) { this.showNotification('A score is a number.'); return; }
+                        this.vmCardSetScore(m, it.id, c.id, v.trim() ? +v : null);
+                    });
+                    frame.append(box('ib-pugh-cell', IX + k * PUGH_COL, y, PUGH_COL, PUGH_ROW, chip, wt !== 1 && s !== null ? el('small', { text: `×${wt} = ${Math.round(s * wt * 100) / 100}` }) : null));
+                });
+            });
+            // ＋ item: a thin empty column after the last one.
+            const add = button(el('button', { class: 'ib-pugh-addcol ib-ui', type: 'button', text: '＋', 'aria-label': 'New checklist item', title: 'New checklist item on the card (a column here)' }));
+            add.addEventListener('click', (e) => { e.stopPropagation(); this.vmAddCriterionPick(); });
+            add.style.cssText = `left:${TW}px;top:0;width:${PUGH_ADD}px;height:${PUGH_HEAD + crits.length * PUGH_ROW}px;padding-top:${PUGH_HEAD / 2 - 14}px`;
+            frame.append(add);
+            // ＋ criterion: this card's own.
+            const addRow = button(el('button', { class: 'ib-addrow ib-ui', type: 'button', text: '＋ criterion', title: 'New criterion for this card only (blue, under its Criteria node in the flowchart)', style: `left:0;top:${PUGH_HEAD + crits.length * PUGH_ROW + 10}px;width:${LABEL_W}px` }));
+            addRow.addEventListener('click', (e) => { e.stopPropagation(); this.vmCardAddCrit(m); });
+            frame.append(addRow);
+            layer.append(frame);
+        },
         pughBack(layer) {
+            const cm = this.vmCardMode();
+            if (cm) { this.pughCardBack(layer, cm); return; }
             const X = this.vmPughX();
             const Y = this.vmPughY();
             const crits = this.vmCrits();
@@ -3252,6 +3400,7 @@
                 const y = i * ROW_H;
                 const on = !this._vmCombo && this._vmTarget === r.id;
                 const band = el('div', { class: `ib-row${i % 2 ? ' alt' : ''}${r.loose ? ' loose' : ''}${on ? ' on' : ''}`, style: `left:0;top:${y}px;width:${W}px;height:${ROW_H}px` });
+                band.dataset.row = r.id;
                 layer.append(band);
                 const IND = r.sub ? 36 : 0; // a sub-row starts further in, under its criterion
                 const lab = el('div', { class: `ib-rowlabel${r.loose ? ' loose' : ''}`, style: `left:${IND}px;top:${y}px;width:${LABEL_W - IND}px;height:${ROW_H}px` }, el('span', { text: r.name || '(no name)' }));
@@ -3260,7 +3409,13 @@
                 const add = el('button', { class: 'ib-btn ib-rowadd', type: 'button', text: '＋ picture', title: `Add pictures to "${r.name}"` });
                 add.addEventListener('click', async (e) => { e.stopPropagation(); this._vmTarget = r.id; this._vmCombo = null; const f = await pickFiles(true); this.ibAddFiles(f); });
                 const go = el('button', { class: 'ib-btn ib-rowadd', type: 'button', html: window.FLOW_ICON_SVG, title: `Show "${r.name}" in the flowchart` });
-                go.addEventListener('click', (e) => { e.stopPropagation(); if (cm) this.showKanbanCardInFlowchart(cm.card); else this.ibShowCriterion(r.crit || r.id); });
+                go.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    if (!cm) { this.ibShowCriterion(r.crit || r.id); return; }
+                    // The morph view is closed first, so it's the flowchart that shows.
+                    if (this._ibMode) this.toggleIdeaView(this._ibMode, false, true);
+                    this.showKanbanCardInFlowchart(cm.card);
+                });
                 tools.addEventListener('pointerdown', e => e.stopPropagation());
                 const crit = el('button', { class: 'ib-btn ib-rowadd', type: 'button', text: `＋ ${WORD}`, title: cm ? `New checklist item below "${r.name}"` : `New criterion below "${r.name}"` });
                 crit.addEventListener('click', (e) => { e.stopPropagation(); this.vmAddCriterionPick(r.crit || r.id); });
