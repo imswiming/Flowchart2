@@ -2654,7 +2654,10 @@
         // made in the matrix itself. Written from the matrix - not to type in.
         vmNotesSoon() {
             clearTimeout(this._vmNotesTimer);
-            this._vmNotesTimer = setTimeout(() => { try { this.vmUpdateNotesTab(); } catch (e) { console.error('Morph note:', e); } }, 700);
+            this._vmNotesTimer = setTimeout(() => {
+                try { this.vmUpdateNotesTab(); } catch (e) { console.error('Morph note:', e); }
+                try { this.vmWritePughNotesTab(); } catch (e) { console.error('Pugh note:', e); }
+            }, 700);
         },
         // (The criteria matrices only: a card's matrix is in the card's notes already.)
         vmUpdateNotesTab() {
@@ -2718,6 +2721,50 @@
             tab.content = html;
             try { if (typeof this.refreshEmbeddedEditors === 'function') this.refreshEmbeddedEditors(); } catch (e) { /* drawn next time */ }
             try { if (typeof this.syncNotesPanesShowingTab === 'function') this.syncNotesPanesShowingTab('chart', tab.id, html); } catch (e) { /* drawn next time */ }
+        },
+        // ----- The "⚖️ Pugh" note tab -----
+        // The comparison notes written while ranking (🏆 Rank), from every matrix:
+        // each criterion a heading, under it each pair compared ("A vs B") with
+        // its notes. Written from the matrices - the notes are typed on the Rank card.
+        vmWritePughNotesTab() {
+            if (this._critView || this._bakPreview || !Array.isArray(this.notesTabs)) return;
+            const NAME = '⚖️ Pugh';
+            const mats = (this.vmorphs ? this.vmorphs.list : []).filter(m => m.cmpNotes && Object.keys(m.cmpNotes).length);
+            let tab = this.notesTabs.find(t => t && t.name === NAME);
+            if (!tab && !mats.length) return;
+            if (!tab) {
+                if (typeof this.getDefaultNotesTab !== 'function') return;
+                tab = this.getDefaultNotesTab(NAME);
+                this.notesTabs.push(tab);
+                if (Array.isArray(this.notesPinned)) this.notesPinned.push(`chart:${tab.id}`);
+                try { this.renderNotesTabBar(); } catch (e) { /* drawn with the notes */ }
+            }
+            const t = this.getActiveNotesTarget && this.getActiveNotesTarget();
+            if (t && t.tabId === tab.id && t.editor && t.editor.ui.focusTracker.isFocused) return;
+            const esc = x => String(x == null ? '' : x).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+            const para = x => esc(x).split(/\n+/).filter(l => l.trim()).join('<br>');
+            const html = mats.map((m) => {
+                const card = m.card && this.kbCard ? this.kbCard(m.card) : null;
+                const crits = m.card ? this.vmCardCrits(m) : (this.criteria || []);
+                const nameOf = (id) => {
+                    if (card) { const it = (card.checklist || []).find(x => x.id === id); return it ? String(it.text || '').trim() || '(no name)' : '(removed)'; }
+                    const o = (m.items || []).find(x => x.id === id) || (m.combos || []).find(x => x.id === id);
+                    return o ? String(o.name || o.text || '').trim() || (o.type === 'note' ? 'Text' : 'Picture') : '(removed)';
+                };
+                const order = crits.map(c => c.id).filter(id => m.cmpNotes[id]).concat(Object.keys(m.cmpNotes).filter(id => !crits.some(c => c.id === id)));
+                const body = order.map((cid) => {
+                    const c = crits.find(x => x.id === cid);
+                    const pairs = Object.keys(m.cmpNotes[cid]).map((k) => { const [a, b] = k.split('|'); return { a: nameOf(a), b: nameOf(b), text: m.cmpNotes[cid][k] }; })
+                        .sort((x, y) => (x.a + x.b).localeCompare(y.a + y.b));
+                    return `<h4>${esc(c ? c.name : '(criterion removed)')}</h4><ul>${pairs.map(p => `<li><strong>${esc(p.a)}</strong> vs <strong>${esc(p.b)}</strong><ul><li>${para(p.text)}</li></ul></li>`).join('')}</ul>`;
+                }).join('');
+                return `<h3>${esc(card ? `🃏 ${card.title || 'Card'}` : (m.name || 'Morph matrix'))}</h3>${body}`;
+            }).join('') || '<p>(No comparison notes yet.)</p>';
+            const out = `${html}<p><i>Written from the Pugh matrices: type a comparison's notes on the 🏆 Rank card.</i></p>`;
+            if (tab.content === out) return;
+            tab.content = out;
+            try { if (typeof this.refreshEmbeddedEditors === 'function') this.refreshEmbeddedEditors(); } catch (e) { /* drawn next time */ }
+            try { if (typeof this.syncNotesPanesShowingTab === 'function') this.syncNotesPanesShowingTab('chart', tab.id, out); } catch (e) { /* drawn next time */ }
         },
         // 🧬 on a node: it becomes a criterion (a row of the open morph matrix), its
         // children the criterion's sub-rows and what's under them their ideas -
@@ -3129,8 +3176,7 @@
                             this.vmCardSetScore(m, it.id, c.id, v ? +v.replace(',', '.') : null);
                         });
                     });
-                    const nameOf = id => ((this.vmCardRows(m).find(r => r.item.id === id) || {}).item || {}).text || '(gone)';
-                    frame.append(box(`ib-pugh-cell${sel.has(it.id) ? ' ib-pugh-selcol' : ''}`, IX + k * PUGH_COL, y, PUGH_COL, PUGH_ROW, chip, wt !== 1 && s !== null ? el('small', { text: `×${wt} = ${Math.round(s * wt * 100) / 100}` }) : null, this.vmCmpBadge(c.id, it.id, nameOf)));
+                    frame.append(box(`ib-pugh-cell${sel.has(it.id) ? ' ib-pugh-selcol' : ''}`, IX + k * PUGH_COL, y, PUGH_COL, PUGH_ROW, chip, wt !== 1 && s !== null ? el('small', { text: `×${wt} = ${Math.round(s * wt * 100) / 100}` }) : null));
                 });
             });
             // Folded columns: thin strips, a click brings one back.
@@ -3273,8 +3319,7 @@
                         });
                     });
                     const own = home[k].has(c.id);
-                    const nameOf = (id) => { const o = this.vmorph.items.find(x => x.id === id) || (this.vmorph.combos || []).find(x => x.id === id); return o ? (o.name || o.text || (o.type === 'note' ? 'Text' : 'Picture')) : '(gone)'; };
-                    const cell = box(`ib-pugh-cell${own ? ' own' : ''}${this.vmRankSel().has(it.id) ? ' ib-pugh-selcol' : ''}`, x, y, PUGH_COL, PUGH_ROW, chip, wt !== 1 && s !== null ? el('small', { text: `×${wt} = ${Math.round(s * wt * 100) / 100}` }) : null, this.vmCmpBadge(c.id, it.id, nameOf));
+                    const cell = box(`ib-pugh-cell${own ? ' own' : ''}${this.vmRankSel().has(it.id) ? ' ib-pugh-selcol' : ''}`, x, y, PUGH_COL, PUGH_ROW, chip, wt !== 1 && s !== null ? el('small', { text: `×${wt} = ${Math.round(s * wt * 100) / 100}` }) : null);
                     if (own) cell.title = `This idea comes from "${c.name}"`;
                     frame.append(overCol(cell, k));
                 });
@@ -3334,38 +3379,13 @@
             if (!Object.keys(n).length) delete all[critId];
             if (!Object.keys(all).length) delete vm.cmpNotes;
             clearTimeout(this._vmNoteSave);
-            this._vmNoteSave = setTimeout(() => this.autosave(), 400);
+            this._vmNoteSave = setTimeout(() => { this.autosave(); this.vmNotesSoon(); }, 400);
         },
         // An item's notes on a criterion: [{ other: id, text }].
         vmCmpNotesFor(critId, id) {
             const n = this.vmorph && this.vmorph.cmpNotes && this.vmorph.cmpNotes[critId];
             if (!n) return [];
             return Object.keys(n).filter(k => k.split('|').includes(id)).map(k => ({ other: k.split('|').find(x => x !== id) || id, text: n[k] }));
-        },
-        // 💬 on a Pugh cell: the comparison notes there.
-        vmCmpBadge(critId, id, nameOf) {
-            const list = this.vmCmpNotesFor(critId, id);
-            if (!list.length) return null;
-            const b = el('button', { class: 'ib-cmp-badge ib-ui', type: 'button', text: `💬${list.length > 1 ? list.length : ''}`, title: list.map(x => `vs ${nameOf(x.other)}: ${x.text}`).join('\n') });
-            ['pointerdown', 'dblclick'].forEach(t => b.addEventListener(t, e => e.stopPropagation()));
-            b.addEventListener('click', (e) => {
-                e.stopPropagation();
-                document.querySelectorAll('.ib-menu').forEach(m => m.remove());
-                const pop = el('div', { class: 'ib-menu ib-cmp-pop' }, el('b', { text: `Comparison notes on "${nameOf(id)}"` }));
-                list.forEach((x) => {
-                    const ta = el('textarea', { rows: '2' });
-                    ta.value = x.text;
-                    ta.addEventListener('input', () => this.vmSetCmpNote(critId, id, x.other, ta.value));
-                    ta.addEventListener('keydown', ev => ev.stopPropagation());
-                    pop.append(el('div', { class: 'ib-cmp-row' }, el('small', { text: `vs ${nameOf(x.other)}` }), ta));
-                });
-                document.body.append(pop);
-                pop.style.left = `${Math.max(8, Math.min(e.clientX, window.innerWidth - pop.offsetWidth - 8))}px`;
-                pop.style.top = `${Math.max(8, Math.min(e.clientY, window.innerHeight - pop.offsetHeight - 8))}px`;
-                const away = (ev) => { if (!pop.contains(ev.target)) { pop.remove(); document.removeEventListener('pointerdown', away, true); this.renderMorphView(); } };
-                setTimeout(() => document.addEventListener('pointerdown', away, true), 0);
-            });
-            return b;
         },
         // Rename a criterion everywhere: the criteria list (every matrix's rows
         // and Pugh), its nodes in the flowchart and in every card's Criteria
