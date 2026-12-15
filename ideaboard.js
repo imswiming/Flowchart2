@@ -2823,10 +2823,16 @@
         // The comparison notes written while ranking (🏆 Rank), from every matrix:
         // each criterion a heading, under it each pair compared ("A vs B") with
         // its notes. Written from the matrices - the notes are typed on the Rank card.
+        // The ⚖️ Pugh notes tab: per criterion - its options best first with their
+        // scores (✓ / ✗ for a pass / fail check), then the comparison notes. A
+        // criterion in several matrices (cards) gets one part per matrix.
         vmWritePughNotesTab() {
             if (this._critView || this._bakPreview || !Array.isArray(this.notesTabs)) return;
             const NAME = '⚖️ Pugh';
-            const mats = (this.vmorphs ? this.vmorphs.list : []).filter(m => m.cmpNotes && Object.keys(m.cmpNotes).length);
+            const all = (this.vmorphs ? this.vmorphs.list : []).filter(m => !m.card || (this.kbCard && this.kbCard(m.card)));
+            const has = m => (m.cmpNotes && Object.keys(m.cmpNotes).length) || (m.cardScores && Object.keys(m.cardScores).length)
+                || (m.gatePass && Object.keys(m.gatePass).length) || (m.items || []).concat(m.combos || []).some(it => it.scores && Object.keys(it.scores).length);
+            const mats = all.filter(has);
             let tab = this.notesTabs.find(t => t && t.name === NAME);
             if (!tab && !mats.length) return;
             if (!tab) {
@@ -2840,24 +2846,58 @@
             if (t && t.tabId === tab.id && t.editor && t.editor.ui.focusTracker.isFocused) return;
             const esc = x => String(x == null ? '' : x).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
             const para = x => esc(x).split(/\n+/).filter(l => l.trim()).join('<br>');
-            const html = mats.map((m) => {
+            const info = mats.map((m) => {
                 const card = m.card && this.kbCard ? this.kbCard(m.card) : null;
-                const crits = m.card ? this.vmCardCrits(m) : (this.criteria || []);
-                const nameOf = (id) => {
-                    if (card) { const it = (card.checklist || []).find(x => x.id === id); return it ? String(it.text || '').trim() || '(no name)' : '(removed)'; }
-                    const o = (m.items || []).find(x => x.id === id) || (m.combos || []).find(x => x.id === id);
-                    return o ? String(o.name || o.text || '').trim() || (o.type === 'note' ? 'Text' : 'Picture') : '(removed)';
+                const crits = m.card ? this.vmCardCrits(m) : this.vmCrits(m);
+                const fold = new Set(m.foldItems || []);
+                const opts = card ? (card.checklist || []).filter(it => String(it.text || '').trim() && !fold.has(it.id)).map(it => ({ id: it.id, name: String(it.text).trim() }))
+                    : (m.items || []).filter(it => !it.combo && !it.fold).concat((m.combos || []).filter(c => !c.fold))
+                        .map(o => ({ id: o.id, name: String(o.name || o.text || '').trim() || (o.type === 'note' ? 'Text' : 'Picture') }));
+                const nameOf = (id) => { const o = opts.find(x => x.id === id); if (o) return o.name; if (card) { const it = (card.checklist || []).find(x => x.id === id); if (it) return String(it.text || '').trim() || '(no name)'; } return '(removed)'; };
+                const score = (id, cid) => {
+                    if (this.vmIsGate(cid, m)) return null;
+                    if (m.datum === id) return 0;
+                    const n = card ? (m.cardScores && m.cardScores[id] && m.cardScores[id][cid]) : ((m.items || []).concat(m.combos || []).find(x => x.id === id) || {}).scores?.[cid];
+                    return Number.isFinite(n) ? n : null;
                 };
-                const order = crits.map(c => c.id).filter(id => m.cmpNotes[id]).concat(Object.keys(m.cmpNotes).filter(id => !crits.some(c => c.id === id)));
-                const body = order.map((cid) => {
-                    const c = crits.find(x => x.id === cid);
-                    const pairs = Object.keys(m.cmpNotes[cid]).map((k) => { const [a, b] = k.split('|'); return { a: nameOf(a), b: nameOf(b), text: m.cmpNotes[cid][k] }; })
-                        .sort((x, y) => (x.a + x.b).localeCompare(y.a + y.b));
-                    return `<h4>${esc(c ? c.name : '(criterion removed)')}</h4><ul>${pairs.map(p => `<li><strong>${esc(p.a)}</strong> vs <strong>${esc(p.b)}</strong><ul><li>${para(p.text)}</li></ul></li>`).join('')}</ul>`;
-                }).join('');
-                return `<h3>${esc(card ? `🃏 ${card.title || 'Card'}` : (m.name || 'Morph matrix'))}</h3>${body}`;
-            }).join('') || '<p>(No comparison notes yet.)</p>';
-            let out = `${html}<p><i>Written from the Pugh matrices: type a comparison's notes on the 🏆 Rank card.</i></p>`;
+                return { m, card, crits, opts, nameOf, score, title: card ? `🃏 ${card.title || 'Card'}` : (m.name || 'Morph matrix') };
+            });
+            // Every criterion, in order: the global ones, then each card's own.
+            const order = [];
+            const seen = new Set();
+            (this.criteria || []).forEach((c) => { seen.add(c.id); order.push({ id: c.id, name: c.name }); });
+            info.forEach(x => x.crits.forEach((c) => { if (!seen.has(c.id)) { seen.add(c.id); order.push({ id: c.id, name: c.name, local: x.title }); } }));
+            const html = order.map((c) => {
+                const parts = info.filter(x => x.crits.some(k => k.id === c.id)).map((x) => {
+                    const { m } = x;
+                    const gate = this.vmIsGate(c.id, m);
+                    let rows;
+                    if (gate) {
+                        const res = x.opts.map(o => ({ o, p: this.vmGatePass(o.id, c.id, m) })).filter(e => e.p !== null);
+                        rows = res.map(e => `<li>${e.p ? '✓' : '✗'} ${esc(e.o.name)}</li>`);
+                    } else {
+                        const sc = x.opts.map(o => ({ o, s: x.score(o.id, c.id) })).filter(e => e.s !== null).sort((a, b) => b.s - a.s);
+                        const top = sc.length ? sc[0].s : null;
+                        const fmt = (e) => {
+                            const n = m.datum ? (e.s > 0 ? `+${e.s}` : `${e.s}`) : `${e.s}`;
+                            return `<li><strong>${esc(n)}</strong> ${esc(e.o.name)}${m.datum === e.o.id ? ' <i>(datum)</i>' : ''}${e.s === top && sc.length > 1 && !(m.datum && top <= 0) ? ' 🏆' : ''}</li>`;
+                        };
+                        rows = sc.map(fmt);
+                    }
+                    const notes = m.cmpNotes && m.cmpNotes[c.id] ? Object.keys(m.cmpNotes[c.id]).map((k) => { const [a, b] = k.split('|'); return { a: x.nameOf(a), b: x.nameOf(b), text: m.cmpNotes[c.id][k] }; })
+                        .filter(n => String(n.text || '').trim()).sort((p, q) => (p.a + p.b).localeCompare(q.a + q.b)) : [];
+                    if (!rows.length && !notes.length) return '';
+                    const w = m.weights && Number.isFinite(m.weights[c.id]) ? m.weights[c.id] : 1;
+                    const kind = gate ? 'pass / fail' : `weight ×${w}`;
+                    let out = `<h4>${esc(x.title)} <i>(${esc(kind)})</i></h4>`;
+                    out += rows.length ? `<ul>${rows.join('')}</ul>` : '<p><i>Not scored yet.</i></p>';
+                    if (notes.length) out += `<p><strong>Comparisons</strong></p><ul>${notes.map(n => `<li><strong>${esc(n.a)}</strong> vs <strong>${esc(n.b)}</strong><ul><li>${para(n.text)}</li></ul></li>`).join('')}</ul>`;
+                    return out;
+                }).filter(Boolean);
+                if (!parts.length) return '';
+                return `<h3>${esc(c.name || '(no name)')}${c.local ? ` <i>(${esc(c.local)} only)</i>` : ''}</h3>${parts.join('')}`;
+            }).filter(Boolean).join('') || '<p>(Nothing scored yet.)</p>';
+            let out = `${html}<p><i>Written from the Pugh matrices, per criterion: best first (highest score). Type a comparison's notes on the 🏆 Rank card.</i></p>`;
             if (typeof this.keepNoteFolds === 'function') out = this.keepNoteFolds(tab.content, out);
             if (tab.content === out) return;
             tab.content = out;
