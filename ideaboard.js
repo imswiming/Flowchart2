@@ -4066,9 +4066,9 @@
                     const free = { l: host.left, t: host.top, r: host.right, b: host.bottom };
                     if (dock && dock.width) { if (dock.width < window.innerWidth * 0.7) free.r = Math.min(free.r, dock.left); else free.b = Math.min(free.b, dock.top); }
                     const seen = (e) => { const r = e.getBoundingClientRect(); return r.right > free.l + 10 && r.left < free.r - 10 && r.bottom > free.t + 10 && r.top < free.b - 10; };
-                    const row = document.querySelector('.ib-pugh .ib-rank-rowhl');
-                    const cols = [...document.querySelectorAll('.ib-pugh .ib-rank-colhl')];
-                    if ((!row || seen(row)) && cols.every(seen)) return;
+                    // Any of it in sight (the row, the two columns or their trees): left alone.
+                    const parts = [...document.querySelectorAll('.ib-pugh .ib-rank-rowhl, .ib-pugh .ib-rank-colhl, .ib-rank-tree, .ib-rank-treeline')];
+                    if (!parts.length || parts.some(seen)) return;
                     again = true; // (moved, never zoomed)
                 }
                 const els = [...document.querySelectorAll('.ib-pugh .ib-rank-rowhl, .ib-pugh .ib-rank-colhl, .ib-rank-trees')];
