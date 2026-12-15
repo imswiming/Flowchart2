@@ -2070,6 +2070,19 @@
                     },
                     bgTap: (p) => {
                         if (app.vmOnPugh(p)) return;
+                        // A click on the background: the Pugh column / row selections go.
+                        const hadSel = (app._vmRankSel && app._vmRankSel.size) || (app._vmRowSel && app._vmRowSel.size);
+                        if (app._vmRankSel) app._vmRankSel.clear();
+                        if (app._vmRowSel) app._vmRowSel.clear();
+                        const outside = p.x < 0 || p.y < 0 || p.x > app.vmWidth() || p.y > app.vmRowsEnd();
+                        if (outside && !app.vmOnCombos(p)) {
+                            app._vmTarget = null;
+                            app._vmCombo = null;
+                            if (hadSel) app.renderMorphView(); else app.vmShowTarget();
+                            app.renderMorphBar();
+                            return;
+                        }
+                        if (hadSel) app.renderMorphView();
                         if (app.vmOnCombos(p)) {
                             const c = app.vmComboAt(p);
                             app._vmCombo = c ? c.id : null;
@@ -3136,6 +3149,13 @@
             const addRow = button(el('button', { class: 'ib-addrow ib-ui', type: 'button', text: '＋ criterion', title: 'New criterion: for this card only, or global', style: `left:0;top:${PUGH_HEAD + crits.length * PUGH_ROW + 10}px;width:${LABEL_W}px` }));
             addRow.addEventListener('click', (e) => { e.stopPropagation(); this.vmCardAddCritMenu(e, m); });
             frame.append(addRow);
+            // A selected column: one highlight around all of it.
+            items.forEach((it, k) => {
+                if (!this.vmRankSel().has(it.id)) return;
+                const hl = box('ib-pugh-selframe', IX + k * PUGH_COL, 0, PUGH_COL, PUGH_HEAD + crits.length * PUGH_ROW);
+                hl.style.pointerEvents = 'none';
+                frame.append(hl);
+            });
             layer.append(frame);
         },
         pughBack(layer) {
@@ -3277,6 +3297,13 @@
             const addRow = button(el('button', { class: 'ib-addrow ib-ui', type: 'button', text: this.vmCardMode() ? '＋ item' : '＋ criterion', title: this.vmCardMode() ? 'New checklist item on the card: a row here and in the morph matrix' : 'New criterion: a row here, in the morph matrix and in the flowchart', style: `left:0;top:${PUGH_HEAD + crits.length * PUGH_ROW + 10}px;width:${LABEL_W}px` }));
             addRow.addEventListener('click', (e) => { e.stopPropagation(); this.vmAddCriterionPick(); });
             frame.append(addRow);
+            // A selected column: one highlight around all of it.
+            ideas.forEach((it, k) => {
+                if (!this.vmRankSel().has(it.id)) return;
+                const hl = box('ib-pugh-selframe', IX + k * PUGH_COL, 0, PUGH_COL, PUGH_HEAD + crits.length * PUGH_ROW);
+                hl.style.pointerEvents = 'none';
+                frame.append(hl);
+            });
             layer.append(frame);
         },
         // Rank mode: two cards, the baseline at the left and the one being
@@ -3403,19 +3430,30 @@
         vmRowSelHook(label, critId) {
             const rs = this.vmRowSel();
             if (rs.has(critId)) label.classList.add('ib-pugh-rowsel');
-            label.title = `${label.title ? `${label.title} · ` : ''}Shift + click: select this criterion (🏆 Rank then goes through the selected ones in turn)`;
-            label.addEventListener('pointerdown', (e) => { if (e.shiftKey) { e.stopPropagation(); e.preventDefault(); } }, true);
+            label.title = `${label.title ? `${label.title} · ` : ''}Click: select this criterion (🏆 Rank then goes through the selected ones in turn)`;
+            label.classList.add('ib-pugh-rowpick');
+            // A click (not a pan, not on a button, not while renaming) selects it or
+            // leaves it out; held back a moment so a double-click (rename) doesn't.
+            let down = null;
+            label.addEventListener('pointerdown', (e) => { down = { x: e.clientX, y: e.clientY }; if (e.shiftKey) e.preventDefault(); });
+            // (Kept from the canvas, which would take the pointer and the click.)
+            label.addEventListener('pointerdown', e => e.stopPropagation());
             label.addEventListener('click', (e) => {
-                if (!e.shiftKey) return;
+                if (e.button !== 0 || (e.target.closest && e.target.closest('button, [contenteditable="true"]'))) return;
+                if (down && Math.hypot(e.clientX - down.x, e.clientY - down.y) > 6) return;
                 e.stopPropagation();
-                if (rs.has(critId)) rs.delete(critId); else rs.add(critId);
-                this.renderMorphView();
+                clearTimeout(this._vmRowSelTimer);
+                this._vmRowSelTimer = setTimeout(() => {
+                    if (rs.has(critId)) rs.delete(critId); else rs.add(critId);
+                    this.renderMorphView();
+                }, 220);
             }, true);
+            label.addEventListener('dblclick', () => clearTimeout(this._vmRowSelTimer), true);
             // Double-click the name: rename it (everywhere).
             const span = label.querySelector(':scope > span');
             if (span) {
                 label.title = `${label.title} · double-click the name to rename it everywhere`;
-                span.addEventListener('dblclick', (e) => { e.stopPropagation(); e.preventDefault(); this.vmEditCritName(span, critId); });
+                span.addEventListener('dblclick', (e) => { e.stopPropagation(); e.preventDefault(); clearTimeout(this._vmRowSelTimer); this.vmEditCritName(span, critId); });
             }
         },
         // 🏆 Rank: every idea, or only the ticked columns.
