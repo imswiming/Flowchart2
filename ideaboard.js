@@ -757,6 +757,14 @@
                 if (Object.keys(cn).length) own.cmpNotes = cn;
             }
             if (raw.card && raw.hidden === true) own.hidden = true;
+            // Pass / fail checks, their ✓ / ✗, and the datum (reference option).
+            if (Array.isArray(raw.gates)) { const g = raw.gates.filter(r => typeof r === 'string'); if (g.length) own.gates = g; }
+            if (raw.gatePass && typeof raw.gatePass === 'object') {
+                const gp = {};
+                Object.entries(raw.gatePass).forEach(([iid, m]) => { if (!m || typeof m !== 'object') return; const k = Object.entries(m).filter(([, v]) => typeof v === 'boolean'); if (k.length) gp[iid] = Object.fromEntries(k); });
+                if (Object.keys(gp).length) own.gatePass = gp;
+            }
+            if (typeof raw.datum === 'string' && raw.datum) own.datum = raw.datum;
             if (Array.isArray(raw.foldItems)) { const f = raw.foldItems.filter(r => typeof r === 'string'); if (f.length) own.foldItems = f; }
             // Rows folded to a thin strip.
             if (Array.isArray(raw.foldRows)) { const f = raw.foldRows.filter(r => typeof r === 'string'); if (f.length) own.foldRows = f; }
@@ -2929,7 +2937,80 @@
         vmRowItems(critId) {
             return (this.vmorph ? this.vmorph.items : []).filter(it => !it.combo && it.crit === critId).sort((a, b) => a.x - b.x);
         },
-        vmScore(it, critId) { const s = it.scores && it.scores[critId]; return Number.isFinite(s) ? s : null; },
+        vmScore(it, critId) {
+            if (this.vmIsGate(critId)) return null;
+            if (this.vmorph && this.vmorph.datum === it.id) return 0;
+            const s = it.scores && it.scores[critId]; return Number.isFinite(s) ? s : null;
+        },
+        // ----- Pass / fail checks and the datum -----
+        // A criterion can be a pass / fail check (vm.gates): its row shows ✓ / ✗
+        // (vm.gatePass[option][criterion]) instead of scores, it's left out of the
+        // totals, and an option with a ✗ is marked "fails" and goes to the right.
+        // The datum (vm.datum): the reference option, 0 on every criterion, the
+        // others scored against it (+1 better, 0 the same, -1 worse).
+        vmIsGate(critId, vm) { const m = vm || this.vmorph; return !!(m && Array.isArray(m.gates) && m.gates.includes(critId)); },
+        vmSetGate(critId, on) {
+            const vm = this.vmEnsure();
+            const g = new Set(vm.gates || []);
+            if (on) g.add(critId); else g.delete(critId);
+            if (g.size) vm.gates = [...g]; else delete vm.gates;
+        },
+        vmGatePass(id, critId, vm) { const m = vm || this.vmorph; const p = m && m.gatePass && m.gatePass[id]; return p && typeof p[critId] === 'boolean' ? p[critId] : null; },
+        vmSetGatePass(id, critId, v) {
+            const vm = this.vmEnsure();
+            const all = vm.gatePass || {};
+            const one = Object.assign({}, all[id]);
+            if (v === null) delete one[critId]; else one[critId] = !!v;
+            if (Object.keys(one).length) all[id] = one; else delete all[id];
+            if (Object.keys(all).length) vm.gatePass = all; else delete vm.gatePass;
+        },
+        vmFailsGate(id, vm) { const m = vm || this.vmorph; return !!(m && Array.isArray(m.gates) && m.gates.some(c => this.vmGatePass(id, c, m) === false)); },
+        vmSetDatum(id) { const vm = this.vmEnsure(); if (id) vm.datum = id; else delete vm.datum; },
+        // The row's ✓ / ✗ chip (click: – → ✓ → ✗ → –).
+        vmGateChip(id, critId) {
+            const v = this.vmGatePass(id, critId);
+            const chip = el('button', { class: `ib-score ib-gate ib-ui${v === true ? ' pass' : v === false ? ' fail' : ' none'}`, type: 'button', text: v === true ? '✓' : v === false ? '✗' : '–', title: 'Pass / fail check: click for ✓ passes, again for ✗ fails, again to clear' });
+            chip.addEventListener('pointerdown', e => e.stopPropagation());
+            chip.addEventListener('click', (e) => {
+                e.stopPropagation();
+                this.ibBefore('morph');
+                this.vmSetGatePass(id, critId, v === null ? true : v === true ? false : null);
+                if (typeof this.vmReorder === 'function' && !this.vmCardMode()) this.vmReorder();
+                this.ibChanged();
+                this.renderMorphView();
+            });
+            return chip;
+        },
+        // A row's "pass / fail" switch (in its tools).
+        vmGateToggle(critId, name) {
+            const on = this.vmIsGate(critId);
+            const b = el('button', { class: `ib-btn ib-rowadd ib-gate-tgl ib-ui${on ? ' ib-on' : ''}`, type: 'button', text: on ? '✓✗ → score' : '✓✗', title: on ? `Score "${name}" again (it counts in the totals)` : `Make "${name}" a pass / fail check: ✓ or ✗ per option, not in the totals` });
+            b.addEventListener('pointerdown', e => e.stopPropagation());
+            b.addEventListener('click', (e) => {
+                e.stopPropagation();
+                this.ibBefore('morph');
+                this.vmSetGate(critId, !on);
+                if (typeof this.vmReorder === 'function' && !this.vmCardMode()) this.vmReorder();
+                this.ibChanged();
+                this.renderMorphView();
+            });
+            return b;
+        },
+        // A column's "datum" switch (in its heading).
+        vmDatumBtn(id) {
+            const on = this.vmorph && this.vmorph.datum === id;
+            const b = el('button', { class: `ib-btn ib-ui ib-datum-tgl${on ? ' ib-on' : ''}`, type: 'button', text: on ? '◎ Datum' : '◎', title: on ? 'The datum (reference, 0 everywhere) - click to stop using a datum' : 'Make this the datum: the reference the others are scored against (+1 better, 0 same, -1 worse)' });
+            b.addEventListener('pointerdown', e => e.stopPropagation());
+            b.addEventListener('click', (e) => {
+                e.stopPropagation();
+                this.ibBefore('morph');
+                this.vmSetDatum(on ? null : id);
+                if (typeof this.vmReorder === 'function' && !this.vmCardMode()) this.vmReorder();
+                this.ibChanged();
+                this.renderMorphView();
+            });
+            return b;
+        },
         vmWeight(critId) { const n = this.vmorph && this.vmorph.weights && this.vmorph.weights[critId]; return Number.isFinite(n) && n >= 0 ? n : 1; },
         vmSetWeight(critId, n) {
             this.ibBefore('morph');
@@ -2946,7 +3027,7 @@
             this.vmLayout();
         },
         vmTotal(it) {
-            const others = this.vmCrits();
+            const others = this.vmCrits().filter(c => !this.vmIsGate(c.id));
             const got = others.map(c => ({ s: this.vmScore(it, c.id), w: this.vmWeight(c.id) })).filter(e => e.s !== null);
             const sum = got.reduce((a, e) => a + e.s * e.w, 0);
             const ws = got.reduce((a, e) => a + e.w, 0);
@@ -2963,7 +3044,8 @@
                 if (a.t.avg === null || b.t.avg === null) return (a.t.avg === null ? 1 : 0) - (b.t.avg === null ? 1 : 0);
                 return b.t.avg - a.t.avg;
             };
-            return list.sort((a, b) => (a.it.fold ? 1 : 0) - (b.it.fold ? 1 : 0) || full(a, b) || a.row - b.row || a.x - b.x).map(e => e.it);
+            const fails = e => (this.vmFailsGate(e.it.id) ? 1 : 0);
+            return list.sort((a, b) => (a.it.fold ? 1 : 0) - (b.it.fold ? 1 : 0) || fails(a) - fails(b) || full(a, b) || a.row - b.row || a.x - b.x).map(e => e.it);
         },
         // Folded ideas are left out: not ranked, no total.
         vmActive() { return this.vmIdeas().filter(it => !it.fold); },
@@ -3081,6 +3163,8 @@
             return out;
         },
         vmCardScore(m, itemId, critId) {
+            if (this.vmIsGate(critId, m)) return null;
+            if (m.datum === itemId) return 0;
             const n = m.cardScores && m.cardScores[itemId] && m.cardScores[itemId][critId];
             return Number.isFinite(n) ? n : null;
         },
@@ -3159,13 +3243,17 @@
             }
             // Best total on the left: fully scored ones by their total, then the
             // part-scored by their average, then the unscored.
+            const scored = crits.filter(c => !this.vmIsGate(c.id, m));
             const total = (it) => {
-                const got = crits.map(c => ({ s: this.vmCardScore(m, it.id, c.id), w: this.vmWeight(c.id) })).filter(e => e.s !== null);
+                const got = scored.map(c => ({ s: this.vmCardScore(m, it.id, c.id), w: this.vmWeight(c.id) })).filter(e => e.s !== null);
                 const sum = got.reduce((a, e) => a + e.s * e.w, 0);
                 const ws = got.reduce((a, e) => a + e.w, 0);
-                return { sum, avg: ws ? sum / ws : null, full: got.length === crits.length };
+                return { sum, avg: ws ? sum / ws : null, full: got.length === scored.length };
             };
             let items = rows.map((r, i) => ({ it: r.item, i, t: total(r.item) })).sort((a, b) => {
+                const fa = this.vmFailsGate(a.it.id, m) ? 1 : 0;
+                const fb = this.vmFailsGate(b.it.id, m) ? 1 : 0;
+                if (fa !== fb) return fa - fb;
                 if (a.t.full || b.t.full) { if (a.t.full && b.t.full) return b.t.sum - a.t.sum || a.i - b.i; return a.t.full ? -1 : 1; }
                 if (a.t.avg === null || b.t.avg === null) return (a.t.avg === null ? 1 : 0) - (b.t.avg === null ? 1 : 0) || a.i - b.i;
                 return b.t.avg - a.t.avg || a.i - b.i;
@@ -3206,7 +3294,8 @@
                 });
                 const f = button(el('button', { class: 'ib-btn ib-ui', type: 'button', text: '⇥ Fold', title: 'Fold this column away (not ranked while folded)' }));
                 f.addEventListener('click', (e) => { e.stopPropagation(); setFold([it.id], true); });
-                head.append(box(`ib-pugh-fold col ib-pugh-hovfold${sel.has(it.id) ? ' ib-pugh-selcol' : ''}`, IX + k * PUGH_COL, 0, PUGH_COL, PUGH_HEAD, f, th));
+                const tags = el('div', { class: 'ib-pugh-coltags' }, m.datum === it.id ? el('span', { class: 'ib-tag-datum', text: 'Datum' }) : null, this.vmFailsGate(it.id, m) ? el('span', { class: 'ib-tag-fail', text: '✗ fails a check' }) : null);
+                head.append(box(`ib-pugh-fold col ib-pugh-hovfold${sel.has(it.id) ? ' ib-pugh-selcol' : ''}${m.datum === it.id ? ' ib-datum-on' : ''}`, IX + k * PUGH_COL, 0, PUGH_COL, PUGH_HEAD, el('div', { class: 'ib-pugh-colbtns' }, f, this.vmDatumBtn(it.id)), th, tags));
             });
             if (foldedItems.length) {
                 const all = button(el('button', { class: 'ib-btn ib-ui', type: 'button', text: `Unfold all (${foldedItems.length})`, title: 'Bring every folded column back' }));
@@ -3231,14 +3320,19 @@
                 const rank = button(el('button', { class: 'ib-btn ib-rowadd ib-pugh-rank ib-ui', type: 'button', text: '🏆 Rank', title: `Compare the checklist items two at a time on "${c.name}"` }));
                 rank.addEventListener('click', (e) => { e.stopPropagation(); this.vmRankMenu(e, c.id); });
                 if (items.length < 2) { rank.disabled = true; rank.title = 'Needs at least two checklist items'; }
-                const label = box(`ib-rowlabel${c.local ? ' ib-pugh-local' : ''}${isAssump(c.name) ? ' assump' : ''}`, 0, y, LABEL_W, PUGH_ROW, el('span', { text: c.name || '(no name)', title: c.name || '', class: labelSize(c.name) }), el('div', { class: 'ib-pugh-tools' }, rank));
+                const gate = this.vmIsGate(c.id, m);
+                if (gate) { rank.disabled = true; rank.title = 'A pass / fail check isn\'t ranked'; }
+                const label = box(`ib-rowlabel${c.local ? ' ib-pugh-local' : ''}${isAssump(c.name) ? ' assump' : ''}${gate ? ' ib-gate-row' : ''}`, 0, y, LABEL_W, PUGH_ROW, el('span', { text: c.name || '(no name)', title: c.name || '', class: labelSize(c.name) }), el('div', { class: 'ib-pugh-tools' }, rank, this.vmGateToggle(c.id, c.name)));
                 if (c.local) label.title = 'This card\'s own criterion';
                 this.vmRowSelHook(label, c.id);
                 frame.append(label);
-                frame.append(box('ib-pugh-wtcell', LABEL_W, y, PUGH_WT, PUGH_ROW, weigh));
+                frame.append(box('ib-pugh-wtcell', LABEL_W, y, PUGH_WT, PUGH_ROW, gate ? el('span', { class: 'ib-gate-wt', text: 'pass / fail' }) : weigh));
                 items.forEach((it, k) => {
+                    const failCol = this.vmFailsGate(it.id, m) ? ' ib-pugh-failcol' : '';
+                    if (gate) { frame.append(box(`ib-pugh-cell${sel.has(it.id) ? ' ib-pugh-selcol' : ''}${failCol}`, IX + k * PUGH_COL, y, PUGH_COL, PUGH_ROW, this.vmGateChip(it.id, c.id))); return; }
                     const s = this.vmCardScore(m, it.id, c.id);
-                    const chip = button(el('button', { class: `ib-score ib-ui${s !== null && s === best ? ' best' : ''}${s === null ? ' none' : ''}`, type: 'button', text: s === null ? '–' : String(s), title: 'Click and type a score (highest = best; empty clears it)' }));
+                    if (m.datum === it.id) { frame.append(box('ib-pugh-cell ib-datum-cell', IX + k * PUGH_COL, y, PUGH_COL, PUGH_ROW, el('span', { class: 'ib-score ib-datum-0', text: '0', title: 'The datum: the others are scored against it' }))); return; }
+                    const chip = button(el('button', { class: `ib-score ib-ui${s !== null && s === best ? ' best' : ''}${s === null ? ' none' : ''}`, type: 'button', text: s === null ? '–' : (this.vmorph && this.vmorph.datum && s > 0 ? `+${s}` : String(s)), title: this.vmorph && this.vmorph.datum ? 'Click and type a score against the datum: +1 better, 0 the same, -1 worse (empty clears it)' : 'Click and type a score (highest = best; empty clears it)' }));
                     chip.addEventListener('click', (e) => {
                         e.stopPropagation();
                         editInPlace(chip, s === null ? '' : String(s), (v) => {
@@ -3246,7 +3340,7 @@
                             this.vmCardSetScore(m, it.id, c.id, v ? +v.replace(',', '.') : null);
                         });
                     });
-                    frame.append(box(`ib-pugh-cell${sel.has(it.id) ? ' ib-pugh-selcol' : ''}`, IX + k * PUGH_COL, y, PUGH_COL, PUGH_ROW, chip, wt !== 1 && s !== null ? el('small', { text: `×${wt} = ${Math.round(s * wt * 100) / 100}` }) : null));
+                    frame.append(box(`ib-pugh-cell${sel.has(it.id) ? ' ib-pugh-selcol' : ''}${failCol}`, IX + k * PUGH_COL, y, PUGH_COL, PUGH_ROW, chip, wt !== 1 && s !== null ? el('small', { text: `×${wt} = ${Math.round(s * wt * 100) / 100}` }) : null));
                 });
             });
             // Folded columns: thin strips, a click brings one back.
@@ -3348,7 +3442,9 @@
                 }
                 th.classList.add('ib-th-pick');
                 th.title = `${sel.has(it.id) ? 'Selected for ranking - click to leave it out' : 'Click to select for ranking (🏆 Rank → Rank selection)'}${it.picks ? '' : ' · double-click: picture, drawing or text'} · ${this._vmComboMode ? 'click to pick it for the combination' : 'Shift + click to pick it for a combination'}`;
-                const colBox = overCol(box(`ib-pugh-fold col${sel.has(it.id) ? ' ib-pugh-selcol' : ''}`, IX + k * PUGH_COL, 0, PUGH_COL, PUGH_HEAD, f, th), k);
+                const isDatum = this.vmorph.datum === it.id;
+                const tags = el('div', { class: 'ib-pugh-coltags' }, isDatum ? el('span', { class: 'ib-tag-datum', text: 'Datum' }) : null, this.vmFailsGate(it.id) ? el('span', { class: 'ib-tag-fail', text: '✗ fails a check' }) : null);
+                const colBox = overCol(box(`ib-pugh-fold col${sel.has(it.id) ? ' ib-pugh-selcol' : ''}${isDatum ? ' ib-datum-on' : ''}`, IX + k * PUGH_COL, 0, PUGH_COL, PUGH_HEAD, el('div', { class: 'ib-pugh-colbtns' }, f, this.vmDatumBtn(it.id)), th, tags), k);
                 head.append(colBox);
             });
             frame.append(head);
@@ -3361,6 +3457,8 @@
                 const rank = button(el('button', { class: 'ib-btn ib-rowadd ib-pugh-rank ib-ui', type: 'button', text: '🏆 Rank', title: `Compare the ideas two at a time on "${c.name}"` }));
                 rank.addEventListener('click', (e) => { e.stopPropagation(); this.vmRankMenu(e, c.id); });
                 if (ideas.length < 2) { rank.disabled = true; rank.title = 'Needs at least two ideas'; }
+                const gate = this.vmIsGate(c.id);
+                if (gate) { rank.disabled = true; rank.title = 'A pass / fail check isn\'t ranked'; }
                 const addCrit = button(el('button', { class: 'ib-btn ib-rowadd ib-pugh-add ib-ui', type: 'button', text: '＋', 'aria-label': 'New criterion', title: `New criterion below "${c.name}": a row here, in the morph matrix and in the flowchart` }));
                 addCrit.addEventListener('click', (e) => { e.stopPropagation(); this.vmAddCriterionPick(c.id); });
                 const wt = this.vmWeight(c.id);
@@ -3375,14 +3473,17 @@
                     });
                 });
                 frame.append(box('ib-row', 0, y, TW, PUGH_ROW));
-                const label = box(`ib-rowlabel${isAssump(c.name) ? ' assump' : ''}`, 0, y, LABEL_W, PUGH_ROW, el('span', { text: c.name || '(no name)', title: c.name || '', class: labelSize(c.name) }), el('div', { class: 'ib-pugh-tools' }, rank, addCrit));
+                const label = box(`ib-rowlabel${isAssump(c.name) ? ' assump' : ''}${gate ? ' ib-gate-row' : ''}`, 0, y, LABEL_W, PUGH_ROW, el('span', { text: c.name || '(no name)', title: c.name || '', class: labelSize(c.name) }), el('div', { class: 'ib-pugh-tools' }, rank, this.vmGateToggle(c.id, c.name), addCrit));
                 this.vmRowSelHook(label, c.id);
                 frame.append(label);
-                frame.append(box('ib-pugh-wtcell', LABEL_W, y, PUGH_WT, PUGH_ROW, weigh));
+                frame.append(box('ib-pugh-wtcell', LABEL_W, y, PUGH_WT, PUGH_ROW, gate ? el('span', { class: 'ib-gate-wt', text: 'pass / fail' }) : weigh));
                 ideas.forEach((it, k) => {
                     const x = IX + k * PUGH_COL;
+                    const failCol = this.vmFailsGate(it.id) ? ' ib-pugh-failcol' : '';
+                    if (gate) { frame.append(overCol(box(`ib-pugh-cell${this.vmRankSel().has(it.id) ? ' ib-pugh-selcol' : ''}${failCol}`, x, y, PUGH_COL, PUGH_ROW, this.vmGateChip(it.id, c.id)), k)); return; }
                     const s = this.vmScore(it, c.id);
-                    const chip = button(el('button', { class: `ib-score ib-ui${s !== null && s === best[c.id] ? ' best' : ''}${s === null ? ' none' : ''}`, type: 'button', text: s === null ? '–' : String(s), title: 'Click and type a score (highest = best; empty clears it)' }));
+                    if (this.vmorph.datum === it.id) { frame.append(overCol(box('ib-pugh-cell ib-datum-cell', x, y, PUGH_COL, PUGH_ROW, el('span', { class: 'ib-score ib-datum-0', text: '0', title: 'The datum: the others are scored against it' })), k)); return; }
+                    const chip = button(el('button', { class: `ib-score ib-ui${s !== null && s === best[c.id] ? ' best' : ''}${s === null ? ' none' : ''}`, type: 'button', text: s === null ? '–' : (this.vmorph && this.vmorph.datum && s > 0 ? `+${s}` : String(s)), title: this.vmorph && this.vmorph.datum ? 'Click and type a score against the datum: +1 better, 0 the same, -1 worse (empty clears it)' : 'Click and type a score (highest = best; empty clears it)' }));
                     chip.addEventListener('click', (e) => {
                         e.stopPropagation();
                         editInPlace(chip, s === null ? '' : String(s), (v) => {
@@ -3391,7 +3492,7 @@
                         });
                     });
                     const own = home[k].has(c.id);
-                    const cell = box(`ib-pugh-cell${own ? ' own' : ''}${this.vmRankSel().has(it.id) ? ' ib-pugh-selcol' : ''}`, x, y, PUGH_COL, PUGH_ROW, chip, wt !== 1 && s !== null ? el('small', { text: `×${wt} = ${Math.round(s * wt * 100) / 100}` }) : null);
+                    const cell = box(`ib-pugh-cell${own ? ' own' : ''}${this.vmRankSel().has(it.id) ? ' ib-pugh-selcol' : ''}${failCol}`, x, y, PUGH_COL, PUGH_ROW, chip, wt !== 1 && s !== null ? el('small', { text: `×${wt} = ${Math.round(s * wt * 100) / 100}` }) : null);
                     if (own) cell.title = `This idea comes from "${c.name}"`;
                     frame.append(overCol(cell, k));
                 });

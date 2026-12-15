@@ -96,7 +96,7 @@
         L.push('');
         L.push(`This is an export from my flowchart / Kanban / morph matrix / Pugh matrix design tool (flowchart "${clean(title)}"${card ? `, Kanban card "${clean(card.title)}"` : ''}). Please read all of it, analyse the design problem, and think about it critically: gaps in the criteria, ideas worth adding, how the options compare, risks and assumptions, and what to do next.`);
         L.push('');
-        L.push('Conventions: in the Pugh matrix the **highest score is the best** on each criterion; a higher weighted total is better. Weights multiply a criterion\'s scores (1 = normal, 0 = ignored). "Card-only" criteria belong to this Kanban card; the others are shared (global).');
+        L.push('Conventions: in the Pugh matrix the **highest score is the best** on each criterion; a higher weighted total is better. Weights multiply a criterion\'s scores (1 = normal, 0 = ignored). A criterion can instead be a **pass / fail check** (✓ / ✗, not in the totals; an option with a ✗ is out). Scores may also be given against a **datum** (a reference option, 0 everywhere): +1 better, 0 the same, -1 worse. "Card-only" criteria belong to this Kanban card; the others are shared (global).');
         L.push('');
         const GUIDE_AT = L.length; // the layout and reply guide goes here (written at the end)
 
@@ -147,17 +147,22 @@
         L.push('');
 
         // Pugh matrix.
+        const gateTxt = (id, cid) => { const v = this.vmGatePass(id, cid); return v === true ? '✓ pass' : v === false ? '✗ fail' : '–'; };
+        const scoreTxt = (id, s) => (this.vmorph && this.vmorph.datum === id ? '0 (datum)' : s === null ? '–' : this.vmorph && this.vmorph.datum && s > 0 ? `+${s}` : String(s));
         L.push('## Pugh matrix');
+        if (this.vmorph && this.vmorph.datum) L.push('Scored against the **datum** (the reference option, 0 everywhere): +1 better, 0 the same, -1 worse. Higher totals are better.');
+        if (this.vmorph && Array.isArray(this.vmorph.gates) && this.vmorph.gates.length) L.push('"pass/fail" rows are checks, not scores: ✓ passes, ✗ fails. They aren\'t in the totals; an option that fails one is out.');
         if (cm) {
             const items = this.vmCardRows(cm).map(r => r.item);
             if (!items.length || !crits.length) L.push('_(nothing to score yet)_');
             else {
                 L.push('Columns are the card\'s checklist items; rows are the criteria.');
                 L.push('');
-                L.push(`| Criterion | Weight | ${items.map(i => cell(i.text)).join(' | ')} |`);
+                L.push(`| Criterion | Weight | ${items.map(i => `${cell(i.text)}${this.vmorph.datum === i.id ? ' **(datum)**' : ''}`).join(' | ')} |`);
                 L.push(`|---|---|${items.map(() => '---').join('|')}|`);
-                crits.forEach((c) => { L.push(`| ${cell(c.name)} | ×${this.vmWeight(c.id)} | ${items.map((i) => { const s = this.vmCardScore(cm, i.id, c.id); return s === null ? '–' : String(s); }).join(' | ')} |`); });
-                const tot = items.map((i) => { let sum = 0; let n = 0; crits.forEach((c) => { const s = this.vmCardScore(cm, i.id, c.id); if (s !== null) { sum += s * this.vmWeight(c.id); n++; } }); return n ? `${Math.round(sum * 100) / 100}${n < crits.length ? ` (${n}/${crits.length})` : ''}` : '–'; });
+                crits.forEach((c) => { L.push(`| ${cell(c.name)} | ${this.vmIsGate(c.id) ? 'pass/fail' : `×${this.vmWeight(c.id)}`} | ${items.map((i) => (this.vmIsGate(c.id) ? gateTxt(i.id, c.id) : scoreTxt(i.id, this.vmCardScore(cm, i.id, c.id)))).join(' | ')} |`); });
+                const scored = crits.filter(c => !this.vmIsGate(c.id));
+                const tot = items.map((i) => { let sum = 0; let n = 0; scored.forEach((c) => { const s = this.vmCardScore(cm, i.id, c.id); if (s !== null) { sum += s * this.vmWeight(c.id); n++; } }); return `${n ? `${Math.round(sum * 100) / 100}${n < scored.length ? ` (${n}/${scored.length})` : ''}` : '–'}${this.vmFailsGate(i.id) ? ' **fails a check**' : ''}`; });
                 L.push(`| **Weighted total** | | ${tot.join(' | ')} |`);
             }
         } else {
@@ -165,10 +170,10 @@
             const name = it => (it.picks ? `Combination: ${it.name}` : it.type === 'note' ? clean(it.text) || 'Text' : `Picture${it.text ? `: ${clean(it.text)}` : ''}`);
             if (!ideas.length || !crits.length) L.push('_(nothing to score yet)_');
             else {
-                L.push(`| Criterion | Weight | ${ideas.map(it => `${cell(name(it))} \`${it.id}\``).join(' | ')} |`);
+                L.push(`| Criterion | Weight | ${ideas.map(it => `${cell(name(it))} \`${it.id}\`${this.vmorph.datum === it.id ? ' **(datum)**' : ''}`).join(' | ')} |`);
                 L.push(`|---|---|${ideas.map(() => '---').join('|')}|`);
-                crits.forEach((c) => { L.push(`| ${cell(c.name)} | ×${this.vmWeight(c.id)} | ${ideas.map((it) => { const s = this.vmScore(it, c.id); return s === null ? '–' : String(s); }).join(' | ')} |`); });
-                L.push(`| **Weighted total** | | ${ideas.map((it) => { const t = this.vmTotal(it); return t.n ? `${t.sum}${t.full ? '' : ` (${t.n}/${t.of})`}` : '–'; }).join(' | ')} |`);
+                crits.forEach((c) => { L.push(`| ${cell(c.name)} | ${this.vmIsGate(c.id) ? 'pass/fail' : `×${this.vmWeight(c.id)}`} | ${ideas.map(it => (this.vmIsGate(c.id) ? gateTxt(it.id, c.id) : scoreTxt(it.id, this.vmScore(it, c.id)))).join(' | ')} |`); });
+                L.push(`| **Weighted total** | | ${ideas.map((it) => { const t = this.vmTotal(it); return `${t.n ? `${t.sum}${t.full ? '' : ` (${t.n}/${t.of})`}` : '–'}${this.vmFailsGate(it.id) ? ' **fails a check**' : ''}`; }).join(' | ')} |`);
             }
         }
         L.push('');
@@ -317,8 +322,14 @@
         }
         G.push('| `set_weight` | `criterion` (name or id), `weight` (number ≥ 0; 1 = normal, 2 = counts double, 0 = ignored) | Sets how much a criterion counts. |');
         G.push(`| \`add_node\` | \`parent\` (exact name of an existing node${cm ? ' in this card\'s branch' : ''}), \`name\` | Adds a child node in the flowchart. |`);
+        const opt = cm ? '`item` (checklist item text or id)' : '`idea` (idea text or id)';
+        G.push(`| \`delete_criterion\` | \`criterion\` (name or id) | Deletes the criterion: its Pugh row, weight, scores and ideas. A global criterion goes **everywhere** (the flowchart, every card, every matrix), so only suggest that when it\'s clearly wrong or a duplicate. |`);
+        G.push('| `set_criterion_kind` | `criterion` (name or id), `kind` (`"gate"` = pass / fail check, `"score"` = scored) | A pass / fail check shows ✓ / ✗ instead of a score and isn\'t in the totals; an option with a ✗ is marked as failing. Use it for hard limits (sizes, mass, standards, patents). |');
+        G.push(`| \`set_gate\` | ${opt}, \`criterion\` (name or id), \`pass\` (\`true\`, \`false\`, or \`null\` to clear) | Sets one ✓ / ✗ (makes the criterion a check if it isn\'t one). |`);
+        G.push(`| \`set_datum\` | ${opt} (leave it out to stop using a datum) | Makes that option the datum: 0 on every criterion, the others scored against it with \`set_score\` (+1 better, 0 the same, -1 worse; higher totals win). |`);
+        G.push('| `set_pugh_mode` | `mode` (`"datum"` or `"rank"`) | `"rank"` stops using a datum; `"datum"` is set with `set_datum`. |');
         G.push('');
-        G.push('Rules: valid JSON only (double quotes, no comments, no trailing commas); the highest score is the best, so give the best option the highest number (e.g. with three options: 3, 2, 1) and equal options the same number; only include changes you actually recommend.');
+        G.push('Rules: valid JSON only (double quotes, no comments, no trailing commas); each action\'s names are looked up when it is applied, so an action can use a criterion or item added by an earlier one in the same list; the highest score is the best (with a datum: +1 / 0 / -1 against it), so give the best option the highest number (e.g. with three options: 3, 2, 1) and equal options the same number; only include changes you actually recommend.');
         G.push('');
         G.push('### Example');
         G.push('');
@@ -396,6 +407,11 @@
             case 'set_score': return `Score ${q(a.item || a.idea)} on ${q(a.criterion)}: ${a.score === null ? 'clear' : a.score}`;
             case 'set_weight': return `Weight of ${q(a.criterion)}: ×${a.weight}`;
             case 'add_node': return `Add node ${q(a.name)} under ${q(a.parent)}`;
+            case 'delete_criterion': return `Delete criterion ${q(a.criterion)}${this.aiIsGlobal(a.criterion) ? ' - EVERYWHERE (flowchart, every card, every matrix)' : ''}`;
+            case 'set_criterion_kind': return `Make ${q(a.criterion)} ${a.kind === 'gate' ? 'a pass / fail check' : 'a scored criterion'}`;
+            case 'set_gate': return `${q(a.item || a.idea)} ${a.pass === null ? 'clear' : a.pass ? 'passes ✓' : 'fails ✗'} on ${q(a.criterion)}`;
+            case 'set_datum': return a.item || a.idea ? `Make ${q(a.item || a.idea)} the datum (reference: +1 better, 0 same, -1 worse)` : 'Stop using a datum';
+            case 'set_pugh_mode': return a.mode === 'datum' ? 'Score against a datum (+1 / 0 / -1)' : 'Score by rank (no datum)';
             default: return `Unknown change "${a && a.type}" (skipped)`;
         }
     };
@@ -456,6 +472,10 @@
         ta.focus();
     };
 
+    // Is this (name or id) a criterion shared by every card?
+    proto.aiIsGlobal = function (s) {
+        return (this.criteria || []).some(c => c.id === s || key(c.name) === key(s));
+    };
     // Makes the changes. Returns { done, failed: [why] }.
     proto.aiApply = function (data, actions) {
         const cm = this.vmCardMode();
@@ -570,6 +590,41 @@
                         const ws = Object.assign({}, vm.weights);
                         if (n === 1) delete ws[c.id]; else ws[c.id] = n;
                         if (Object.keys(ws).length) vm.weights = ws; else delete vm.weights;
+                        done++; return;
+                    }
+                    case 'delete_criterion': {
+                        const c = findCrit(a.criterion);
+                        if (!c) { fail(a, 'no such criterion'); return; }
+                        this.critDeleteEverywhere(c.id, true);
+                        flowDirty = true; done++; return;
+                    }
+                    case 'set_criterion_kind': {
+                        const c = findCrit(a.criterion);
+                        if (!c) { fail(a, 'no such criterion'); return; }
+                        if (a.kind !== 'gate' && a.kind !== 'score') { fail(a, 'kind is "gate" or "score"'); return; }
+                        this.vmSetGate(c.id, a.kind === 'gate');
+                        done++; return;
+                    }
+                    case 'set_gate': {
+                        const c = findCrit(a.criterion);
+                        if (!c) { fail(a, 'no such criterion'); return; }
+                        const it = cm ? findItem(a.item || a.idea) : findIdea(a.idea || a.item);
+                        if (!it) { fail(a, cm ? 'no such checklist item' : 'no such idea'); return; }
+                        if (!this.vmIsGate(c.id)) this.vmSetGate(c.id, true);
+                        this.vmSetGatePass(it.id, c.id, a.pass === null || a.pass === undefined ? null : !!a.pass);
+                        done++; return;
+                    }
+                    case 'set_datum': {
+                        if (!a.item && !a.idea) { this.vmSetDatum(null); done++; return; }
+                        const it = cm ? findItem(a.item || a.idea) : findIdea(a.idea || a.item);
+                        if (!it) { fail(a, cm ? 'no such checklist item' : 'no such idea'); return; }
+                        this.vmSetDatum(it.id);
+                        done++; return;
+                    }
+                    case 'set_pugh_mode': {
+                        if (a.mode === 'rank') { this.vmSetDatum(null); done++; return; }
+                        if (a.mode !== 'datum') { fail(a, 'mode is "datum" or "rank"'); return; }
+                        // (The datum itself comes with set_datum.)
                         done++; return;
                     }
                     case 'add_node': {

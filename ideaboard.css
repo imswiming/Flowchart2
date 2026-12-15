@@ -447,3 +447,23 @@ body.ib-ranking #reflection-panel { display: none !important; }
 @media (hover: none) { .ib-pugh-tools .ib-crit-del { opacity: 1; } }
 .ib-crit-del:hover { color: #d64545; }
 .ib-pugh-addrows { position: absolute; box-sizing: border-box; border-left: 1px solid var(--ib-line); pointer-events: none; }
+/* Pass / fail checks and the datum */
+.ib-score.ib-gate.pass { background: #3f8f5a; color: #fff; border-color: #3f8f5a; }
+.ib-score.ib-gate.fail { background: #d64545; color: #fff; border-color: #d64545; }
+.ib-gate-wt { font-size: 12px; color: var(--ib-sub); text-align: center; line-height: 1.2; }
+.ib-rowlabel.ib-gate-row > span { font-style: italic; }
+.ib-pugh-tools .ib-gate-tgl { opacity: 0; transition: opacity 0.12s; }
+.ib-pugh .ib-rowlabel:hover .ib-gate-tgl, .ib-gate-tgl.ib-on, .ib-gate-tgl:focus-visible { opacity: 1; }
+@media (hover: none) { .ib-pugh-tools .ib-gate-tgl { opacity: 1; } }
+.ib-pugh-cell.ib-pugh-failcol { opacity: 0.45; }
+.ib-pugh-colbtns { position: absolute; top: 20px; left: 0; right: 0; display: flex; justify-content: center; gap: 4px; z-index: 2; }
+.ib-pugh-colbtns .ib-datum-tgl { opacity: 0; transition: opacity 0.12s; }
+.ib-pugh-fold.col:hover .ib-datum-tgl, .ib-datum-tgl.ib-on, .ib-datum-tgl:focus-visible { opacity: 1; }
+@media (hover: none) { .ib-pugh-colbtns .ib-datum-tgl { opacity: 1; } }
+.ib-pugh-coltags { position: absolute; bottom: 4px; left: 0; right: 0; display: flex; justify-content: center; gap: 4px; pointer-events: none; }
+.ib-tag-datum, .ib-tag-fail { font-size: 11px; padding: 1px 6px; border-radius: 8px; }
+.ib-tag-datum { background: var(--ib-crit, #6b8f6b); color: #fff; }
+.ib-tag-fail { background: #d64545; color: #fff; }
+.ib-score.ib-datum-0 { cursor: default; background: transparent; border-style: dashed; }
+.ib-pugh-hovfold:hover .ib-pugh-colbtns .ib-btn, .ib-pugh-fold.col:hover .ib-pugh-colbtns .ib-datum-tgl, .ib-pugh-fold.col .ib-pugh-colbtns .ib-datum-tgl.ib-on { opacity: 1; }
+.ib-pugh-fold.col.ib-datum-on .ib-th { outline: 2px dashed var(--ib-crit, #6b8f6b); outline-offset: 2px; }

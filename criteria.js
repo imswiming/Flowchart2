@@ -435,6 +435,8 @@
                 (m.items || []).concat(m.combos || []).forEach((x) => { if (x.scores) delete x.scores[id]; });
                 if (m.cardScores) Object.values(m.cardScores).forEach((sc) => { if (sc) delete sc[id]; });
                 if (m.cmpNotes) delete m.cmpNotes[id];
+                if (Array.isArray(m.gates)) { m.gates = m.gates.filter(r => r !== id); if (!m.gates.length) delete m.gates; }
+                if (m.gatePass) Object.values(m.gatePass).forEach((g) => { if (g) delete g[id]; });
                 if (Array.isArray(m.foldRows)) m.foldRows = m.foldRows.filter(r => r !== id);
             });
             if (this._vmRowSel) this._vmRowSel.delete(id);
