@@ -212,7 +212,7 @@ html.theme-paper body {
 .ib-pugh-cell.own { background: color-mix(in srgb, var(--ib-crit) 7%, transparent); }
 .ib-score { flex: none; min-width: 52px; height: 36px; padding: 0 12px; border: 1px solid var(--ib-line); border-radius: 18px; background: var(--ib-surface-2); color: var(--ib-text); font: inherit; font-size: 22px; font-weight: 700; line-height: 1; cursor: pointer; }
 .ib-score:hover { border-color: var(--ib-sel); }
-.ib-score.best { background: var(--ib-accent); border-color: var(--ib-accent); color: #fff; }
+.ib-score.best { background: #3f8f5a; border-color: #3f8f5a; color: #fff; }
 .ib-score.none { color: var(--ib-sub); font-weight: 400; }
 .ib-pugh-tot, .ib-pugh-totlabel { position: absolute; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; justify-content: center; background: var(--ib-surface-2); }
 .ib-pugh-totlabel { align-items: flex-start; padding-left: 28px; font-family: var(--ib-head-font); font-size: 24px; font-weight: 700; border-right: 2px solid var(--ib-line); }
@@ -496,7 +496,7 @@ body.ib-ranking #reflection-panel { display: none !important; }
 .ib-pugh-res, .ib-pugh-reslabel { position: absolute; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; }
 .ib-pugh-reslabel { font-size: 15px; font-weight: 600; color: var(--ib-sub); }
 .ib-res-num { min-width: 60px; padding: 4px 12px; border: 2px solid var(--ib-line); border-radius: 18px; background: var(--ib-surface); color: var(--ib-text); font-size: 22px; font-weight: 800; text-align: center; box-sizing: border-box; }
-.ib-res-num.best { background: var(--ib-accent); border-color: var(--ib-accent); color: #fff; }
+.ib-res-num.best { background: #3f8f5a; border-color: #3f8f5a; color: #fff; }
 .ib-res-num.neg { color: #d64545; border-color: color-mix(in srgb, #d64545 50%, var(--ib-line)); }
 .ib-pugh-res small { font-size: 12px; color: var(--ib-sub); }
 .ib-pugh-res.fails .ib-res-num { opacity: 0.45; text-decoration: line-through; }

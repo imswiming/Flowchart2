@@ -127,7 +127,9 @@
     // Every corner rounded, the inside one of the step too.
     // The bottom: the columns end with the last criterion (yb); only the labels'
     // part (lx wide) goes on down, round the ＋ criterion button.
-    const pughCrop = (n, ix, w, h, yb, lx) => {
+    // hx: where the headings end (the folded strips and the ＋ column after them
+    // start at the table, not above it).
+    const pughCrop = (n, ix, w, h, yb, lx, hx) => {
         // (The title and "Weight" above the criteria sit on the canvas.)
         const t = PUGH_HEAD;
         const R = 12;
@@ -135,7 +137,10 @@
         const bottom = yb !== undefined && yb + R < h
             ? `L ${w} ${yb - R} A ${R} ${R} 0 0 1 ${w - R} ${yb} L ${lx + R} ${yb} A ${R} ${R} 0 0 0 ${lx} ${yb + R} L ${lx} ${h - R} A ${R} ${R} 0 0 1 ${lx - R} ${h} L ${R} ${h} A ${R} ${R} 0 0 1 0 ${h - R} L 0 ${t + R}`
             : `L ${w + m} ${R} L ${w + m} ${h + m} L ${-m} ${h + m} L ${-m} ${t + R} L 0 ${t + R}`;
-        n.style.clipPath = `path('M 0 ${t + R} A ${R} ${R} 0 0 1 ${R} ${t} L ${ix - R} ${t} A ${R} ${R} 0 0 0 ${ix} ${t - R} L ${ix} ${R} A ${R} ${R} 0 0 1 ${ix + R} 0 L ${w - R} 0 A ${R} ${R} 0 0 1 ${w} ${R} ${bottom} Z')`;
+        const right = hx !== undefined && hx > ix + 2 * R && hx < w - 2 * R
+            ? `L ${hx - R} 0 A ${R} ${R} 0 0 1 ${hx} ${R} L ${hx} ${t - R} A ${R} ${R} 0 0 0 ${hx + R} ${t} L ${w - R} ${t} A ${R} ${R} 0 0 1 ${w} ${t + R}`
+            : `L ${w - R} 0 A ${R} ${R} 0 0 1 ${w} ${R}`;
+        n.style.clipPath = `path('M 0 ${t + R} A ${R} ${R} 0 0 1 ${R} ${t} L ${ix - R} ${t} A ${R} ${R} 0 0 0 ${ix} ${t - R} L ${ix} ${R} A ${R} ${R} 0 0 1 ${ix + R} 0 ${right} ${bottom} Z')`;
         return n;
     };
     const PUGH_WT = 76;    // the weights' column, between the criteria and the ideas
@@ -3288,7 +3293,7 @@
             const frame = box('ib-pugh', X, Y, W, H);
             const TW = W - PUGH_ADD;
             const IX = LABEL_W + PUGH_WT;
-            frame.append(pughCrop(box('ib-frame ib-pugh-table', 0, 0, W, H), LABEL_W + PUGH_WT, W, H, PUGH_HEAD + crits.length * PUGH_ROW, LABEL_W));
+            frame.append(pughCrop(box('ib-frame ib-pugh-table', 0, 0, W, H), LABEL_W + PUGH_WT, W, H, PUGH_HEAD + crits.length * PUGH_ROW, LABEL_W, LABEL_W + PUGH_WT + items.length * PUGH_COL));
             frame.append(box('ib-pugh-headline', 0, PUGH_HEAD - 1, W, 2));
             const head = box('ib-pugh-head', 0, 0, W, PUGH_HEAD);
             head.append(el('div', { class: 'ib-pugh-title', style: `left:0;top:0;width:${LABEL_W}px;height:${PUGH_HEAD}px`, text: 'Pugh matrix' }));
@@ -3368,7 +3373,7 @@
             const add = button(el('button', { class: 'ib-pugh-addcol ib-ui', type: 'button', text: '＋', 'aria-label': 'New checklist item', title: 'New checklist item on the card (a column here)' }));
             add.addEventListener('click', (e) => { e.stopPropagation(); this.vmAddCriterionPick(); });
             // A column of its own, the ＋ in its middle.
-            add.style.cssText = `left:${TW}px;top:0;width:${PUGH_ADD}px;height:${PUGH_HEAD + crits.length * PUGH_ROW}px`;
+            add.style.cssText = `left:${TW}px;top:${PUGH_HEAD}px;width:${PUGH_ADD}px;height:${crits.length * PUGH_ROW}px`;
             frame.append(add);
             // ＋ criterion: this card's own.
             const addRow = button(el('button', { class: 'ib-addrow ib-ui', type: 'button', text: '＋ criterion', title: 'New criterion: for this card only, or global', style: `left:0;top:${PUGH_HEAD + crits.length * PUGH_ROW + 10}px;width:${LABEL_W}px` }));
@@ -3407,7 +3412,7 @@
             // The ideas' columns start after the criteria and their weights.
             const IX = LABEL_W + PUGH_WT;
             // One box round the ideas' row and the table, with the title in its corner.
-            frame.append(pughCrop(box('ib-frame ib-pugh-table', 0, 0, W, H), LABEL_W + PUGH_WT, W, H, PUGH_HEAD + crits.length * PUGH_ROW, LABEL_W));
+            frame.append(pughCrop(box('ib-frame ib-pugh-table', 0, 0, W, H), LABEL_W + PUGH_WT, W, H, PUGH_HEAD + crits.length * PUGH_ROW, LABEL_W, LABEL_W + PUGH_WT + ideas.length * PUGH_COL));
             frame.append(box('ib-pugh-headline', 0, PUGH_HEAD - 1, W, 2));
             // The ideas at the top, with their fold buttons (each while the mouse is over its column).
             const foldBtns = [];
@@ -3527,7 +3532,7 @@
             add.addEventListener('click', (e) => { e.stopPropagation(); pickRow(this, this.vmCardMode() ? 'Which checklist item does the new idea belong to?' : 'Which criterion does the new idea belong to?', (id, name) => this.vmPughAdd(e, { id, name })); });
             // A thin empty column after the last idea's, the ＋ level with the ideas.
             // A column of its own, the ＋ in its middle.
-            add.style.cssText = `left:${TW}px;top:0;width:${PUGH_ADD}px;height:${PUGH_HEAD + crits.length * PUGH_ROW}px`;
+            add.style.cssText = `left:${TW}px;top:${PUGH_HEAD}px;width:${PUGH_ADD}px;height:${crits.length * PUGH_ROW}px`;
             frame.append(add);
             // ＋ criterion after the last criterion: the Pugh matrix's last row (the
             // totals aren't drawn; they still put the best ideas on the left, vmIdeas).
