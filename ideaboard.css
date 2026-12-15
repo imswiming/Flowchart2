@@ -232,7 +232,7 @@ html.theme-paper body {
 .ib-pugh, .ib-pugh-head { position: absolute; }
 /* No edge along the top: the ideas stand above the table. */
 .ib-pugh-table { border-radius: 4px; clip-path: inset(0 -24px -24px -24px); }
-.ib-pugh-addcol { position: absolute; box-sizing: border-box; display: flex; align-items: flex-start; justify-content: center; background: transparent; border: 0; border-left: 1px solid var(--ib-line); color: var(--ib-sub); font-size: 24px; line-height: 1; cursor: pointer; }
+.ib-pugh-addcol { position: absolute; box-sizing: border-box; display: flex; align-items: center; justify-content: center; background: transparent; border: 0; border-left: 1px solid var(--ib-line); color: var(--ib-sub); font-size: 34px; line-height: 1; cursor: pointer; }
 .ib-pugh-addcol:hover { background: var(--ib-surface-2); color: var(--ib-crit); }
 .ib-th-idea.picking { cursor: pointer; }
 .ib-th-idea.picked { outline: calc(5px * var(--inv, 1)) solid var(--ib-sel); outline-offset: calc(2px * var(--inv, 1)); border-radius: 4px; }
@@ -442,3 +442,8 @@ body.ib-ranking #reflection-panel { display: none !important; }
 .ib-menu-sep { margin: 6px 4px 2px; padding-top: 6px; border-top: 1px solid var(--ib-line); font-size: 12px; font-weight: 700; color: var(--ib-sub); }
 .ib-menu-sub { padding: 4px 10px 2px; font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--ib-sub); }
 .ib-cvtab .ib-cvtab-x { opacity: 0.35; }
+.ib-pugh-tools .ib-crit-del { opacity: 0; transition: opacity 0.12s; }
+.ib-pugh .ib-rowlabel:hover .ib-crit-del, .ib-crit-del:focus-visible { opacity: 1; }
+@media (hover: none) { .ib-pugh-tools .ib-crit-del { opacity: 1; } }
+.ib-crit-del:hover { color: #d64545; }
+.ib-pugh-addrows { position: absolute; box-sizing: border-box; border-left: 1px solid var(--ib-line); pointer-events: none; }

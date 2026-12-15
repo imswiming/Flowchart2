@@ -77,7 +77,7 @@
     const PUGH_COL = 220;
     const PUGH_HEAD = 240; // the ideas, at the top
     const PUGH_FOLD = 54;  // a folded column
-    const PUGH_ADD = 44;   // the thin ＋ column after the last idea
+    const PUGH_ADD = 64;   // the ＋ column after the last idea
     const PUGH_NEWROW = 76; // ＋ criterion, after the last criterion (the last row)
     // The Pugh matrix's box: over the title and weights it starts just above
     // the title; over the ideas, at the top (so it steps up where they start).
@@ -3252,14 +3252,15 @@
             // Folded columns: thin strips, a click brings one back.
             foldedItems.forEach((it, k) => {
                 const f = button(el('button', { class: 'ib-pugh-strip ib-ui', type: 'button', title: 'Folded (not ranked) - click to unfold' }, el('span', { text: it.text })));
-                f.style.cssText = `left:${IX + items.length * PUGH_COL + k * PUGH_FOLD}px;top:${PUGH_HEAD}px;width:${PUGH_FOLD}px;height:${crits.length * PUGH_ROW}px`;
+                f.style.cssText = `left:${IX + items.length * PUGH_COL + k * PUGH_FOLD}px;top:0;width:${PUGH_FOLD}px;height:${PUGH_HEAD + crits.length * PUGH_ROW}px`;
                 f.addEventListener('click', (e) => { e.stopPropagation(); setFold([it.id], false); });
                 frame.append(f);
             });
             // ＋ item: a thin empty column after the last one.
             const add = button(el('button', { class: 'ib-pugh-addcol ib-ui', type: 'button', text: '＋', 'aria-label': 'New checklist item', title: 'New checklist item on the card (a column here)' }));
             add.addEventListener('click', (e) => { e.stopPropagation(); this.vmAddCriterionPick(); });
-            add.style.cssText = `left:${TW}px;top:0;width:${PUGH_ADD}px;height:${PUGH_HEAD + crits.length * PUGH_ROW}px;padding-top:${PUGH_HEAD / 2 - 14}px`;
+            // A column of its own, the ＋ in its middle.
+            add.style.cssText = `left:${TW}px;top:0;width:${PUGH_ADD}px;height:${PUGH_HEAD + crits.length * PUGH_ROW}px`;
             frame.append(add);
             // ＋ criterion: this card's own.
             const addRow = button(el('button', { class: 'ib-addrow ib-ui', type: 'button', text: '＋ criterion', title: 'New criterion: for this card only, or global', style: `left:0;top:${PUGH_HEAD + crits.length * PUGH_ROW + 10}px;width:${LABEL_W}px` }));
@@ -3398,7 +3399,7 @@
             // Folded ideas: thin strips, a click brings one back.
             folded.forEach((it, k) => {
                 const f = button(el('button', { class: 'ib-pugh-strip ib-ui', type: 'button', title: 'Folded (not ranked) - click to unfold' }, it.picks ? null : this.vmThumb(it.type === 'note' && !it.pic ? { type: 'img' } : { type: 'img', src: it.src || it.pic }), el('span', { text: it.picks ? it.name : it.type === 'note' ? (it.text || 'Text box') : 'Picture' })));
-                f.style.cssText = `left:${IX + ideas.length * PUGH_COL + k * PUGH_FOLD}px;top:${PUGH_HEAD}px;width:${PUGH_FOLD}px;height:${crits.length * PUGH_ROW}px`;
+                f.style.cssText = `left:${IX + ideas.length * PUGH_COL + k * PUGH_FOLD}px;top:0;width:${PUGH_FOLD}px;height:${PUGH_HEAD + crits.length * PUGH_ROW}px`;
                 f.addEventListener('click', (e) => { e.stopPropagation(); this.vmFold([it], false); });
                 frame.append(f);
             });
@@ -3406,7 +3407,8 @@
             const add = button(el('button', { class: 'ib-pugh-addcol ib-ui', type: 'button', text: '＋', 'aria-label': 'New idea', title: 'New idea: choose the criterion it belongs to' }));
             add.addEventListener('click', (e) => { e.stopPropagation(); pickRow(this, this.vmCardMode() ? 'Which checklist item does the new idea belong to?' : 'Which criterion does the new idea belong to?', (id, name) => this.vmPughAdd(e, { id, name })); });
             // A thin empty column after the last idea's, the ＋ level with the ideas.
-            add.style.cssText = `left:${TW}px;top:0;width:${PUGH_ADD}px;height:${PUGH_HEAD + crits.length * PUGH_ROW}px;padding-top:${PUGH_HEAD / 2 - 14}px`;
+            // A column of its own, the ＋ in its middle.
+            add.style.cssText = `left:${TW}px;top:0;width:${PUGH_ADD}px;height:${PUGH_HEAD + crits.length * PUGH_ROW}px`;
             frame.append(add);
             // ＋ criterion after the last criterion: the Pugh matrix's last row (the
             // totals aren't drawn; they still put the best ideas on the left, vmIdeas).
@@ -3480,6 +3482,14 @@
             if (this._ibMode === 'morph') this.renderMorphView();
             else if (this.rootData) this.renderFlowchart(this.rootData);
             return true;
+        },
+        // 🗑 on a criterion (morph row or Pugh row): deleted everywhere, once confirmed.
+        vmDeleteCritAsk(critId, name, local) {
+            const msg = local
+                ? `Delete "${name}" from this card?\n\nIts ideas and its Pugh scores on this card go with it.`
+                : `Delete the criterion "${name}" everywhere?\n\nIt goes from the flowchart (with the ideas under it), every Kanban card's criteria, every morph matrix and every Pugh matrix (weights, scores, comparison notes).`;
+            if (!confirm(msg)) return;
+            if (typeof this.critDeleteEverywhere === 'function') this.critDeleteEverywhere(critId);
         },
         // A criterion's name, edited in place (Enter saves, Escape cancels).
         vmEditCritName(span, critId) {
@@ -3555,6 +3565,13 @@
                 label.classList.toggle('ib-pugh-rowsel', rs.has(critId));
                 this.vmClearMorphPick();
             }, true);
+            // 🗑 (on hover): delete it everywhere.
+            const nm = (label.querySelector(':scope > span') || {}).textContent || '';
+            const del = el('button', { class: 'ib-btn ib-rowadd ib-crit-del ib-ui', type: 'button', text: '🗑', title: label.classList.contains('ib-pugh-local') ? `Delete "${nm}" from this card` : `Delete "${nm}" everywhere` });
+            del.addEventListener('pointerdown', e => e.stopPropagation());
+            del.addEventListener('click', (e) => { e.stopPropagation(); this.vmDeleteCritAsk(critId, nm, label.classList.contains('ib-pugh-local')); });
+            const tools = label.querySelector('.ib-pugh-tools');
+            if (tools) tools.append(del); else label.append(del);
             // Double-click the name: rename it (everywhere).
             const span = label.querySelector(':scope > span');
             if (span) {
@@ -3996,7 +4013,12 @@
                     renC = el('button', { class: 'ib-btn ib-rowadd', type: 'button', text: '✎ Rename', title: `Rename "${r.name}" everywhere (or double-click its name)` });
                     renC.addEventListener('click', (e) => { e.stopPropagation(); const sp = lab.querySelector(':scope > span'); if (sp) this.vmEditCritName(sp, r.id); });
                 }
-                if (folded) { tools.append(foldB); lab.append(tools); } else if (!r.loose) { tools.append(...[foldB, renC, add, go, cm ? null : brd, crit, out].filter(Boolean)); lab.append(tools); } else {
+                let delC = null;
+                if (!cm && !r.loose && !r.sub) {
+                    delC = el('button', { class: 'ib-btn ib-rowadd ib-crit-del', type: 'button', text: '🗑', title: `Delete "${r.name}" everywhere` });
+                    delC.addEventListener('click', (e) => { e.stopPropagation(); this.vmDeleteCritAsk(r.id, r.name, false); });
+                }
+                if (folded) { tools.append(foldB); lab.append(tools); } else if (!r.loose) { tools.append(...[foldB, renC, add, go, cm ? null : brd, crit, out, delC].filter(Boolean)); lab.append(tools); } else {
                     const ren = el('button', { class: 'ib-btn ib-rowadd', type: 'button', text: '✎ Rename', title: 'Give this row another name' });
                     ren.addEventListener('click', (e) => { e.stopPropagation(); this.vmRenameLoose(); });
                     tools.append(foldB, ren);

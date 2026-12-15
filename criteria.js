@@ -298,6 +298,8 @@
                 critNodes.splice(i < 0 ? critNodes.length : i, 0, x);
             });
             G.group.children = critNodes;
+            // The criteria drawn: one gone from the group by the next write-back was deleted.
+            G.shown = new Set(this.criteria.map(c => c.id));
             // It isn't drawn, so it can't stay folded.
             delete G.group._collapsed;
             // The top row keeps its "+" (before the group).
@@ -336,6 +338,11 @@
             });
             // Criteria moved left / right among themselves: the list follows.
             const order = (G.group.children || []).filter(x => x && x._critG === 'c').map(x => x._critId);
+            // A criterion node deleted here: the criterion goes, everywhere.
+            if (G.shown) {
+                (this.criteria || []).filter(c => G.shown.has(c.id) && !order.includes(c.id)).forEach(c => this.critDeleteEverywhere(c.id, true));
+                G.shown = null;
+            }
             const listed = (this.criteria || []).filter(c => order.includes(c.id));
             if (listed.some((c, i) => c.id !== order[i])) {
                 const byId = new Map(this.criteria.map(c => [c.id, c]));
@@ -398,6 +405,51 @@
                 if (h._crit && h._crit[rec.cid] === rec.arr) h._crit[rec.cid] = [];
             });
             spread.forEach(id => this.critSpread(id));
+        },
+
+        // A criterion deleted everywhere: the list, every node's and option's ideas
+        // under it, every card's Criteria group, every morph / Pugh matrix (row,
+        // weight, scores, notes) and the Pugh panel. A card-only criterion: that
+        // card's node and its scores. quiet: data only (inside a redraw).
+        critDeleteEverywhere(id, quiet) {
+            if (!id) return;
+            if (!quiet && typeof this.pushUndo === 'function') this.pushUndo();
+            if (Array.isArray(this.criteria)) {
+                const i = this.criteria.findIndex(c => c.id === id);
+                if (i >= 0) this.criteria.splice(i, 1); // (in place: the Pugh panel's merge keys on the list)
+            }
+            (this.criteriaOptions || []).forEach((o) => { if (o && o._crit) delete o._crit[id]; });
+            const walk = (n) => {
+                if (!n || typeof n !== 'object') return;
+                if (n._crit && typeof n._crit === 'object') delete n._crit[id];
+                ['children', '_critSaved', '_kbColSaved', '_children'].forEach((k) => {
+                    if (!Array.isArray(n[k])) return;
+                    n[k] = n[k].filter(x => !(x && (x._cardCrit === id || x._cardCritL === id)));
+                    n[k].forEach(walk);
+                });
+            };
+            walk(this.rootData);
+            (this.vmorphs ? this.vmorphs.list : []).forEach((m) => {
+                if (Array.isArray(m.rows)) m.rows = m.rows.filter(r => r !== id);
+                if (m.weights) delete m.weights[id];
+                (m.items || []).concat(m.combos || []).forEach((x) => { if (x.scores) delete x.scores[id]; });
+                if (m.cardScores) Object.values(m.cardScores).forEach((sc) => { if (sc) delete sc[id]; });
+                if (m.cmpNotes) delete m.cmpNotes[id];
+                if (Array.isArray(m.foldRows)) m.foldRows = m.foldRows.filter(r => r !== id);
+            });
+            if (this._vmRowSel) this._vmRowSel.delete(id);
+            if (this._critG && this._critG.crits) this._critG.crits.delete(id);
+            // (Out of the Pugh panel's matrices first, or its sync brings it back.)
+            (Array.isArray(this.pughMatrices) ? this.pughMatrices : []).forEach((m) => {
+                if (Array.isArray(m.criteria)) m.criteria = m.criteria.filter(c => c && c.id !== id);
+                if (m.scores && typeof m.scores === 'object') Object.values(m.scores).forEach((sc) => { if (sc && typeof sc === 'object') delete sc[id]; });
+            });
+            try { this.syncPughCriteria(); } catch (e) { /* synced next time */ }
+            if (quiet) return;
+            if (this._ibMode === 'morph' && typeof this.renderMorphView === 'function') { this._vmSubs = null; this.renderMorphView(); }
+            if (this.rootData) this.renderFlowchart(this.rootData);
+            try { if (typeof this.renderPughPanel === 'function') this.renderPughPanel(); } catch (e) { /* drawn next time */ }
+            this.autosave();
         },
 
         // ----- The criteria as a note -----
