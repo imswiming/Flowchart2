@@ -464,7 +464,7 @@ body.ib-ranking #reflection-panel { display: none !important; }
 .ib-tag-datum, .ib-tag-fail { font-size: 11px; padding: 1px 6px; border-radius: 8px; }
 .ib-tag-datum { background: var(--ib-crit, #6b8f6b); color: #fff; }
 .ib-tag-fail { background: #d64545; color: #fff; }
-.ib-score.ib-datum-0 { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; cursor: default; background: transparent; border-style: dashed; color: var(--ib-sub); }
+.ib-score.ib-datum-0 { cursor: default; }
 .ib-score.ib-datum-0:hover { border-color: var(--ib-line); }
 .ib-pugh-hovfold:hover .ib-pugh-colbtns .ib-btn, .ib-pugh-fold.col:hover .ib-pugh-colbtns .ib-datum-tgl, .ib-pugh-fold.col .ib-pugh-colbtns .ib-datum-tgl.ib-on { opacity: 1; }
 .ib-pugh-fold.col.ib-datum-on .ib-th { outline: 2px dashed var(--ib-crit, #6b8f6b); outline-offset: 2px; }

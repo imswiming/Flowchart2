@@ -3334,7 +3334,7 @@
                     const failCol = this.vmFailsGate(it.id, m) ? ' ib-pugh-failcol' : '';
                     if (gate) { frame.append(box(`ib-pugh-cell${sel.has(it.id) ? ' ib-pugh-selcol' : ''}${failCol}`, IX + k * PUGH_COL, y, PUGH_COL, PUGH_ROW, this.vmGateChip(it.id, c.id))); return; }
                     const s = this.vmCardScore(m, it.id, c.id);
-                    if (m.datum === it.id) { frame.append(box('ib-pugh-cell ib-datum-cell', IX + k * PUGH_COL, y, PUGH_COL, PUGH_ROW, el('span', { class: 'ib-score ib-datum-0', text: '0', title: 'The datum: the others are scored against it' }))); return; }
+                    if (m.datum === it.id) { frame.append(box('ib-pugh-cell ib-datum-cell', IX + k * PUGH_COL, y, PUGH_COL, PUGH_ROW, el('button', { class: 'ib-score ib-datum-0 ib-ui', type: 'button', tabindex: '-1', text: '0', title: 'The datum: the others are scored against it' }))); return; }
                     const chip = button(el('button', { class: `ib-score ib-ui${s !== null && s === best ? ' best' : ''}${s !== null && s < 0 ? ' neg' : ''}${s === null ? ' none' : ''}`, type: 'button', text: s === null ? '–' : (this.vmorph && this.vmorph.datum && s > 0 ? `+${s}` : String(s)), title: this.vmorph && this.vmorph.datum ? 'Click and type a score against the datum: +1 better, 0 the same, -1 worse (empty clears it)' : 'Click and type a score (highest = best; empty clears it)' }));
                     chip.addEventListener('click', (e) => {
                         e.stopPropagation();
@@ -3486,7 +3486,7 @@
                     const failCol = this.vmFailsGate(it.id) ? ' ib-pugh-failcol' : '';
                     if (gate) { frame.append(overCol(box(`ib-pugh-cell${this.vmRankSel().has(it.id) ? ' ib-pugh-selcol' : ''}${failCol}`, x, y, PUGH_COL, PUGH_ROW, this.vmGateChip(it.id, c.id)), k)); return; }
                     const s = this.vmScore(it, c.id);
-                    if (this.vmorph.datum === it.id) { frame.append(overCol(box('ib-pugh-cell ib-datum-cell', x, y, PUGH_COL, PUGH_ROW, el('span', { class: 'ib-score ib-datum-0', text: '0', title: 'The datum: the others are scored against it' })), k)); return; }
+                    if (this.vmorph.datum === it.id) { frame.append(overCol(box('ib-pugh-cell ib-datum-cell', x, y, PUGH_COL, PUGH_ROW, el('button', { class: 'ib-score ib-datum-0 ib-ui', type: 'button', tabindex: '-1', text: '0', title: 'The datum: the others are scored against it' })), k)); return; }
                     const chip = button(el('button', { class: `ib-score ib-ui${s !== null && s === best[c.id] ? ' best' : ''}${s !== null && s < 0 ? ' neg' : ''}${s === null ? ' none' : ''}`, type: 'button', text: s === null ? '–' : (this.vmorph && this.vmorph.datum && s > 0 ? `+${s}` : String(s)), title: this.vmorph && this.vmorph.datum ? 'Click and type a score against the datum: +1 better, 0 the same, -1 worse (empty clears it)' : 'Click and type a score (highest = best; empty clears it)' }));
                     chip.addEventListener('click', (e) => {
                         e.stopPropagation();
