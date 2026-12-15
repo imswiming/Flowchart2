@@ -1615,6 +1615,60 @@
         if (app.selectedNode && !document.querySelector('.radial-add-btn-layer')) app.refreshRadialButtons();
         if (picks.size > 1) app.showNotification(`${picks.size} nodes picked - 🎯 on one of them shows their criteria side by side. Esc clears.`, 3500);
     }, true);
+    // Shift + drag on empty chart space: a rectangle, and every node it
+    // touches is picked (added to what's picked already), as if each was
+    // Shift + clicked. Kept from the chart's pan, which would otherwise take
+    // the drag.
+    document.addEventListener('mousedown', (e) => {
+        const app = window.__flowchartApp;
+        if (!app || app._critView || !e.shiftKey || e.button !== 0 || typeof d3 === 'undefined') return;
+        const svg = e.target && e.target.closest && e.target.closest('#flowchart svg');
+        if (!svg || e.target.closest('#flowchart g.node, .radial-add-btn-layer, .fold-arrow-btn')) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const x0 = e.clientX;
+        const y0 = e.clientY;
+        const box = document.createElement('div');
+        box.className = 'flow-rect-select';
+        box.style.cssText = 'position:fixed;z-index:3000;pointer-events:none;border:1.5px dashed var(--accent, #00a67e);background:rgba(0,166,126,0.12);border-radius:3px;display:none;';
+        document.body.appendChild(box);
+        let r = null;
+        const move = (ev) => {
+            const x1 = ev.clientX;
+            const y1 = ev.clientY;
+            r = { left: Math.min(x0, x1), top: Math.min(y0, y1), right: Math.max(x0, x1), bottom: Math.max(y0, y1) };
+            if (r.right - r.left < 4 && r.bottom - r.top < 4) { box.style.display = 'none'; return; }
+            Object.assign(box.style, { display: 'block', left: r.left + 'px', top: r.top + 'px', width: (r.right - r.left) + 'px', height: (r.bottom - r.top) + 'px' });
+        };
+        const up = () => {
+            window.removeEventListener('mousemove', move, true);
+            window.removeEventListener('mouseup', up, true);
+            box.remove();
+            // Its click (empty space) would let go of the picks: not this one.
+            app._critShiftDown = true;
+            setTimeout(() => { app._critShiftDown = false; }, 300);
+            if (!r || (r.right - r.left < 4 && r.bottom - r.top < 4)) return;
+            if (!app._critPicks) app._critPicks = new Set();
+            const picks = app._critPicks;
+            if (!picks.size && app.selectedNode && app.selectedNode.data && app.selectedNode.parent) picks.add(app.selectedNode.data);
+            let added = 0;
+            d3.selectAll('#flowchart g.node').each(function (d) {
+                if (!d || !d.data || !d.parent || d._hidden || app.isPlaceholderNodeData(d.data)) return;
+                for (let a = d; a; a = a.parent) if (a.data && a.data._critG) return;
+                const shape = this.querySelector(':scope > rect') || this;
+                const b = shape.getBoundingClientRect();
+                if (!b.width && !b.height) return;
+                if (b.right < r.left || b.left > r.right || b.bottom < r.top || b.top > r.bottom) return;
+                if (!picks.has(d.data)) { picks.add(d.data); added++; }
+            });
+            app.paintCritPicks();
+            if (app.selectedNode && !document.querySelector('.radial-add-btn-layer')) app.refreshRadialButtons();
+            if (added) app.showNotification(`${picks.size} nodes picked - the node menu's delete and highlight act on all of them; 🎯 shows their criteria side by side. Esc clears.`, 3500);
+        };
+        window.addEventListener('mousemove', move, true);
+        window.addEventListener('mouseup', up, true);
+    }, true);
+
     // ... and the rest of that Shift + click goes nowhere either.
     ['pointerup', 'mouseup', 'click', 'dblclick'].forEach((type) => {
         document.addEventListener(type, (e) => {
