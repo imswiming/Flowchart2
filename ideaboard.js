@@ -3551,7 +3551,8 @@
         vmRankMenu(e, critId) {
             document.querySelectorAll('.ib-menu').forEach(m => m.remove());
             const cm = this.vmCardMode();
-            const n = cm ? this.vmCardRows(cm).length : this.vmActive().length;
+            // (Folded columns aren't ranked.)
+            const n = cm ? this.vmCardRows(cm).filter(r => !(cm.foldItems || []).includes(r.item.id)).length : this.vmActive().length;
             const sel = this.vmRankSel();
             const menu = el('div', { class: 'ib-menu' });
             const close = () => { menu.remove(); document.removeEventListener('pointerdown', away, true); };
@@ -3566,7 +3567,7 @@
             const order = (cm ? this.vmCardCrits(cm) : this.vmCrits()).map(c => c.id);
             const queue = rs.size ? [critId, ...order.filter(id => rs.has(id) && id !== critId)] : [critId];
             const on = queue.length > 1 ? ` on ${queue.length} criteria in turn` : '';
-            item(`🏆 Rank all (${n})${on}`, () => this.vmRankOpen(queue[0], undefined, queue.slice(1)), n < 2);
+            item(`🏆 Rank visible (${n})${on}`, () => this.vmRankOpen(queue[0], undefined, queue.slice(1)), n < 2);
             item(`☑ Rank selection (${sel.size})${on}`, () => this.vmRankOpen(queue[0], new Set(sel), queue.slice(1)), sel.size < 2, sel.size < 2 ? 'Click at least two columns (the items or ideas at the top) first' : 'Only the selected columns; the others keep their scores');
             if (sel.size) item('Clear column selection', () => { sel.clear(); this.renderMorphView(); });
             if (rs.size) item(`Clear row selection (${rs.size})`, () => { rs.clear(); this.renderMorphView(); });
@@ -3585,7 +3586,7 @@
             const critsNow = () => (cm ? this.vmCardCrits(cm) : this.vmCrits());
             const crit = critsNow().find(c => c.id === critId);
             const pool = () => (cm
-                ? this.vmCardRows(cm).filter(r => !only || only.has(r.item.id)).map(r => ({ id: r.item.id, type: 'note', text: r.item.text }))
+                ? this.vmCardRows(cm).filter(r => !(cm.foldItems || []).includes(r.item.id) && (!only || only.has(r.item.id))).map(r => ({ id: r.item.id, type: 'note', text: r.item.text }))
                 : this.vmActive().filter(it => !only || only.has(it.id)));
             const scoreOf = (it, cid) => (cm ? this.vmCardScore(cm, it.id, cid) : this.vmScore(it, cid));
             if (!crit || pool().length < 2) return;
