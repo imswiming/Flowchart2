@@ -1057,6 +1057,10 @@
             const want = on === undefined ? this._ibMode !== kind : !!on;
             const prev = this._ibMode;
             if (want && this._vmRank) this._vmRank.dispose();
+            // Leaving the morph view: its tab and where it was looking, for next time.
+            if (prev === 'morph' && (!want || kind !== 'morph') && this._ibMorphCv) {
+                this._vmLeft = { id: this.vmorphs ? this.vmorphs.active : null, v: Object.assign({}, this._ibMorphCv.v) };
+            }
             // Opening the morph view: the card that's active - picked on the Kanban
             // board (coming from it), else the one in the notes panel's card tab -
             // is what it shows (its matrix, made the first time).
@@ -1064,8 +1068,11 @@
             // (Not when coming back from a ranking, or opening a given matrix.)
             if (want && kind === 'morph' && prev !== 'morph' && !this._vmKeepMatrix && this.kanban && typeof this.kbCard === 'function') {
                 const pick = this._kanbanMode ? (this._kbSelected || this._kbCardTabFor) : (this._kbCardTabFor || null);
-                activeCard = pick && this.kbCard(pick) ? pick : null;
+                // The same card as last time: back to the tab that was open, as it was.
+                activeCard = pick && this.kbCard(pick) && pick !== this._vmEnteredPick ? pick : null;
+                this._vmEnteredPick = pick || null;
             }
+            if (want && kind === 'morph' && prev !== 'morph' && !activeCard && this._vmLeft && this.vmorphs && this.vmorphs.active === this._vmLeft.id) this._vmRestoreView = this._vmLeft.v;
             if (want) {
                 if (this._critView && typeof this.exitCriteriaView === 'function') this.exitCriteriaView(false);
                 if (this._kanbanMode && typeof this.toggleKanbanMode === 'function') this.toggleKanbanMode(false, true);
@@ -2194,7 +2201,11 @@
             this._ibMorphCv.render();
             const hint = view.querySelector('.ib-hint');
             if (hint) hint.textContent = this._vmPugh && !this._vmComboMode ? '🏆 Rank compares two at a time · click a score to type one · best ideas on the left · click an idea to select it for Rank selection · double-click it for its picture or text · Shift + click to combine' : this._vmComboMode ? 'Tap pictures to pick them for the combination · then 💾 Save' : 'Click a row (or a combination) then paste pictures into it · drag to move · corner scales · top handle rotates';
-            if (first) this._ibMorphCv.fit();
+            if (first) {
+                // Back where it was left (same tab), else everything fitted in.
+                if (this._vmRestoreView) { Object.assign(this._ibMorphCv.v, this._vmRestoreView); this._ibMorphCv.zoomBy(1); } else this._ibMorphCv.fit();
+                this._vmRestoreView = null;
+            }
             this.vmNotesSoon();
         },
         // Each row: on its middle line, left to right in the order they sit,
