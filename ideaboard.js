@@ -2115,12 +2115,12 @@
                         });
                     },
                     bgTap: (p) => {
-                        if (app.vmOnPugh(p)) return;
-                        // A click on the background: the Pugh column / row selections go.
+                        // A click on the background: the Pugh column / row selections go
+                        // (and, off the morph rows, the picked row and combination).
                         const hadSel = (app._vmRankSel && app._vmRankSel.size) || (app._vmRowSel && app._vmRowSel.size);
                         if (app._vmRankSel) app._vmRankSel.clear();
                         if (app._vmRowSel) app._vmRowSel.clear();
-                        const outside = p.x < 0 || p.y < 0 || p.x > app.vmWidth() || p.y > app.vmRowsEnd();
+                        const outside = app.vmOnPugh(p) || p.x < 0 || p.y < 0 || p.x > app.vmWidth() || p.y > app.vmRowsEnd();
                         if (outside && !app.vmOnCombos(p)) {
                             app._vmTarget = null;
                             app._vmCombo = null;
@@ -3501,7 +3501,7 @@
             label.title = `${label.title ? `${label.title} · ` : ''}Click: select this criterion (🏆 Rank then goes through the selected ones in turn)`;
             label.classList.add('ib-pugh-rowpick');
             // A click (not a pan, not on a button, not while renaming) selects it or
-            // leaves it out; held back a moment so a double-click (rename) doesn't.
+            // leaves it out.
             let down = null;
             label.addEventListener('pointerdown', (e) => { down = { x: e.clientX, y: e.clientY }; if (e.shiftKey) e.preventDefault(); });
             // (Kept from the canvas, which would take the pointer and the click.)
@@ -3510,18 +3510,16 @@
                 if (e.button !== 0 || (e.target.closest && e.target.closest('button, [contenteditable="true"]'))) return;
                 if (down && Math.hypot(e.clientX - down.x, e.clientY - down.y) > 6) return;
                 e.stopPropagation();
-                clearTimeout(this._vmRowSelTimer);
-                this._vmRowSelTimer = setTimeout(() => {
-                    if (rs.has(critId)) rs.delete(critId); else rs.add(critId);
-                    this.renderMorphView();
-                }, 220);
+                // At once (only the label changes). A double-click's two clicks
+                // cancel out, so renaming leaves the selection as it was.
+                if (rs.has(critId)) rs.delete(critId); else rs.add(critId);
+                label.classList.toggle('ib-pugh-rowsel', rs.has(critId));
             }, true);
-            label.addEventListener('dblclick', () => clearTimeout(this._vmRowSelTimer), true);
             // Double-click the name: rename it (everywhere).
             const span = label.querySelector(':scope > span');
             if (span) {
                 label.title = `${label.title} · double-click the name to rename it everywhere`;
-                span.addEventListener('dblclick', (e) => { e.stopPropagation(); e.preventDefault(); clearTimeout(this._vmRowSelTimer); this.vmEditCritName(span, critId); });
+                span.addEventListener('dblclick', (e) => { e.stopPropagation(); e.preventDefault(); this.vmEditCritName(span, critId); });
             }
         },
         // 🏆 Rank: every idea, or only the ticked columns.
