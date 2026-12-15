@@ -810,7 +810,7 @@ grant execute on function get_db_size() to anon;</pre>
       const local = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
       let force = false;
       try { force = localStorage.getItem('enable-sw') === '1'; } catch (e) { /* storage blocked */ }
-      if (!local || force) {
+      if ((!local || force) && location.protocol !== 'file:') {
         window.addEventListener('load', () => {
           navigator.serviceWorker.register('sw.js').catch((err) => console.warn('Offline cache unavailable:', err));
         });
