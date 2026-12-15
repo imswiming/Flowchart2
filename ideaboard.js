@@ -3935,7 +3935,8 @@
                 const now = st.s.finished ? 'done' : `${st.s.baselineId} ${current()}`;
                 if (now === shown || !this._vmRank) return;
                 shown = now;
-                if (this._ibMode === 'morph') { this.renderMorphView(); this.vmRankPughFocus(); }
+                // Redrawn in place: the view only moves if what's compared is out of sight.
+                if (this._ibMode === 'morph') { this.renderMorphView(); this.vmRankPughFocus(false, true); }
             };
             draw();
             dock.classList.add('active');
@@ -4032,10 +4033,22 @@
             layer.append(wrap);
         },
         // The highlighted row, columns and trees brought into view, beside the cards.
-        vmRankPughFocus(again) {
+        vmRankPughFocus(again, onlyIfHidden) {
             const cv = this._ibMorphCv;
             if (!cv || this._ibMode !== 'morph') return;
             requestAnimationFrame(() => {
+                if (onlyIfHidden) {
+                    // Left alone while the row and the two columns are in sight (not behind the cards).
+                    const host = cv.host.getBoundingClientRect();
+                    const dock = this._vmRank && this._vmRank.dock.getBoundingClientRect();
+                    const free = { l: host.left, t: host.top, r: host.right, b: host.bottom };
+                    if (dock && dock.width) { if (dock.width < window.innerWidth * 0.7) free.r = Math.min(free.r, dock.left); else free.b = Math.min(free.b, dock.top); }
+                    const seen = (e) => { const r = e.getBoundingClientRect(); return r.right > free.l + 10 && r.left < free.r - 10 && r.bottom > free.t + 10 && r.top < free.b - 10; };
+                    const row = document.querySelector('.ib-pugh .ib-rank-rowhl');
+                    const cols = [...document.querySelectorAll('.ib-pugh .ib-rank-colhl')];
+                    if ((!row || seen(row)) && cols.every(seen)) return;
+                    again = true; // (moved, never zoomed)
+                }
                 const els = [...document.querySelectorAll('.ib-pugh .ib-rank-rowhl, .ib-pugh .ib-rank-colhl, .ib-rank-trees')];
                 if (!els.length) return;
                 const rs = els.map(e => e.getBoundingClientRect());
