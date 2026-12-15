@@ -66,6 +66,7 @@
     const MAX_K = 12;
     const NOTE_COLORS = ['#fff59d', '#ffcc80', '#f8bbd0', '#b3e5fc', '#c5e1a5', '#e1bee7', '#ffffff'];
     const ROW_H = 260;     // a morph row's height
+    const ROW_FOLD = 64;   // ... folded
     const LABEL_W = 280;   // the criteria column
     const COMBO_H = 480;   // a combination's frame
     const COMBO_SHUT = 48; // folded: its title bar
@@ -86,7 +87,7 @@
         n.style.clipPath = `polygon(-24px ${t}px, ${ix}px ${t}px, ${ix}px 0, ${w + 24}px 0, ${w + 24}px ${h + 24}px, -24px ${h + 24}px)`;
         return n;
     };
-    const PUGH_WT = 120;   // the weights' column, between the criteria and the ideas
+    const PUGH_WT = 76;    // the weights' column, between the criteria and the ideas
     const VM_HOST = 'vm-host'; // the criteria option holding nodes made in the matrix
 
     // ----- Pictures -----
@@ -698,6 +699,8 @@
             if (Array.isArray(raw.rows)) own.rows = raw.rows.filter(r => typeof r === 'string');
             // A Kanban card's matrix: its checklist items are the rows (vmCardRows).
             if (typeof raw.card === 'string' && raw.card) own.card = raw.card;
+            // Rows folded to a thin strip.
+            if (Array.isArray(raw.foldRows)) { const f = raw.foldRows.filter(r => typeof r === 'string'); if (f.length) own.foldRows = f; }
             // A card matrix's Pugh scores: { checklist item id: { criterion id: score } }.
             if (raw.cardScores && typeof raw.cardScores === 'object') {
                 const cs = {};
@@ -1755,7 +1758,36 @@
             return w;
         },
         // The rows' bottom edge (with the ＋ criterion under them).
-        vmRowsEnd() { return Math.max(1, this.vmRows().length) * ROW_H + 70; },
+        vmRowsEnd() { const n = this.vmRows().length; return (n ? this.vmRowTop(n) : ROW_H) + 70; },
+        // ----- Folded morph rows -----
+        // A folded row is a thin strip (its ideas hidden); the rows under it move
+        // up. Kept on the matrix as foldRows (row ids).
+        vmRowFolded(i) {
+            const vm = this.vmorph;
+            if (!vm || !Array.isArray(vm.foldRows) || !vm.foldRows.length) return false;
+            const r = this.vmRows()[i];
+            return !!r && vm.foldRows.includes(r.id);
+        },
+        vmRowHt(i) { return this.vmRowFolded(i) ? ROW_FOLD : ROW_H; },
+        vmRowTop(i) { let y = 0; for (let k = 0; k < i; k++) y += this.vmRowHt(k); return y; },
+        vmRowMid(i) { return this.vmRowTop(i) + ROW_H / 2; },
+        // The row at a height on the canvas.
+        vmRowAtY(y) {
+            const n = this.vmRows().length;
+            let top = 0;
+            for (let k = 0; k < n; k++) { const h = this.vmRowHt(k); if (y < top + h) return k; top += h; }
+            return Math.max(0, n - 1);
+        },
+        vmToggleRowFold(id) {
+            this.ibBefore('morph');
+            const vm = this.vmEnsure();
+            const set = new Set(vm.foldRows || []);
+            if (set.has(id)) set.delete(id); else set.add(id);
+            if (set.size) vm.foldRows = [...set]; else delete vm.foldRows;
+            this.vmLayout();
+            this.ibChanged();
+            this.renderMorphView();
+        },
         // The combinations: between the rows and the Pugh matrix, one under the
         // other. As wide as the rows, or as what's in them needs.
         vmComboW() {
@@ -1807,7 +1839,7 @@
             if (at && this.vmOnCombos(at)) {
                 combo = this.vmComboAt(at);
             } else if (at) {
-                const r = rows[clamp(Math.floor(at.y / ROW_H), 0, rows.length - 1)];
+                const r = rows[clamp(this.vmRowAtY(at.y), 0, rows.length - 1)];
                 rowId = r ? r.id : null;
             }
             if (!at) {
@@ -1829,7 +1861,7 @@
                 const inRow = vm.items.filter(it => !it.combo && this.vmRowIndex(it) === ri);
                 let x = Math.max(LABEL_W + 40, ...inRow.map(it => it.x + it.w / 2 + 30));
                 if (at) x = Math.max(LABEL_W + 20, at.x - (items[0] ? fitSize(items[0].w, items[0].h, 200).w / 2 : 0));
-                items.forEach((it) => { const s = fitSize(it.w, it.h, 200); Object.assign(it, s, { x: x + s.w / 2, y: ri * ROW_H + ROW_H / 2 }); this.vmPutInRow(it, rows[ri]); x += s.w + 24; vm.items.push(it); });
+                items.forEach((it) => { const s = fitSize(it.w, it.h, 200); Object.assign(it, s, { x: x + s.w / 2, y: this.vmRowMid(ri) }); this.vmPutInRow(it, rows[ri]); x += s.w + 24; vm.items.push(it); });
             }
             this.ibChanged();
             this.renderMorphView();
@@ -1919,7 +1951,7 @@
                     items: () => (app.vmorph ? app.vmorph.items : []),
                     pos: it => (it.combo ? { x: it.x + app.vmComboX(), y: it.y + comboY(it.combo) } : it),
                     setPos: (it, x, y) => { it.x = it.combo ? x - app.vmComboX() : x; it.y = it.combo ? y - comboY(it.combo) : y; },
-                    hidden: it => Boolean(it.combo && app.vmorph && app.vmorph.combos.some(c => c.id === it.combo && c.shut)),
+                    hidden: it => Boolean(it.combo ? app.vmorph && app.vmorph.combos.some(c => c.id === it.combo && c.shut) : app.vmorph && app.vmorph.foldRows && app.vmRowFolded(app.vmRowIndex(it))),
                     srcOf: s => app.ibSrc(s),
                     before: () => app.ibBefore('morph'),
                     // Rows laid out again before the canvas redraws.
@@ -1963,12 +1995,12 @@
                                 it.y = clamp(it.y, 60, COMBO_H - 20);
                                 return;
                             }
-                            const ri = clamp(Math.floor(it.y / ROW_H), 0, Math.max(0, rows.length - 1));
+                            const ri = clamp(app.vmRowAtY(it.y), 0, Math.max(0, rows.length - 1));
                             if (rows[ri] && !rows[ri].loose) this.vmPutInRow(it, rows[ri]);
                             // A node from the flowchart moves to that criterion there too.
                             if (it.cnode) app.vmCritWriteBack(it);
                             // Snapped to the middle of its row (the spacing: vmLayout).
-                            it.y = ri * ROW_H + ROW_H / 2;
+                            it.y = app.vmRowMid(ri);
                         });
                     },
                     bgTap: (p) => {
@@ -1978,7 +2010,7 @@
                             app._vmCombo = c ? c.id : null;
                         } else {
                             const rows = app.vmRows();
-                            const r = rows[clamp(Math.floor(p.y / ROW_H), 0, Math.max(0, rows.length - 1))];
+                            const r = rows[clamp(app.vmRowAtY(p.y), 0, Math.max(0, rows.length - 1))];
                             app._vmTarget = r ? r.id : null;
                             app._vmCombo = null;
                         }
@@ -2022,7 +2054,7 @@
                     const r = (it.r || 0) * Math.PI / 180;
                     const bw = Math.abs(it.w * Math.cos(r)) + Math.abs(it.h * Math.sin(r));
                     it.x = x + bw / 2;
-                    it.y = ri * ROW_H + ROW_H / 2;
+                    it.y = this.vmRowMid(ri);
                     x += bw + ROW_GAP;
                 });
             });
@@ -2042,7 +2074,7 @@
             vm.items.forEach((it) => {
                 if (it.combo) return;
                 let ri = this.vmRowIndex(it);
-                if (mv.has(it.id)) { const r = clamp(Math.floor(it.y / ROW_H), 0, Math.max(0, rows.length - 1)); if (rows[r] && !rows[r].loose) ri = r; }
+                if (mv.has(it.id)) { const r = clamp(this.vmRowAtY(it.y), 0, Math.max(0, rows.length - 1)); if (rows[r] && !rows[r].loose) ri = r; }
                 if (!at.has(ri)) at.set(ri, []);
                 at.get(ri).push(it);
             });
@@ -2055,7 +2087,7 @@
                     if (!mv.has(it.id)) {
                         const n = cv.nodeOf(it.id);
                         const dx = x + bw / 2 - it.x;
-                        const dy = ri * ROW_H + ROW_H / 2 - it.y;
+                        const dy = this.vmRowMid(ri) - it.y;
                         if (n) { n.classList.add('ib-sliding'); n.style.translate = dx || dy ? `${dx}px ${dy}px` : ''; }
                     }
                     x += bw + ROW_GAP;
@@ -2230,7 +2262,7 @@
                     if (e.sub) it.sub = e.sub;
                     if (it.type === 'note' && photo) it.pic = photo;
                     it.x = x0 + it.w / 2;
-                    it.y = ri * ROW_H + ROW_H / 2;
+                    it.y = this.vmRowMid(ri);
                     v.items.push(it);
                     changed = true;
                     return;
@@ -2402,7 +2434,7 @@
                 } else {
                     const rows = this.vmRows();
                     if (!rows.length) return;
-                    const r = rows[clamp(Math.floor(p.y / ROW_H), 0, rows.length - 1)];
+                    const r = rows[clamp(this.vmRowAtY(p.y), 0, rows.length - 1)];
                     this._vmTarget = r ? r.id : null;
                     this._vmCombo = null;
                 }
@@ -2658,7 +2690,7 @@
         morphRenameAt(p) {
             if (p.x > LABEL_W || p.y > this.vmRowsEnd()) return;
             const rows = this.vmRows();
-            const r = rows[Math.floor(p.y / ROW_H)];
+            const r = rows[this.vmRowAtY(p.y)];
             if (r && r.loose) { this.vmRenameLoose(); return; }
             // A sub-row: the flowchart node it is.
             const h = r && r.sub && this._vmSubHosts && this._vmSubHosts.get(r.sub);
@@ -2833,7 +2865,7 @@
         // flowchart, in the criterion's morph row, and a column here.
         vmPughAdd(e, crit) {
             const ri = this.vmRows().findIndex(r => r.id === crit.id);
-            if (ri >= 0) this.ibInsertMenu(e, { x: this.vmWidth() - 100, y: ri * ROW_H + ROW_H / 2 }, `New idea under "${crit.name}"`);
+            if (ri >= 0) this.ibInsertMenu(e, { x: this.vmWidth() - 100, y: this.vmRowMid(ri) }, `New idea under "${crit.name}"`);
         },
         // ----- A Kanban card's Pugh matrix -----
         // Its rows are the criteria: the global ones, then the card's own (local)
@@ -3507,13 +3539,20 @@
                 layer.append(el('div', { class: 'ib-empty', style: `left:0;top:0;width:${W}px`, html: cm ? '<b>This card has no checklist items yet</b><br>Its checklist items are the rows (＋ item adds one), the bullets in their notes the ideas.' : own ? '<b>No criteria in this matrix yet</b><br>＋ Criterion adds one: a new one, or one of the flowchart\'s criteria.' : '<b>No criteria yet</b><br>The rows are the flowchart\'s criteria (🎯 on a node, or ＋ Criterion here).' }));
             }
             rows.forEach((r, i) => {
-                const y = i * ROW_H;
+                const y = this.vmRowTop(i);
+                const folded = this.vmRowFolded(i);
+                const RH = folded ? ROW_FOLD : ROW_H;
                 const on = !this._vmCombo && this._vmTarget === r.id;
-                const band = el('div', { class: `ib-row${i % 2 ? ' alt' : ''}${r.loose ? ' loose' : ''}${on ? ' on' : ''}`, style: `left:0;top:${y}px;width:${W}px;height:${ROW_H}px` });
+                const band = el('div', { class: `ib-row${i % 2 ? ' alt' : ''}${r.loose ? ' loose' : ''}${on ? ' on' : ''}`, style: `left:0;top:${y}px;width:${W}px;height:${RH}px` });
                 band.dataset.row = r.id;
+                if (folded) band.classList.add('folded');
                 layer.append(band);
                 const IND = r.sub ? 36 : 0; // a sub-row starts further in, under its criterion
-                const lab = el('div', { class: `ib-rowlabel${r.loose ? ' loose' : ''}`, style: `left:${IND}px;top:${y}px;width:${LABEL_W - IND}px;height:${ROW_H}px` }, el('span', { text: r.name || '(no name)' }));
+                const nIdeas = folded ? (vm ? vm.items.filter(it => !it.combo && this.vmRowIndex(it) === i).length : 0) : 0;
+                const lab = el('div', { class: `ib-rowlabel${r.loose ? ' loose' : ''}${folded ? ' folded' : ''}`, style: `left:${IND}px;top:${y}px;width:${LABEL_W - IND}px;height:${RH}px` }, el('span', { text: r.name || '(no name)' }), folded ? el('small', { class: 'ib-foldcount', text: `${nIdeas} idea${nIdeas === 1 ? '' : 's'} folded` }) : null);
+                // Fold / unfold the row (a thin strip, its ideas hidden).
+                const foldB = el('button', { class: 'ib-btn ib-rowadd', type: 'button', text: folded ? '▾ Unfold' : '▴ Fold', title: folded ? `Show "${r.name}" again` : `Fold "${r.name}" to a thin strip (its ideas hidden)` });
+                foldB.addEventListener('click', (e) => { e.stopPropagation(); this.vmToggleRowFold(r.id); });
                 // Shown while the mouse is over the row (always on touch screens).
                 const tools = el('div', { class: 'ib-rowtools ib-ui' });
                 const add = el('button', { class: 'ib-btn ib-rowadd', type: 'button', text: '＋ picture', title: `Add pictures to "${r.name}"` });
@@ -3539,10 +3578,10 @@
                     band.classList.add('sub');
                     lab.classList.add('sub');
                 }
-                if (!r.loose) { tools.append(...[add, go, cm ? null : brd, crit, out].filter(Boolean)); lab.append(tools); } else {
+                if (folded) { tools.append(foldB); lab.append(tools); } else if (!r.loose) { tools.append(...[foldB, add, go, cm ? null : brd, crit, out].filter(Boolean)); lab.append(tools); } else {
                     const ren = el('button', { class: 'ib-btn ib-rowadd', type: 'button', text: '✎ Rename', title: 'Give this row another name' });
                     ren.addEventListener('click', (e) => { e.stopPropagation(); this.vmRenameLoose(); });
-                    tools.append(ren);
+                    tools.append(foldB, ren);
                     lab.append(tools);
                 }
                 // An empty square, ＋ idea, after the row's last picture.
@@ -3560,7 +3599,7 @@
                     this._vmTarget = r.id; this._vmCombo = null;
                     this.ibInsertMenu(e, { x: end + ROW_GAP + S / 2, y: y + ROW_H / 2 });
                 });
-                if (!r.loose) layer.append(slot);
+                if (!r.loose && !folded) layer.append(slot);
                 const hov = (on2) => { lab.classList.toggle('hov', on2); slot.classList.toggle('hov', on2); };
                 slot.addEventListener('mouseenter', () => hov(true));
                 slot.addEventListener('mouseleave', () => hov(false));
@@ -3568,7 +3607,7 @@
                 layer.append(lab);
             });
             // A new criterion at the bottom of the matrix.
-            const addRow = el('button', { class: 'ib-addrow ib-ui', type: 'button', text: `＋ ${WORD}`, title: cm ? 'New checklist item on the card (a row)' : 'New criterion (a row), also in the flowchart', style: `left:0;top:${Math.max(1, rows.length) * ROW_H + 10}px;width:${LABEL_W}px` });
+            const addRow = el('button', { class: 'ib-addrow ib-ui', type: 'button', text: `＋ ${WORD}`, title: cm ? 'New checklist item on the card (a row)' : 'New criterion (a row), also in the flowchart', style: `left:0;top:${(rows.length ? this.vmRowTop(rows.length) : ROW_H) + 10}px;width:${LABEL_W}px` });
             addRow.addEventListener('pointerdown', e => e.stopPropagation());
             addRow.addEventListener('click', (e) => { e.stopPropagation(); this.vmAddCriterionPick(); });
             if (!gone || gone === 'live') layer.append(addRow);

@@ -343,7 +343,7 @@ body.ib-ranking #reflection-panel { display: none !important; }
 .ib-pugh-wthead, .ib-pugh-wtcell { position: absolute; box-sizing: border-box; display: flex; align-items: center; justify-content: center; }
 .ib-pugh-wthead { align-items: flex-end; padding-bottom: 14px; font-size: 15px; font-weight: 600; color: var(--ib-sub); }
 .ib-pugh-wtcell { border-right: 2px solid var(--ib-line); background: var(--ib-surface-2); }
-.ib-pugh-wt { min-width: 64px; height: 40px; padding: 0 10px; border: 1px solid var(--ib-line); border-radius: 8px; background: var(--ib-surface); color: var(--ib-text); font: inherit; font-size: 20px; font-weight: 600; cursor: pointer; }
+.ib-pugh-wt { min-width: 52px; height: 40px; padding: 0 8px; border: 1px solid var(--ib-line); border-radius: 8px; background: var(--ib-surface); color: var(--ib-text); font: inherit; font-size: 20px; font-weight: 600; cursor: pointer; }
 .ib-pugh-wt:hover { border-color: var(--ib-sel); color: var(--ib-sel); }
 .ib-pugh-wt.ib-on { background: var(--ib-text); color: var(--ib-surface); }
 /* Rank: only while the mouse is over its criterion (always on touch screens) */
@@ -397,3 +397,6 @@ body.ib-ranking #reflection-panel { display: none !important; }
 /* A text idea's empty picture box (🖼 / 🎨) shows only while the mouse is over
    the idea (or it's selected); otherwise it's just the text box. */
 .ib-item:not(:hover):not(.ib-sel) > .ib-note-pic.empty { display: none; }
+/* A folded morph row: a thin strip with its name and how many ideas it hides. */
+.ib-rowlabel.folded { flex-direction: row; align-items: center; gap: 10px; }
+.ib-rowlabel .ib-foldcount { font-size: 12px; color: var(--ib-sub); font-weight: 500; white-space: nowrap; }
