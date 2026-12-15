@@ -3893,9 +3893,9 @@
                     dock.append(el('div', { class: 'ib-rank-cards' }, side('Baseline', st.s.baselineId, 'base'), side('Compared with it', cur, 'cmp')));
                     // "<compared> is  [worse | same | better]  than <baseline>" (on the criterion).
                     const nm = (id) => { const it = byId.get(id); const t = String((it && (it.picks ? it.name : it.text)) || 'Picture').replace(/\s+/g, ' ').trim(); return t.length > 70 ? `${t.slice(0, 68)}…` : t; };
-                    dock.append(el('div', { class: 'ib-rank-q' }, el('span', { class: 'ib-rank-crit', text: `On "${crit.name}":` }), el('b', { class: 'ib-rank-cmpname', text: nm(cur) }), el('span', { text: ' is' })));
+                    dock.append(el('div', { class: 'ib-rank-q' }, el('b', { class: 'ib-rank-cmpname', text: nm(cur) }), el('span', { text: ' is' })));
                     dock.append(el('div', { class: 'ib-rank-btns' }, B('− Worse', 'Left arrow', () => answer('-'), 'ib-rank-worse'), B('S Same', 'Down arrow', () => answer('S')), B('+ Better', 'Right arrow', () => answer('+'), 'ib-rank-better')));
-                    dock.append(el('div', { class: 'ib-rank-q ib-rank-than' }, el('span', { text: 'than ' }), el('b', { class: 'ib-rank-basename', text: nm(st.s.baselineId) })));
+                    dock.append(el('div', { class: 'ib-rank-q ib-rank-than' }, el('span', { text: 'than ' }), el('b', { class: 'ib-rank-basename', text: nm(st.s.baselineId) }), el('span', { class: 'ib-rank-wrt', text: ' with respect to ' }), el('b', { class: `ib-rank-wrtname${crit.local ? ' local' : ''}`, text: crit.name })));
                     // Notes on this comparison (kept with the matrix; 💬 on the Pugh cells).
                     const ta = el('textarea', { class: 'ib-rank-note', rows: '2', placeholder: 'Notes on this comparison (why one is better or worse)…' });
                     ta.value = this.vmCmpNote(critId, st.s.baselineId, cur);
@@ -4036,7 +4036,8 @@
                 el('span', { class: 'ib-rank-is', text: 'is' }),
                 btn('− Worse', '-', 'ib-rank-worse', 'Worse (left arrow)'), btn('S Same', 'S', '', 'Same (down arrow)'), btn('+ Better', '+', 'ib-rank-better', 'Better (right arrow)'),
                 el('span', { class: 'ib-rank-is', text: 'than' }));
-            wrap.append(tree(sides[1]), mid, tree(sides[0]));
+            const cr = crits.find(c => c.id === hl.crit) || {};
+            wrap.append(tree(sides[1]), mid, tree(sides[0]), el('div', { class: 'ib-rank-wrtbox' }, el('span', { text: 'with respect to' }), el('b', { class: `ib-rank-wrtname${cr.local ? ' local' : ''}`, text: cr.name || '' })));
             ['pointerdown', 'wheel'].forEach(t => wrap.addEventListener(t, e => e.stopPropagation()));
             layer.append(wrap);
         },
