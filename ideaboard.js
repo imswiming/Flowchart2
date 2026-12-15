@@ -3011,7 +3011,16 @@
                     th.classList.add('ib-th-menu');
                     th.title = `${th.title} · click: picture, drawing or text`;
                 }
-                head.append(overCol(box('ib-pugh-fold col', IX + k * PUGH_COL, 0, PUGH_COL, PUGH_HEAD, f, th), k));
+                // Ticked: one of the columns 🏆 Rank → "Rank selection" compares.
+                const sel = this.vmRankSel();
+                const tick = button(el('button', { class: `ib-pugh-tick ib-ui${sel.has(it.id) ? ' on' : ''}`, type: 'button', text: sel.has(it.id) ? '✓' : '', title: sel.has(it.id) ? 'Selected for ranking - click to leave it out' : 'Select for ranking (🏆 Rank → Rank selection)' }));
+                tick.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    if (sel.has(it.id)) sel.delete(it.id); else sel.add(it.id);
+                    this.renderMorphView();
+                });
+                const colBox = overCol(box(`ib-pugh-fold col${sel.has(it.id) ? ' ib-pugh-selcol' : ''}`, IX + k * PUGH_COL, 0, PUGH_COL, PUGH_HEAD, f, th, tick), k);
+                head.append(colBox);
             });
             frame.append(head);
             // The criterion each idea comes from (a combination: its pictures' ones).
@@ -3021,7 +3030,7 @@
             crits.forEach((c, i) => {
                 const y = PUGH_HEAD + i * PUGH_ROW;
                 const rank = button(el('button', { class: 'ib-btn ib-rowadd ib-pugh-rank ib-ui', type: 'button', text: '🏆 Rank', title: `Compare the ideas two at a time on "${c.name}"` }));
-                rank.addEventListener('click', (e) => { e.stopPropagation(); this.vmRankOpen(c.id); });
+                rank.addEventListener('click', (e) => { e.stopPropagation(); this.vmRankMenu(e, c.id); });
                 if (ideas.length < 2) { rank.disabled = true; rank.title = 'Needs at least two ideas'; }
                 const addCrit = button(el('button', { class: 'ib-btn ib-rowadd ib-pugh-add ib-ui', type: 'button', text: '＋', 'aria-label': 'New criterion', title: `New criterion below "${c.name}": a row here, in the morph matrix and in the flowchart` }));
                 addCrit.addEventListener('click', (e) => { e.stopPropagation(); this.vmAddCriterionPick(c.id); });
@@ -3051,7 +3060,7 @@
                         this.vmSetScores(c.id, { [it.id]: v.trim() ? +v : null });
                     });
                     const own = home[k].has(c.id);
-                    const cell = box(`ib-pugh-cell${own ? ' own' : ''}`, x, y, PUGH_COL, PUGH_ROW, chip, wt !== 1 && s !== null ? el('small', { text: `×${wt} = ${Math.round(s * wt * 100) / 100}` }) : null);
+                    const cell = box(`ib-pugh-cell${own ? ' own' : ''}${this.vmRankSel().has(it.id) ? ' ib-pugh-selcol' : ''}`, x, y, PUGH_COL, PUGH_ROW, chip, wt !== 1 && s !== null ? el('small', { text: `×${wt} = ${Math.round(s * wt * 100) / 100}` }) : null);
                     if (own) cell.title = `This idea comes from "${c.name}"`;
                     frame.append(overCol(cell, k));
                 });
@@ -3080,9 +3089,39 @@
         // compared at the right (worse / same / better). The same method as the
         // left panel's Pugh matrix: everything is compared with the baseline,
         // then the better ones and the worse ones are sorted the same way.
-        vmRankOpen(critId) {
+        // The columns ticked for ranking (ideas still there and not folded).
+        vmRankSel() {
+            if (!this._vmRankSel) this._vmRankSel = new Set();
+            const live = new Set(this.vmActive().map(it => it.id));
+            [...this._vmRankSel].forEach((id) => { if (!live.has(id)) this._vmRankSel.delete(id); });
+            return this._vmRankSel;
+        },
+        // 🏆 Rank: every idea, or only the ticked columns.
+        vmRankMenu(e, critId) {
+            document.querySelectorAll('.ib-menu').forEach(m => m.remove());
+            const n = this.vmActive().length;
+            const sel = this.vmRankSel();
+            const menu = el('div', { class: 'ib-menu' });
+            const close = () => { menu.remove(); document.removeEventListener('pointerdown', away, true); };
+            const away = (ev) => { if (!menu.contains(ev.target)) close(); };
+            const item = (label, fn, off, tip) => {
+                const b = el('button', { type: 'button', text: label, title: tip || '' });
+                if (off) b.disabled = true; else b.addEventListener('click', () => { close(); fn(); });
+                menu.append(b);
+            };
+            item(`🏆 Rank all (${n})`, () => this.vmRankOpen(critId), n < 2);
+            item(`☑ Rank selection (${sel.size})`, () => this.vmRankOpen(critId, new Set(sel)), sel.size < 2, sel.size < 2 ? 'Tick at least two columns (the box at the top right of each idea) first' : 'Only the ticked columns; the others keep their scores');
+            if (sel.size) item('Clear selection', () => { sel.clear(); this.renderMorphView(); });
+            document.body.append(menu);
+            menu.style.left = `${Math.min(e.clientX, window.innerWidth - menu.offsetWidth - 8)}px`;
+            menu.style.top = `${Math.min(e.clientY, window.innerHeight - menu.offsetHeight - 8)}px`;
+            setTimeout(() => document.addEventListener('pointerdown', away, true), 0);
+        },
+        // only: a Set of idea ids - rank just those (the rest keep their scores).
+        vmRankOpen(critId, only) {
             const crit = this.vmCrits().find(c => c.id === critId);
-            if (!crit || this.vmActive().length < 2) return;
+            const pool = () => this.vmActive().filter(it => !only || only.has(it.id));
+            if (!crit || pool().length < 2) return;
             if (this._vmRank) this._vmRank.dispose();
             // The flowchart takes the view's place meanwhile, at the criterion:
             // edit it there and the cards follow.
@@ -3090,7 +3129,7 @@
                 this._vmRankBack = this._ibMorphCv ? Object.assign({}, this._ibMorphCv.v) : null;
                 this.toggleIdeaView('morph', false, true);
             }
-            let byId = new Map(this.vmActive().map(it => [it.id, it]));
+            let byId = new Map(pool().map(it => [it.id, it]));
             let st;
             let hist = [];
             const start = () => {
@@ -3120,7 +3159,7 @@
                 return out.filter(g => g.length);
             };
             // A folded idea's old score was against another set: gone once this is ranked again.
-            const save = () => { const sc = {}; this.vmIdeas().forEach((it) => { if (it.fold) sc[it.id] = null; }); groupsNow().forEach((g, i) => g.forEach((id) => { sc[id] = i + 1; })); this.vmSetScores(critId, sc); };
+            const save = () => { const sc = {}; if (!only) this.vmIdeas().forEach((it) => { if (it.fold) sc[it.id] = null; }); groupsNow().forEach((g, i) => g.forEach((id) => { sc[id] = i + 1; })); this.vmSetScores(critId, sc); };
             const dock = el('div', { class: 'ib-modal ib-rank ib-rank-dock', role: 'dialog', 'aria-label': `Rank on ${crit.name}` });
             const current = () => st.s.pool.find(id => id !== st.s.baselineId && !st.ans[id]);
             const settle = () => {
@@ -3181,7 +3220,7 @@
                 if (!this.vmCrits().includes(crit)) { close(); return; }
                 this.vmSyncCrit();
                 this.vmLayout();
-                const now = this.vmActive();
+                const now = pool();
                 const live = new Set(now.map(it => it.id));
                 const had = new Set([...byId.keys()].filter(id => live.has(id)));
                 const gone = had.size < byId.size;
@@ -3229,8 +3268,8 @@
                 dock.append(el('div', { class: 'ib-rank-cap', text: done ? 'Final order, best on the left (saved)' : 'Order so far, best on the left' }), strip);
                 const foot = el('div', { class: 'ib-modal-foot' }, B('🎯 Centre', 'Bring the nodes back into view', () => this.vmRankFocus(critId)), el('span', { class: 'ib-grow' }));
                 if (done) {
-                    const next = this.vmCrits().find(c => c.id !== critId && this.vmActive().some(it => this.vmScore(it, c.id) === null));
-                    if (next) foot.append(B(`Next: ${next.name}`, 'Rank on the next criterion', () => this.vmRankOpen(next.id), 'ib-primary'));
+                    const next = this.vmCrits().find(c => c.id !== critId && pool().some(it => this.vmScore(it, c.id) === null));
+                    if (next) foot.append(B(`Next: ${next.name}`, only ? 'Rank the same selection on the next criterion' : 'Rank on the next criterion', () => this.vmRankOpen(next.id, only), 'ib-primary'));
                     foot.append(B('Done', 'Back to the matrix', close, next ? '' : 'ib-primary'));
                 } else {
                     const u = B('↶ Back', 'Back one answer (Backspace)', undo);
