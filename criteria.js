@@ -404,6 +404,16 @@
         // A "🎯 Global criteria" note tab: each criterion a Title, under it a bullet for
         // every node with something under that criterion, and that as bullets
         // under it (like the flowchart). Written from the flowchart - not to type in.
+        // A note written by the app again: the headings folded in it (by their
+        // text) stay folded.
+        keepNoteFolds(old, html) {
+            if (!old || !/data-folded/.test(old)) return html;
+            const txt = h => h.replace(/<[^>]*>/g, '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&nbsp;/g, ' ').trim();
+            const folded = new Set();
+            old.replace(/<(h[1-6])\b[^>]*data-folded="true"[^>]*>([\s\S]*?)<\/\1>/g, (m, tag, inner) => { folded.add(txt(inner)); return m; });
+            if (!folded.size) return html;
+            return html.replace(/<(h[1-6])((?:(?!data-folded)[^>])*)>([\s\S]*?)<\/\1>/g, (m, tag, attrs, inner) => (folded.has(txt(inner)) ? `<${tag}${attrs} data-folded="true">${inner}</${tag}>` : m));
+        },
         critUpdateNotesTab() {
             if (this._critView || this._bakPreview || !Array.isArray(this.notesTabs)) return;
             const NAME = '🎯 Global criteria';
@@ -448,12 +458,13 @@
             };
             walk(this.rootData);
             (this.criteriaOptions || []).forEach((o) => { if (o && (o.name || '').trim() && !fresh(o)) hosts.push(o); });
-            const html = this.criteria.map((c) => {
+            let html = this.criteria.map((c) => {
                 const items = hosts.filter(h => live(h._crit && h._crit[c.id]).length || ((this.criteriaOptions || []).includes(h) && this.critShowsUnder(h, c.id)))
                     // (Ideas from the morph matrix go straight under the criterion.)
                     .map(h => (h.id === 'vm-host' ? bullets(h._crit && h._crit[c.id]) : `<li>${esc(plainName(h.name).trim() || '(no name)')}${list(h._crit && h._crit[c.id])}</li>`)).join('');
-                return `<h4>${esc(c.name)}</h4>${items ? `<ul>${items}</ul>` : '<p>(nothing under it yet)</p>'}`;
+                return `<h4>${esc(c.name)}</h4>${items ? `<ul>${items}</ul>` : ''}`;
             }).join('') + '<p><i>Written from the flowchart\'s criteria - edit them there.</i></p>';
+            html = this.keepNoteFolds(tab.content, html);
             if (tab.content === html) return;
             tab.content = html;
             try { if (typeof this.refreshEmbeddedEditors === 'function') this.refreshEmbeddedEditors(); } catch (e) { /* drawn next time */ }

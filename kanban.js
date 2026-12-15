@@ -3128,6 +3128,47 @@
         },
 
         // Every card's Criteria node in the tree (any card, any column view).
+        // ----- The "🃏 Kanban criteria" note tab -----
+        // Every card's Criteria group: the card a heading, its criteria (card-only
+        // ones marked) under it, and the ideas under each. Written from the
+        // flowchart - edit them there.
+        kbCritNotesSoon() {
+            clearTimeout(this._kbCritNoteTimer);
+            this._kbCritNoteTimer = setTimeout(() => { try { this.kbCritNotesTab(); } catch (e) { console.error('Kanban criteria note:', e); } }, 700);
+        },
+        kbCritNotesTab() {
+            if (this._critView || this._bakPreview || !Array.isArray(this.notesTabs)) return;
+            const NAME = '🃏 Kanban criteria';
+            const groups = this.kbCardCritGroups();
+            let tab = this.notesTabs.find(t => t && /Written from the Kanban cards' criteria/.test(t.content || ''));
+            if (!tab && !groups.length) return;
+            if (!tab) {
+                if (typeof this.getDefaultNotesTab !== 'function') return;
+                tab = this.getDefaultNotesTab(NAME);
+                this.notesTabs.push(tab);
+                if (Array.isArray(this.notesPinned)) this.notesPinned.push(`chart:${tab.id}`);
+                try { this.renderNotesTabBar(); } catch (e) { /* drawn with the notes */ }
+            }
+            const t = this.getActiveNotesTarget && this.getActiveNotesTarget();
+            if (t && t.tabId === tab.id && t.editor && t.editor.ui.focusTracker.isFocused) return;
+            const esc = x => String(x == null ? '' : x).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+            const nm = x => String((x && x.name) || '').replace(/<[^>]*>/g, '').replace(/(\s*\(Simplify\?\))+\s*$/, '').trim();
+            const live = arr => (Array.isArray(arr) ? arr : []).filter(x => x && !/^new node$/i.test(nm(x)) && ((!this.isPlaceholderNodeData(x) && nm(x)) || x._nodePhotoUrl));
+            const list = arr => (live(arr).length ? `<ul>${live(arr).map(x => `<li>${esc(nm(x) || '(picture)')}${list(x.children)}</li>`).join('')}</ul>` : '');
+            let html = groups.map(({ card, g }) => {
+                const crits = (g.children || []).filter(x => x && (x._cardCrit || x._cardCritL) && nm(x));
+                if (!crits.length) return '';
+                const kc = card._kanban && this.kbCard(card._kanban);
+                const title = String((kc && kc.title) || nm(card)).replace(/🃏/gu, '').trim() || 'Card';
+                return `<h3>🃏 ${esc(title)}</h3>${crits.map(c => `<h4>${esc(nm(c))}${c._cardCritL ? ' (this card only)' : ''}</h4>${list(c.children)}`).join('')}`;
+            }).join('') || '<p>(No card has criteria yet.)</p>';
+            html += '<p><i>Written from the Kanban cards\' criteria - edit them in the flowchart.</i></p>';
+            if (typeof this.keepNoteFolds === 'function') html = this.keepNoteFolds(tab.content, html);
+            if (tab.content === html) return;
+            tab.content = html;
+            try { if (typeof this.refreshEmbeddedEditors === 'function') this.refreshEmbeddedEditors(); } catch (e) { /* drawn next time */ }
+            try { if (typeof this.syncNotesPanesShowingTab === 'function') this.syncNotesPanesShowingTab('chart', tab.id, html); } catch (e) { /* drawn next time */ }
+        },
         kbCardCritGroups() {
             const out = [];
             const kids = n => [].concat(n._critSaved || [], n._kbColSaved || [], n.children || []);
@@ -4931,6 +4972,7 @@
         // or under another card).
         if (args[0] && args[0] === this.rootData && !this._critView && !this._bakPreview) {
             try { this.kbCardCritPull(); this.kbCardCritPush(); } catch (e) { console.error('Card criteria:', e); }
+            this.kbCritNotesSoon();
         }
         const r = origRenderFlow.apply(this, args);
         try { this.paintKanbanItemBoxes(); } catch (e) { /* drawn next time */ }

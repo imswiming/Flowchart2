@@ -2708,7 +2708,7 @@
                     const main = here.filter(([, e]) => !e.sub || !(subs.get(c.id) || []).some(s => s.key === e.sub)).map(([, e]) => li(e.name || '(picture)'))
                         .concat(own.filter(it => it.crit === c.id).map(it => li(label(it))));
                     const all = main.concat(rows);
-                    return `<h4>${esc(c.name || '(no name)')}</h4>${all.length ? `<ul>${all.join('')}</ul>` : '<p>(nothing under it yet)</p>'}`;
+                    return `<h4>${esc(c.name || '(no name)')}</h4>${all.length ? `<ul>${all.join('')}</ul>` : ''}`;
                 }).join('');
                 // Rows that aren't the flowchart's criteria.
                 const loose = own.filter(it => !known.has(it.crit || ''));
@@ -2720,8 +2720,9 @@
                 return html;
             };
             const list = mats.length ? mats : [{ name: 'Morph matrix', items: [], combos: [] }];
-            const html = list.map(m => (list.length > 1 ? `<h3>${esc(m.name || 'Morph matrix')}</h3>` : '') + one(m)).join('')
+            let html = list.map(m => (list.length > 1 ? `<h3>${esc(m.name || 'Morph matrix')}</h3>` : '') + one(m)).join('')
                 + '<p><i>Written from the morph matrix and the flowchart\'s criteria - edit them there.</i></p>';
+            if (typeof this.keepNoteFolds === 'function') html = this.keepNoteFolds(tab.content, html);
             if (tab.content === html) return;
             tab.content = html;
             try { if (typeof this.refreshEmbeddedEditors === 'function') this.refreshEmbeddedEditors(); } catch (e) { /* drawn next time */ }
@@ -2765,7 +2766,8 @@
                 }).join('');
                 return `<h3>${esc(card ? `🃏 ${card.title || 'Card'}` : (m.name || 'Morph matrix'))}</h3>${body}`;
             }).join('') || '<p>(No comparison notes yet.)</p>';
-            const out = `${html}<p><i>Written from the Pugh matrices: type a comparison's notes on the 🏆 Rank card.</i></p>`;
+            let out = `${html}<p><i>Written from the Pugh matrices: type a comparison's notes on the 🏆 Rank card.</i></p>`;
+            if (typeof this.keepNoteFolds === 'function') out = this.keepNoteFolds(tab.content, out);
             if (tab.content === out) return;
             tab.content = out;
             try { if (typeof this.refreshEmbeddedEditors === 'function') this.refreshEmbeddedEditors(); } catch (e) { /* drawn next time */ }
