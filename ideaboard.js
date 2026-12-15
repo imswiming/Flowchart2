@@ -2981,6 +2981,11 @@
             });
             return chip;
         },
+        // The Pugh matrix's rows: the pass / fail checks together at the top
+        // (each option is checked first), then the scored criteria.
+        vmPughRowOrder(crits, vm) {
+            return crits.filter(c => this.vmIsGate(c.id, vm)).concat(crits.filter(c => !this.vmIsGate(c.id, vm)));
+        },
         // A check's weight cell: "pass / fail" (click: scored again, with a weight).
         vmGateWt(critId, name) {
             const b = el('button', { class: 'ib-gate-wt ib-ui', type: 'button', text: 'pass / fail', title: `"${name}" is a pass / fail check - click to score it with a weight again` });
@@ -3238,7 +3243,7 @@
         pughCardBack(layer, m) {
             const X = this.vmPughX();
             const Y = this.vmPughY();
-            const crits = this.vmCardCrits(m);
+            const crits = this.vmPughRowOrder(this.vmCardCrits(m), m);
             const rows = this.vmCardRows(m);
             if (!crits.length || !rows.length) {
                 layer.append(el('div', { class: 'ib-cat', style: `left:${X}px;top:${Y - 64}px`, text: 'Pugh matrix' }));
@@ -3385,7 +3390,7 @@
             if (cm) { this.pughCardBack(layer, cm); return; }
             const X = this.vmPughX();
             const Y = this.vmPughY();
-            const crits = this.vmCrits();
+            const crits = this.vmPughRowOrder(this.vmCrits());
             if (!crits.length) {
                 layer.append(el('div', { class: 'ib-cat', style: `left:${X}px;top:${Y - 64}px`, text: 'Pugh matrix' }));
                 layer.append(el('div', { class: 'ib-empty', style: `left:${X}px;top:${Y}px;width:760px`, html: this.vmCardMode() ? '<b>Nothing to score yet</b><br>Add checklist items (the rows) and put ideas in them first.' : '<b>Nothing to score yet</b><br>Add criteria (the rows) and put ideas in them first.' }));
