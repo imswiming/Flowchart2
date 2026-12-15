@@ -10795,6 +10795,21 @@ class FlowchartViewer {
         this.autosave();
     }
 
+    // A pasted picture: on the node itself, its text (if any) kept.
+    setNodePhotoKeepText(nodeOrData, dataUrl) {
+        const d = (nodeOrData && nodeOrData.data) ? nodeOrData : { data: nodeOrData };
+        const data = d.data;
+        const hasText = (data.name || '').trim() !== '' && !this.isPlaceholderNodeData(data);
+        if (!hasText) { this.setNodePhotoOnly(d, dataUrl); return; }
+        this.pushUndo();
+        data._nodePhotoUrl = dataUrl;
+        delete data._nodePhotoIsDrawing;
+        this.updateSimplifyPrefixes(d3.hierarchy(this.rootData));
+        if (this.resyncMorphRows()) this.renderMorphPanel();
+        this.renderFlowchart(this.rootData);
+        this.autosave();
+    }
+
     // Where a picture goes when it's pasted, taken from the camera button, or
     // drawn from a node's drawing button: an EMPTY node (no text) takes it
     // whole - the picture fills the node - while a node that has text gets it
@@ -10842,8 +10857,9 @@ class FlowchartViewer {
             const reader = new FileReader();
             reader.onload = async () => {
                 const dataUrl = await this.compressImageDataUrl(reader.result);
-                const where = this.addPictureToNode(node, dataUrl);
-                this.showNotification(where === 'child' ? 'Photo added as a child of the node.' : 'Photo added to node.');
+                // Into the node itself (its text kept, the picture with it).
+                this.setNodePhotoKeepText(node, dataUrl);
+                this.showNotification('Photo added to node.');
             };
             reader.readAsDataURL(blob);
         });
