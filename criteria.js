@@ -407,13 +407,22 @@
         critUpdateNotesTab() {
             if (this._critView || this._bakPreview || !Array.isArray(this.notesTabs)) return;
             const NAME = '🎯 Global criteria';
-            let tab = this.notesTabs.find(t => t && t.name === NAME);
+            const OLD_NAME = '🎯 Criteria';
             if (!this.criteria || !this.criteria.length) return;
-            // (What it was called before.)
-            if (!tab) {
-                tab = this.notesTabs.find(t => t && t.name === '🎯 Criteria' && /Written from the flowchart's criteria/.test(t.content || ''));
-                if (tab) { tab.name = NAME; try { this.renderNotesTabBar(); } catch (e) { /* drawn with the notes */ } }
-            }
+            // Found by its distinctive footer line, not a fixed name - a tab
+            // this writes to is an ordinary note tab as far as the person using
+            // it is concerned, and renaming one (double-tap, like any other) is
+            // common. Going by name only, a rename away from the default left
+            // that tab behind and quietly started a second, empty one next to
+            // it - everything since then went to the new one instead of the one
+            // actually being read. When more than one tab happens to carry the
+            // footer (that second tab, going forward, also qualifies), a custom
+            // name wins over the system's own default one, since the default
+            // name re-appearing is exactly what that abandoned second tab looks
+            // like.
+            const signed = this.notesTabs.filter(t => t && /Written from the flowchart's criteria/.test(t.content || ''));
+            let tab = signed.find(t => t.name !== NAME && t.name !== OLD_NAME) || signed[0];
+            if (tab && tab.name === OLD_NAME) { tab.name = NAME; try { this.renderNotesTabBar(); } catch (e) { /* drawn with the notes */ } }
             if (!tab) {
                 if (typeof this.getDefaultNotesTab !== 'function') return;
                 tab = this.getDefaultNotesTab(NAME);

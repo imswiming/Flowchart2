@@ -2848,7 +2848,7 @@
             editor._kbDecorated = isMaster || isCard;
             // Idea buttons (card notes only) go on last, once the classes above
             // have actually reached the DOM - they're found by querying for them.
-            if (isCard) this.kbSyncIdeaButtons(editor); else if (editor._kbIdeaLayer) { editor._kbIdeaLayer.remove(); editor._kbIdeaLayer = null; }
+            this.kbSyncIdeaButtons(editor);
         },
 
         // A checklist item under a card has nothing holding a flowchart node to
@@ -2871,6 +2871,16 @@
             if (!dom || !isCard || !this.criteria || !this.criteria.length) {
                 if (layer) layer.remove();
                 editor._kbIdeaLayer = null;
+                // A card-notes editor is destroyed outright when its tab is left
+                // (this one included, most of the time) - its own cleanup above
+                // never gets the chance to run, so its layer is still sitting in
+                // the (shared, long-lived) scrolling box, now showing over
+                // whatever note replaced it. Sweep for any such leftovers here,
+                // every time any editor (not just a card's) is decorated.
+                if (dom) {
+                    const stray = this.kbIdeaScrollParent(dom);
+                    if (stray) Array.from(stray.querySelectorAll(':scope > .kb-idea-layer')).forEach(n => n.remove());
+                }
                 return;
             }
             const sp = this.kbIdeaScrollParent(dom);
@@ -2922,6 +2932,18 @@
                     }
                 });
                 btn._kbItemEl = h;
+                // Hidden until the item (or the button itself) is hovered, like
+                // other per-item controls in this app - a short delay on leaving
+                // so crossing the gap between the item's text and the button
+                // sitting beside it doesn't hide it first. Devices with no
+                // hover (kb-idea-btn's own CSS) show it always, since there's
+                // nothing there to reveal it with.
+                const show = () => { clearTimeout(btn._kbHoverT); btn.classList.add('kb-idea-hover'); };
+                const hide = () => { clearTimeout(btn._kbHoverT); btn._kbHoverT = setTimeout(() => btn.classList.remove('kb-idea-hover'), 200); };
+                h.addEventListener('mouseenter', show);
+                h.addEventListener('mouseleave', hide);
+                btn.addEventListener('mouseenter', show);
+                btn.addEventListener('mouseleave', hide);
                 layer.appendChild(btn);
             });
             this.kbPositionIdeaLayer(sp, layer);

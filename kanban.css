@@ -495,6 +495,9 @@ body.kb-dragging-body, body.kb-dragging-body * { cursor: grabbing !important; }
     cursor: pointer; pointer-events: auto;
 }
 @media (hover: hover) {
+    /* A touch device has no hover to reveal it with, so there it just stays shown. */
+    .kb-idea-btn { opacity: 0; transition: opacity .12s ease; }
+    .kb-idea-btn.kb-idea-hover, .kb-idea-btn:focus-visible { opacity: 1; }
     .kb-idea-btn:hover { background: rgba(255, 196, 0, 0.18); color: #ffc400; }
 }
 .kb-idea-btn:active, .kb-idea-btn.kb-idea-added { background: rgba(38, 171, 51, 0.22); color: #26ab33; }
