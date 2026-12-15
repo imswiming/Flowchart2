@@ -358,18 +358,18 @@ body.ib-ranking #reflection-panel { display: none !important; }
 /* The morph matrices as tabs along the top of the matrix, its title row (vmCanvasTabs).
    Bottom-left at the matrix's top-left corner; scaled up as the view zooms out so
    the 30px text never gets smaller than about 15px on screen. */
-.ib-cvtabs { position: absolute; display: flex; align-items: flex-end; gap: 6px; white-space: nowrap; transform-origin: 0 100%; transform: translateY(-100%) scale(max(1, calc(var(--inv, 1) * 0.5))); }
-.ib-cvtab { display: inline-flex; align-items: baseline; gap: 10px; padding: 6px 18px 8px; border: 0; border-bottom: 4px solid transparent; border-radius: 10px 10px 0 0; background: transparent; color: var(--ib-sub); font-family: var(--ib-head-font); font-size: 24px; font-weight: 600; cursor: pointer; max-width: 900px; }
+.ib-cvtabs { display: flex; align-items: flex-end; gap: 2px; white-space: nowrap; overflow-x: auto; max-width: 60vw; scrollbar-width: thin; }
+.ib-cvtab { display: inline-flex; align-items: baseline; gap: 8px; padding: 4px 10px 5px; border: 0; border-bottom: 3px solid transparent; border-radius: 8px 8px 0 0; background: transparent; color: var(--ib-sub); font-family: var(--ib-head-font); font-size: 14px; font-weight: 600; cursor: pointer; max-width: 320px; }
 .ib-cvtab > span { overflow: hidden; text-overflow: ellipsis; }
 .ib-cvtab:hover { color: var(--ib-text); background: color-mix(in srgb, var(--ib-text) 6%, transparent); }
-.ib-cvtab.on { color: var(--ib-text); font-size: 30px; font-weight: 700; border-bottom-color: var(--ib-crit); cursor: default; }
+.ib-cvtab.on { color: var(--ib-text); font-size: 15px; font-weight: 700; border-bottom-color: var(--ib-crit); cursor: default; }
 .ib-cvtab.on:hover { background: transparent; }
 .ib-cvtab.gone > span { font-style: italic; opacity: 0.7; }
 .ib-cvtab-x { font-family: var(--ib-font); font-size: 0.6em; opacity: 0; color: var(--ib-sub); cursor: pointer; }
 .ib-cvtab:hover .ib-cvtab-x { opacity: 0.7; }
 .ib-cvtab-x:hover { opacity: 1 !important; color: #e5533d; }
 @media (hover: none) { .ib-cvtab-x { opacity: 0.6; } }
-.ib-cvtab.add { font-family: var(--ib-font); font-size: 26px; padding: 4px 14px 8px; }
+.ib-cvtab.add { font-family: var(--ib-font); font-size: 18px; padding: 0 10px 3px; }
 
 /* A criterion's sub-rows: what's under it in the flowchart, indented under it */
 .ib-row.sub { background: color-mix(in srgb, var(--ib-crit) 4%, var(--ib-surface)); }

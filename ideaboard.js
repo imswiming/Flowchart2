@@ -1901,7 +1901,7 @@
             const vm = this.vmorph;
             const B = (l, t, f, c) => { const b = this.ibToolbarBtn(l, t, f, c); bar.append(b); return b; };
             B(window.FLOW_ICON_SVG, 'Back to the flowchart', () => this.toggleIdeaView('morph', false));
-            // (Which matrix: the tabs along the top of the matrix itself, vmCanvasTabs.)
+            // (Which matrix: the tabs at the end of this bar, vmCanvasTabs.)
             B(this._vmPugh ? '✓ Pugh' : '📊 Pugh', 'Pugh mode: score every idea on the criteria, in a matrix at the right of the morph matrix', () => this.vmTogglePugh(!this._vmPugh), this._vmPugh ? 'ib-on' : '');
             B(this._vmComboMode ? '✓ Combinations' : '🔀 Combinations', 'Combinations mode: tap pictures to pick them (any number per row), then save the combination', () => {
                 this._vmComboMode = !this._vmComboMode;
@@ -1946,6 +1946,10 @@
             }
             bar.append(el('span', { class: 'ib-sep' }));
             this.ibZoomButtons(bar, this._ibMorphCv);
+            // Which matrix (the flowchart's, a Kanban card's, ...): tabs here in
+            // the bar, so the morph rows, combinations and Pugh matrix below are
+            // all that one's.
+            bar.append(el('span', { class: 'ib-sep' }), this.vmCanvasTabs());
             if (this._ibMorphCv) bar.append(this.ibSelBar(this._ibMorphCv));
         },
         renderMorphView(first) {
@@ -3512,7 +3516,7 @@
             this.vmCardNames();
             const vm = this.vmorph;
             const mats = this.vmMatrices();
-            const row = el('div', { class: 'ib-cvtabs ib-ui', role: 'tablist', style: 'left:0;top:-16px' });
+            const row = el('div', { class: 'ib-cvtabs ib-ui', role: 'tablist' });
             ['pointerdown', 'dblclick'].forEach(t => row.addEventListener(t, e => e.stopPropagation()));
             (mats.length ? mats : [{ id: '', name: (vm && vm.name) || 'Morph matrix' }]).forEach((m) => {
                 const on = vm ? m.id === vm.id : true;
@@ -3540,8 +3544,6 @@
             const cm = this.vmCardMode();
             const own = vm && !cm && Array.isArray(vm.rows);
             const WORD = cm ? 'item' : 'criterion';
-            // The matrices' tabs, where its title was.
-            layer.append(this.vmCanvasTabs());
             const gone = cm && this.vmCardState(cm);
             if (gone && gone !== 'live') {
                 const del = el('button', { class: 'ib-btn ib-ui', type: 'button', text: '🗑 Delete this matrix', title: 'Delete this morph matrix (its combinations and scores)' });
