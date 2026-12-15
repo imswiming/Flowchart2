@@ -3936,6 +3936,42 @@
                     }
                 });
             };
+            // Repairs a card flooded before the card's own criterion nodes (the 💡
+            // button's, kbAddCardCriteriaIdea) were saved with their tag: after a
+            // reload they looked like hand-added nodes and each became a checklist
+            // item. Only when the card holds a whole set of criterion names as
+            // items (so a lone item that happens to share a name is left alone):
+            // those items go, and their nodes become criterion nodes again, one
+            // per criterion, with the ideas that were under them.
+            const unfloodCardCrit = (card, node) => {
+                const crits = Array.isArray(this.criteria) ? this.criteria : [];
+                if (crits.length < 2 || !Array.isArray(card.checklist)) return false;
+                const key = t => kbNorm(t).toLowerCase();
+                const byName = new Map(crits.map(c => [key(c.name), c]));
+                const hits = card.checklist.filter(it => it && byName.has(key(it.text)));
+                if (new Set(hits.map(it => key(it.text))).size < crits.length) return false;
+                const kids = real(node);
+                const untag = (x) => {
+                    const o = { name: x.name };
+                    if (x.color) o.color = x.color;
+                    if (x._nodePhotoUrl) o._nodePhotoUrl = x._nodePhotoUrl;
+                    const ch = real(x).filter(y => y && !this.isPlaceholderNodeData(y)).map(untag);
+                    if (ch.length) o.children = ch;
+                    return o;
+                };
+                hits.forEach((it) => {
+                    const c = byName.get(key(it.text));
+                    const i = kids.findIndex(x => x && x._kanban === `ck:${it.id}`);
+                    const ideas = i === -1 ? [] : real(kids[i]).filter(y => y && !this.isPlaceholderNodeData(y) && strip(y.name)).map(untag);
+                    if (i !== -1) kids.splice(i, 1);
+                    card.checklist.splice(card.checklist.indexOf(it), 1);
+                    let cn = kids.find(x => x && x._cardCrit === c.id);
+                    if (!cn) { cn = { name: c.name, color: this.critColorOf(c), _cardCrit: c.id, children: [] }; kids.push(cn); }
+                    if (!Array.isArray(cn.children)) cn.children = [];
+                    ideas.forEach((d) => { if (!cn.children.some(x => x && key(x.name) === key(d.name))) cn.children.push(d); });
+                });
+                return true;
+            };
             const colNodesOf = (n) => real(n).filter(c => c && c._kanban && c._kanban.startsWith('col:'));
             const colNodeList = [];
             real(branch).forEach((n) => {
@@ -3976,7 +4012,7 @@
                         t = t.trim();
                         if (t && t !== card.title) { card.title = t; changed = true; }
                     }
-                    if (card) pullChecklist(card, cardNode);
+                    if (card) { if (unfloodCardCrit(card, cardNode)) changed = true; pullChecklist(card, cardNode); }
                 });
             });
             if (changed) {

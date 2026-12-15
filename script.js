@@ -13617,6 +13617,9 @@ class FlowchartViewer {
             if (_kbGroup) out._kbGroup = true;
             // Bullets from the card notes have been drawn under this node (kanban.js).
             if (_kbBl) out._kbBl = true;
+            // One of a card's own criterion nodes (the 💡 button, kanban.js) -
+            // without this it comes back as a plain node and becomes a checklist item.
+            if (node._cardCrit) out._cardCrit = node._cardCrit;
             if (_colParent && typeof _colParent === 'object' && Object.keys(_colParent).length) out._colParent = _colParent;
             if (_colTrees && typeof _colTrees === 'object') {
                 const trees = {};
