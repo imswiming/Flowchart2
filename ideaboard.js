@@ -831,7 +831,7 @@
                 this.vmorphs.list.push(m);
                 this.autosave();
             }
-            if (this._ibMode !== 'morph') this.toggleIdeaView('morph', true);
+            if (this._ibMode !== 'morph') { this._vmKeepMatrix = true; try { this.toggleIdeaView('morph', true); } finally { this._vmKeepMatrix = false; } }
             this.vmMatrixOpen(m.id);
         },
         // Bullet nodes added, renamed or moved here go into the items' notes.
@@ -1029,7 +1029,8 @@
             // board (coming from it), else the one in the notes panel's card tab -
             // is what it shows (its matrix, made the first time).
             let activeCard = null;
-            if (want && kind === 'morph' && prev !== 'morph' && this.kanban && typeof this.kbCard === 'function') {
+            // (Not when coming back from a ranking, or opening a given matrix.)
+            if (want && kind === 'morph' && prev !== 'morph' && !this._vmKeepMatrix && this.kanban && typeof this.kbCard === 'function') {
                 const pick = this._kanbanMode ? (this._kbSelected || this._kbCardTabFor) : (this._kbCardTabFor || null);
                 activeCard = pick && this.kbCard(pick) ? pick : null;
             }
@@ -3689,7 +3690,8 @@
             const close = () => {
                 dispose();
                 if (this.nodeBeingEdited && typeof this.hideNodeEditPopup === 'function') this.hideNodeEditPopup(true);
-                this.toggleIdeaView('morph', true);
+                this._vmKeepMatrix = true;
+                try { this.toggleIdeaView('morph', true); } finally { this._vmKeepMatrix = false; }
                 if (this._vmRankBack && this._ibMorphCv) { Object.assign(this._ibMorphCv.v, this._vmRankBack); this._ibMorphCv.zoomBy(1); }
             };
             // After a change in the flowchart: ideas renamed, added or deleted.
