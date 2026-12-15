@@ -2984,7 +2984,7 @@
         // A row's "pass / fail" switch (in its tools).
         vmGateToggle(critId, name) {
             const on = this.vmIsGate(critId);
-            const b = el('button', { class: `ib-btn ib-rowadd ib-gate-tgl ib-ui${on ? ' ib-on' : ''}`, type: 'button', text: on ? '✓✗ → score' : '✓✗', title: on ? `Score "${name}" again (it counts in the totals)` : `Make "${name}" a pass / fail check: ✓ or ✗ per option, not in the totals` });
+            const b = el('button', { class: `ib-btn ib-rowadd ib-gate-tgl ib-ui${on ? ' ib-on' : ''}`, type: 'button', text: '✓✗', title: on ? `Score "${name}" again (it counts in the totals)` : `Make "${name}" a pass / fail check: ✓ or ✗ per option, not in the totals` });
             b.addEventListener('pointerdown', e => e.stopPropagation());
             b.addEventListener('click', (e) => {
                 e.stopPropagation();
@@ -3045,7 +3045,8 @@
                 return b.t.avg - a.t.avg;
             };
             const fails = e => (this.vmFailsGate(e.it.id) ? 1 : 0);
-            return list.sort((a, b) => (a.it.fold ? 1 : 0) - (b.it.fold ? 1 : 0) || fails(a) - fails(b) || full(a, b) || a.row - b.row || a.x - b.x).map(e => e.it);
+            const dat = e => (this.vmorph && e.it.id === this.vmorph.datum ? 0 : 1);
+            return list.sort((a, b) => (a.it.fold ? 1 : 0) - (b.it.fold ? 1 : 0) || dat(a) - dat(b) || fails(a) - fails(b) || full(a, b) || a.row - b.row || a.x - b.x).map(e => e.it);
         },
         // Folded ideas are left out: not ranked, no total.
         vmActive() { return this.vmIdeas().filter(it => !it.fold); },
@@ -3251,6 +3252,8 @@
                 return { sum, avg: ws ? sum / ws : null, full: got.length === scored.length };
             };
             let items = rows.map((r, i) => ({ it: r.item, i, t: total(r.item) })).sort((a, b) => {
+                // The datum first (the reference), then the rest.
+                if ((a.it.id === m.datum) !== (b.it.id === m.datum)) return a.it.id === m.datum ? -1 : 1;
                 const fa = this.vmFailsGate(a.it.id, m) ? 1 : 0;
                 const fb = this.vmFailsGate(b.it.id, m) ? 1 : 0;
                 if (fa !== fb) return fa - fb;
@@ -3294,7 +3297,7 @@
                 });
                 const f = button(el('button', { class: 'ib-btn ib-ui', type: 'button', text: '⇥ Fold', title: 'Fold this column away (not ranked while folded)' }));
                 f.addEventListener('click', (e) => { e.stopPropagation(); setFold([it.id], true); });
-                const tags = el('div', { class: 'ib-pugh-coltags' }, m.datum === it.id ? el('span', { class: 'ib-tag-datum', text: 'Datum' }) : null, this.vmFailsGate(it.id, m) ? el('span', { class: 'ib-tag-fail', text: '✗ fails a check' }) : null);
+                const tags = el('div', { class: 'ib-pugh-coltags' }, this.vmFailsGate(it.id, m) ? el('span', { class: 'ib-tag-fail', text: '✗ fails a check' }) : null);
                 head.append(box(`ib-pugh-fold col ib-pugh-hovfold${sel.has(it.id) ? ' ib-pugh-selcol' : ''}${m.datum === it.id ? ' ib-datum-on' : ''}`, IX + k * PUGH_COL, 0, PUGH_COL, PUGH_HEAD, el('div', { class: 'ib-pugh-colbtns' }, f, this.vmDatumBtn(it.id)), th, tags));
             });
             if (foldedItems.length) {
@@ -3305,7 +3308,7 @@
             frame.append(head);
             crits.forEach((c, i) => {
                 const y = PUGH_HEAD + i * PUGH_ROW;
-                const best = (() => { const l = items.map(it => this.vmCardScore(m, it.id, c.id)).filter(x => x !== null); return l.length ? Math.max(...l) : null; })();
+                const best = (() => { const l = items.filter(it => it.id !== m.datum).map(it => this.vmCardScore(m, it.id, c.id)).filter(x => x !== null); const b = l.length ? Math.max(...l) : null; return m.datum && !(b > 0) ? null : b; })();
                 const wt = this.vmWeight(c.id);
                 const weigh = button(el('button', { class: `ib-pugh-wt ib-ui${wt !== 1 ? ' ib-on' : ''}`, type: 'button', text: `×${wt}`, title: `How much "${c.name}" counts: its scores are multiplied by this (click to change)` }));
                 weigh.addEventListener('click', (e) => {
@@ -3321,7 +3324,7 @@
                 rank.addEventListener('click', (e) => { e.stopPropagation(); this.vmRankMenu(e, c.id); });
                 if (items.length < 2) { rank.disabled = true; rank.title = 'Needs at least two checklist items'; }
                 const gate = this.vmIsGate(c.id, m);
-                if (gate) { rank.disabled = true; rank.title = 'A pass / fail check isn\'t ranked'; }
+                if (gate) rank.style.display = 'none';
                 const label = box(`ib-rowlabel${c.local ? ' ib-pugh-local' : ''}${isAssump(c.name) ? ' assump' : ''}${gate ? ' ib-gate-row' : ''}`, 0, y, LABEL_W, PUGH_ROW, el('span', { text: c.name || '(no name)', title: c.name || '', class: labelSize(c.name) }), el('div', { class: 'ib-pugh-tools' }, rank, this.vmGateToggle(c.id, c.name)));
                 if (c.local) label.title = 'This card\'s own criterion';
                 this.vmRowSelHook(label, c.id);
@@ -3444,7 +3447,7 @@
                 th.classList.add('ib-th-pick');
                 th.title = `${sel.has(it.id) ? 'Selected for ranking - click to leave it out' : 'Click to select for ranking (🏆 Rank → Rank selection)'}${it.picks ? '' : ' · double-click: picture, drawing or text'} · ${this._vmComboMode ? 'click to pick it for the combination' : 'Shift + click to pick it for a combination'}`;
                 const isDatum = this.vmorph.datum === it.id;
-                const tags = el('div', { class: 'ib-pugh-coltags' }, isDatum ? el('span', { class: 'ib-tag-datum', text: 'Datum' }) : null, this.vmFailsGate(it.id) ? el('span', { class: 'ib-tag-fail', text: '✗ fails a check' }) : null);
+                const tags = el('div', { class: 'ib-pugh-coltags' }, this.vmFailsGate(it.id) ? el('span', { class: 'ib-tag-fail', text: '✗ fails a check' }) : null);
                 const colBox = overCol(box(`ib-pugh-fold col${sel.has(it.id) ? ' ib-pugh-selcol' : ''}${isDatum ? ' ib-datum-on' : ''}`, IX + k * PUGH_COL, 0, PUGH_COL, PUGH_HEAD, el('div', { class: 'ib-pugh-colbtns' }, f, this.vmDatumBtn(it.id)), th, tags), k);
                 head.append(colBox);
             });
@@ -3452,14 +3455,14 @@
             // The criterion each idea comes from (a combination: its pictures' ones).
             const home = ideas.map(it => new Set(it.picks ? it.picks.map(p => (this.vmorph.items.find(x => x.id === p) || {}).crit) : [it.crit]));
             const best = {};
-            crits.forEach((c) => { const l = ideas.map(it => this.vmScore(it, c.id)).filter(x => x !== null); best[c.id] = l.length ? Math.max(...l) : null; });
+            crits.forEach((c) => { const l = ideas.filter(it => it.id !== this.vmorph.datum).map(it => this.vmScore(it, c.id)).filter(x => x !== null); const b = l.length ? Math.max(...l) : null; best[c.id] = this.vmorph.datum && !(b > 0) ? null : b; });
             crits.forEach((c, i) => {
                 const y = PUGH_HEAD + i * PUGH_ROW;
                 const rank = button(el('button', { class: 'ib-btn ib-rowadd ib-pugh-rank ib-ui', type: 'button', text: '🏆 Rank', title: `Compare the ideas two at a time on "${c.name}"` }));
                 rank.addEventListener('click', (e) => { e.stopPropagation(); this.vmRankMenu(e, c.id); });
                 if (ideas.length < 2) { rank.disabled = true; rank.title = 'Needs at least two ideas'; }
                 const gate = this.vmIsGate(c.id);
-                if (gate) { rank.disabled = true; rank.title = 'A pass / fail check isn\'t ranked'; }
+                if (gate) rank.style.display = 'none';
                 const addCrit = button(el('button', { class: 'ib-btn ib-rowadd ib-pugh-add ib-ui', type: 'button', text: '＋', 'aria-label': 'New criterion', title: `New criterion below "${c.name}": a row here, in the morph matrix and in the flowchart` }));
                 addCrit.addEventListener('click', (e) => { e.stopPropagation(); this.vmAddCriterionPick(c.id); });
                 const wt = this.vmWeight(c.id);
