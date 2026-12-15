@@ -744,6 +744,7 @@
                 Object.keys(raw.cmpNotes).forEach((c) => { const n = raw.cmpNotes[c]; if (n && typeof n === 'object') { const k = {}; Object.keys(n).forEach((p) => { if (typeof n[p] === 'string' && n[p].trim()) k[p] = n[p]; }); if (Object.keys(k).length) cn[c] = k; } });
                 if (Object.keys(cn).length) own.cmpNotes = cn;
             }
+            if (raw.card && raw.hidden === true) own.hidden = true;
             if (Array.isArray(raw.foldItems)) { const f = raw.foldItems.filter(r => typeof r === 'string'); if (f.length) own.foldItems = f; }
             // Rows folded to a thin strip.
             if (Array.isArray(raw.foldRows)) { const f = raw.foldRows.filter(r => typeof r === 'string'); if (f.length) own.foldRows = f; }
@@ -823,6 +824,7 @@
             if (typeof this.syncKanbanFlow === 'function') this.syncKanbanFlow();
             this.vmEnsure();
             let m = this.vmorphs.list.find(x => x.card === cardId);
+            if (m && m.hidden) { delete m.hidden; this.autosave(); }
             if (!m) {
                 m = { id: uid('mx'), name: card.title || 'Card', card: cardId, items: [], combos: [] };
                 this.vmorphs.list.push(m);
@@ -904,6 +906,45 @@
             this.renderMorphView();
         },
         // Its ideas made here stay in the flowchart, under their criteria.
+        // ✕ on a card's tab: out of the tabs, kept (＋ brings it back).
+        vmMatrixHide(id) {
+            const m = this.vmorphs && this.vmorphs.list.find(x => x.id === id);
+            if (!m) return;
+            m.hidden = true;
+            if (this.vmorph === m) {
+                const next = this.vmorphs.list.find(x => !x.hidden);
+                if (next) { this.vmMatrixOpen(next.id); return; }
+            }
+            this.autosave();
+            this.renderMorphView();
+        },
+        // ＋ by the tabs: a Kanban card (one not in the tabs), or a new matrix.
+        vmMatrixAddMenu(e) {
+            document.querySelectorAll('.ib-menu').forEach(x => x.remove());
+            const menu = el('div', { class: 'ib-menu ib-addmx-menu' });
+            const close = () => { menu.remove(); document.removeEventListener('pointerdown', away, true); };
+            const away = (ev) => { if (!menu.contains(ev.target)) close(); };
+            const item = (label, fn, tip) => { const b = el('button', { type: 'button', text: label, title: tip || '' }); b.addEventListener('click', () => { close(); fn(); }); menu.append(b); return b; };
+            item('＋ New morph matrix', () => this.vmMatrixNew(), 'A matrix with criteria of its own');
+            const k = this.kanban;
+            const open = new Set((this.vmorphs ? this.vmorphs.list : []).filter(m => m.card && !m.hidden).map(m => m.card));
+            const cards = k ? (k.cards || []).filter(c => !open.has(c.id)) : [];
+            if (cards.length) {
+                menu.append(el('div', { class: 'ib-menu-sep', text: 'Kanban cards' }));
+                (k.columns || []).forEach((col) => {
+                    const here = cards.filter(c => c.column === col.id);
+                    if (!here.length) return;
+                    menu.append(el('div', { class: 'ib-menu-sub', text: col.name || 'Column' }));
+                    here.forEach(c => item(`🃏 ${c.title || 'Untitled card'}`, () => this.vmCardMatrix(c.id), `Open "${c.title}"'s morph matrix and Pugh matrix in a tab`));
+                });
+            } else if (k) {
+                menu.append(el('div', { class: 'ib-menu-sub', text: 'Every Kanban card is in the tabs already' }));
+            }
+            document.body.append(menu);
+            menu.style.left = `${Math.min(e.clientX, window.innerWidth - menu.offsetWidth - 8)}px`;
+            menu.style.top = `${Math.min(e.clientY + 8, window.innerHeight - menu.offsetHeight - 8)}px`;
+            setTimeout(() => document.addEventListener('pointerdown', away, true), 0);
+        },
         vmMatrixDelete() {
             const vm = this.vmorph;
             if (!vm || (this.vmMatrices().length < 2 && !vm.card)) return;
@@ -3820,7 +3861,8 @@
             const mats = this.vmMatrices();
             const row = el('div', { class: 'ib-cvtabs ib-ui', role: 'tablist' });
             ['pointerdown', 'dblclick'].forEach(t => row.addEventListener(t, e => e.stopPropagation()));
-            (mats.length ? mats : [{ id: '', name: (vm && vm.name) || 'Morph matrix' }]).forEach((m) => {
+            const shown = mats.filter(m => !m.hidden || (vm && m.id === vm.id));
+            (shown.length ? shown : [{ id: '', name: (vm && vm.name) || 'Morph matrix' }]).forEach((m) => {
                 const on = vm ? m.id === vm.id : true;
                 const st = m.card ? this.vmCardState(m) : '';
                 const name = `${m.card ? '🃏 ' : ''}${m.name || 'Morph matrix'}${st === 'gone' ? ' (card deleted)' : st === 'archived' ? ' (archived)' : ''}`;
@@ -3829,13 +3871,14 @@
                 tab.addEventListener('click', (e) => { e.stopPropagation(); if (!on && m.id) this.vmMatrixOpen(m.id); });
                 tab.addEventListener('dblclick', (e) => { e.stopPropagation(); if (!m.id) return; if (!on) this.vmMatrixOpen(m.id); this.vmMatrixRename(); });
                 if (m.id && (mats.length > 1 || m.card)) {
-                    const x = el('span', { class: 'ib-cvtab-x', role: 'button', text: '✕', title: m.card ? `Delete the matrix of "${m.name}" (its ideas stay in the card's notes)` : `Delete "${m.name}" (its criteria and ideas stay in the flowchart)` });
-                    x.addEventListener('click', (e) => { e.stopPropagation(); if (!on) this.vmMatrixOpen(m.id); this.vmMatrixDelete(); });
+                    // A card: its tab goes (its scores and combinations are kept; ＋ brings it back).
+                    const x = el('span', { class: 'ib-cvtab-x', role: 'button', text: '✕', title: m.card ? `Remove "${m.name}" from the tabs (its scores and combinations are kept - ＋ brings it back)` : `Delete "${m.name}" (its criteria and ideas stay in the flowchart)` });
+                    x.addEventListener('click', (e) => { e.stopPropagation(); if (m.card) { this.vmMatrixHide(m.id); return; } if (!on) this.vmMatrixOpen(m.id); this.vmMatrixDelete(); });
                     tab.append(x);
                 }
                 row.append(tab);
             });
-            row.append(el('button', { class: 'ib-cvtab add', type: 'button', text: '＋', title: 'New morph matrix, with criteria of its own', onclick: (e) => { e.stopPropagation(); this.vmMatrixNew(); } }));
+            row.append(el('button', { class: 'ib-cvtab add', type: 'button', text: '＋', title: 'Add a Kanban card\'s matrix, or a new morph matrix', onclick: (e) => { e.stopPropagation(); this.vmMatrixAddMenu(e); } }));
             return row;
         },
         morphBack(layer) {
