@@ -84,6 +84,33 @@
     // Its shadow is left on the sides and bottom.
     // An assumption (its name starts "Assumption: ") is pink, as in the flowchart.
     const isAssump = name => /^(?:[^\p{L}\p{N}]+\s*)?Assumption: /u.test(String(name || ''));
+    // Edit a number in place: the chip becomes a small box you type into.
+    // Enter / leaving it saves (empty: done(null)), Escape cancels.
+    const editInPlace = (chip, value, done) => {
+        const inp = document.createElement('input');
+        inp.type = 'text';
+        inp.inputMode = 'decimal';
+        inp.className = `${chip.className} ib-score-edit`;
+        inp.value = value;
+        ['pointerdown', 'mousedown', 'click', 'dblclick', 'wheel'].forEach(t => inp.addEventListener(t, e => e.stopPropagation()));
+        let over = false;
+        const finish = (save) => {
+            if (over) return;
+            over = true;
+            if (save && inp.value.trim() !== String(value)) done(inp.value.trim());
+            else { inp.replaceWith(chip); }
+        };
+        inp.addEventListener('keydown', (e) => {
+            e.stopPropagation();
+            if (e.key === 'Enter') { e.preventDefault(); finish(true); }
+            else if (e.key === 'Escape') { e.preventDefault(); finish(false); }
+            else if (e.key === 'Tab') { finish(true); }
+        });
+        inp.addEventListener('blur', () => finish(true));
+        chip.replaceWith(inp);
+        inp.focus();
+        inp.select();
+    };
     // Every corner rounded, the inside one of the step too.
     const pughCrop = (n, ix, w, h) => {
         const t = PUGH_HEAD - 60;
@@ -3056,11 +3083,11 @@
                 const weigh = button(el('button', { class: `ib-pugh-wt ib-ui${wt !== 1 ? ' ib-on' : ''}`, type: 'button', text: `×${wt}`, title: `How much "${c.name}" counts: its scores are multiplied by this (click to change)` }));
                 weigh.addEventListener('click', (e) => {
                     e.stopPropagation();
-                    const v = prompt(`Weight of "${c.name}" (1 = normal, 2 = counts double, 0 = not counted)`, String(wt));
-                    if (v === null) return;
-                    const n = v.trim() ? Number(v.trim().replace(',', '.')) : 1;
-                    if (!Number.isFinite(n) || n < 0) { this.showNotification('A weight is a number, 0 or more.'); return; }
-                    this.vmSetWeight(c.id, n);
+                    editInPlace(weigh, String(wt), (v) => {
+                        const n = v ? Number(v.replace(/^[x×]/i, '').replace(',', '.')) : 1;
+                        if (!Number.isFinite(n) || n < 0) { this.showNotification('A weight is a number, 0 or more.'); this.renderMorphView(); return; }
+                        this.vmSetWeight(c.id, n);
+                    });
                 });
                 frame.append(box('ib-row', 0, y, TW, PUGH_ROW));
                 const rank = button(el('button', { class: 'ib-btn ib-rowadd ib-pugh-rank ib-ui', type: 'button', text: '🏆 Rank', title: `Compare the checklist items two at a time on "${c.name}"` }));
@@ -3072,13 +3099,13 @@
                 frame.append(box('ib-pugh-wtcell', LABEL_W, y, PUGH_WT, PUGH_ROW, weigh));
                 items.forEach((it, k) => {
                     const s = this.vmCardScore(m, it.id, c.id);
-                    const chip = button(el('button', { class: `ib-score ib-ui${s !== null && s === best ? ' best' : ''}${s === null ? ' none' : ''}`, type: 'button', text: s === null ? '–' : String(s), title: 'Type a score (1 = best)' }));
+                    const chip = button(el('button', { class: `ib-score ib-ui${s !== null && s === best ? ' best' : ''}${s === null ? ' none' : ''}`, type: 'button', text: s === null ? '–' : String(s), title: 'Click and type a score (1 = best; empty clears it)' }));
                     chip.addEventListener('click', (e) => {
                         e.stopPropagation();
-                        const v = prompt(`"${it.text}" on "${c.name}" (1 = best, empty clears it)`, s === null ? '' : String(s));
-                        if (v === null) return;
-                        if (v.trim() && !Number.isFinite(+v)) { this.showNotification('A score is a number.'); return; }
-                        this.vmCardSetScore(m, it.id, c.id, v.trim() ? +v : null);
+                        editInPlace(chip, s === null ? '' : String(s), (v) => {
+                            if (v && !Number.isFinite(+v.replace(',', '.'))) { this.showNotification('A score is a number.'); this.renderMorphView(); return; }
+                            this.vmCardSetScore(m, it.id, c.id, v ? +v.replace(',', '.') : null);
+                        });
                     });
                     frame.append(box(`ib-pugh-cell${sel.has(it.id) ? ' ib-pugh-selcol' : ''}`, IX + k * PUGH_COL, y, PUGH_COL, PUGH_ROW, chip, wt !== 1 && s !== null ? el('small', { text: `×${wt} = ${Math.round(s * wt * 100) / 100}` }) : null));
                 });
@@ -3193,11 +3220,11 @@
                 const weigh = button(el('button', { class: `ib-pugh-wt ib-ui${wt !== 1 ? ' ib-on' : ''}`, type: 'button', text: `×${wt}`, title: `How much "${c.name}" counts: its scores are multiplied by this (click to change)` }));
                 weigh.addEventListener('click', (e) => {
                     e.stopPropagation();
-                    const v = prompt(`Weight of "${c.name}" (1 = normal, 2 = counts double, 0 = not counted)`, String(wt));
-                    if (v === null) return;
-                    const n = v.trim() ? Number(v.trim().replace(',', '.')) : 1;
-                    if (!Number.isFinite(n) || n < 0) { this.showNotification('A weight is a number, 0 or more.'); return; }
-                    this.vmSetWeight(c.id, n);
+                    editInPlace(weigh, String(wt), (v) => {
+                        const n = v ? Number(v.replace(/^[x×]/i, '').replace(',', '.')) : 1;
+                        if (!Number.isFinite(n) || n < 0) { this.showNotification('A weight is a number, 0 or more.'); this.renderMorphView(); return; }
+                        this.vmSetWeight(c.id, n);
+                    });
                 });
                 frame.append(box('ib-row', 0, y, TW, PUGH_ROW));
                 frame.append(box(`ib-rowlabel${isAssump(c.name) ? ' assump' : ''}`, 0, y, LABEL_W, PUGH_ROW, el('span', { text: c.name || '(no name)' }), el('div', { class: 'ib-pugh-tools' }, rank, addCrit)));
@@ -3205,13 +3232,13 @@
                 ideas.forEach((it, k) => {
                     const x = IX + k * PUGH_COL;
                     const s = this.vmScore(it, c.id);
-                    const chip = button(el('button', { class: `ib-score ib-ui${s !== null && s === best[c.id] ? ' best' : ''}${s === null ? ' none' : ''}`, type: 'button', text: s === null ? '–' : String(s), title: 'Type a score (1 = best)' }));
+                    const chip = button(el('button', { class: `ib-score ib-ui${s !== null && s === best[c.id] ? ' best' : ''}${s === null ? ' none' : ''}`, type: 'button', text: s === null ? '–' : String(s), title: 'Click and type a score (1 = best; empty clears it)' }));
                     chip.addEventListener('click', (e) => {
                         e.stopPropagation();
-                        const v = prompt(`Score on "${c.name}" (1 = best, empty clears it)`, s === null ? '' : String(s));
-                        if (v === null) return;
-                        if (v.trim() && !Number.isFinite(+v)) { this.showNotification('A score is a number.'); return; }
-                        this.vmSetScores(c.id, { [it.id]: v.trim() ? +v : null });
+                        editInPlace(chip, s === null ? '' : String(s), (v) => {
+                            if (v && !Number.isFinite(+v.replace(',', '.'))) { this.showNotification('A score is a number.'); this.renderMorphView(); return; }
+                            this.vmSetScores(c.id, { [it.id]: v ? +v.replace(',', '.') : null });
+                        });
                     });
                     const own = home[k].has(c.id);
                     const cell = box(`ib-pugh-cell${own ? ' own' : ''}${this.vmRankSel().has(it.id) ? ' ib-pugh-selcol' : ''}`, x, y, PUGH_COL, PUGH_ROW, chip, wt !== 1 && s !== null ? el('small', { text: `×${wt} = ${Math.round(s * wt * 100) / 100}` }) : null);

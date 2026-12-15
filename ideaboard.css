@@ -415,3 +415,5 @@ body.ib-ranking #reflection-panel { display: none !important; }
 .ib-rowlabel.first { border-top-left-radius: 12px; }
 .ib-rowlabel.last { border-bottom-left-radius: 12px; }
 .ib-pugh-hovfold:hover > .ib-btn { opacity: 1; }
+.ib-score-edit { width: 64px; min-width: 0; text-align: center; cursor: text; outline: none; border-color: var(--ib-sel) !important; box-shadow: 0 0 0 3px color-mix(in srgb, var(--ib-sel) 30%, transparent); }
+.ib-pugh-wt.ib-score-edit { width: 52px; }
