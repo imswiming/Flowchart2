@@ -177,6 +177,9 @@
     };
     // A card, item or column made an assumption (Pink in the node menu) is pink
     // like any other; the rest have the board's colours.
+    // An idea's name for telling duplicates apart: no "(Simplify?)" tag, case
+    // and spacing ignored.
+    const kbIdeaKey = n => kbNorm(String(n || '').replace(/(\s*\(Simplify\?\))+\s*$/, '')).toLowerCase();
     // A card's own (local) criterion: blue, with the highlight rim (script.js).
     const LOCAL_CRIT = '#0c66e4';
     const kbNodeColor = (name, color) => (/^(?:[^\p{L}\p{N}]+\s*)?Assumption: /u.test(String(name || '')) ? '#e75480' : color);
@@ -2991,14 +2994,43 @@
             const g = this.kbCardCritGroup(card);
             if (!g) return false;
             let added = false;
+            const key = kbIdeaKey(name);
             g.children.forEach((cn) => {
                 if (!cn || !(cn._cardCrit || cn._cardCritL)) return;
                 if (!Array.isArray(cn.children)) cn.children = [];
-                const dup = cn.children.find(x => x && kbNorm(x.name).toLowerCase() === name.toLowerCase());
-                if (!dup) { cn.children.push({ name }); added = true; }
+                if (cn.children.some(x => x && kbIdeaKey(x.name) === key)) return;
+                // With the other ideas - before the empty + node(s) at the end.
+                let at = cn.children.length;
+                while (at > 0 && cn.children[at - 1] && this.isPlaceholderNodeData(cn.children[at - 1])) at--;
+                cn.children.splice(at, 0, { name });
+                added = true;
             });
             if (added) { this.renderFlowchart(this.rootData); this.autosave(); }
             return added;
+        },
+
+        // The ideas under one of a card's criteria: one node per idea (a second
+        // one with the same name is merged into the first, children and all),
+        // and a single empty + node, hard right.
+        kbTidyIdeas(cn) {
+            if (!cn || !Array.isArray(cn.children)) return;
+            const out = [];
+            const byKey = new Map();
+            cn.children.forEach((x) => {
+                if (!x || this.isPlaceholderNodeData(x)) return;
+                const k = kbIdeaKey(x.name);
+                const first = k ? byKey.get(k) : null;
+                if (!first) { if (k) byKey.set(k, x); out.push(x); return; }
+                if (!first._nodePhotoUrl && x._nodePhotoUrl) { first._nodePhotoUrl = x._nodePhotoUrl; if (x._nodePhotoIsDrawing) first._nodePhotoIsDrawing = true; }
+                const kids = (x.children || []).filter(y => y && !this.isPlaceholderNodeData(y));
+                if (kids.length) {
+                    first.children = (first.children || []).filter(y => y && !this.isPlaceholderNodeData(y)).concat(kids);
+                    this.kbTidyIdeas(first);
+                }
+            });
+            const ph = cn.children.find(x => x && this.isPlaceholderNodeData(x)) || (typeof this.createPlaceholderNode === 'function' ? this.createPlaceholderNode() : null);
+            if (ph) out.push(ph);
+            cn.children = out;
         },
 
         // A card node's yellow "Criteria" node, with one yellow child per
@@ -3031,9 +3063,8 @@
                 let cn = mine[0];
                 if (!cn) cn = { name: c.name, _cardCrit: c.id, children: [] };
                 if (!Array.isArray(cn.children)) cn.children = [];
-                mine.slice(1).forEach(x => (x.children || []).forEach((y) => {
-                    if (y && !cn.children.some(z => z && kbNorm(z.name).toLowerCase() === kbNorm(y.name).toLowerCase())) cn.children.push(y);
-                }));
+                mine.slice(1).forEach(x => (x.children || []).forEach(y => cn.children.push(y)));
+                this.kbTidyIdeas(cn);
                 cn.name = c.name;
                 cn.color = this.critColorOf(c);
                 // What it showed last, so an edit made on it can be told apart
@@ -3048,7 +3079,7 @@
             // criteria, blue - goes hard left, the shared ones hard right (then
             // the empty + nodes, as everywhere).
             const rest = g.children.filter(x => x && !x._cardCrit);
-            rest.forEach((x) => { if (x._cardCritL) x.color = LOCAL_CRIT; });
+            rest.forEach((x) => { if (x._cardCritL) { x.color = LOCAL_CRIT; this.kbTidyIdeas(x); } });
             const blank = rest.filter(x => this.isPlaceholderNodeData(x));
             g.children = rest.filter(x => !blank.includes(x)).concat(out, blank);
             return g;
@@ -3077,8 +3108,8 @@
                 activate: () => {
                     if (cardId) { this.kbAddCardCriteriaIdea(cardId, name); return; }
                     if (!Array.isArray(this.criteriaOptions)) this.criteriaOptions = [];
-                    const key = name.toLowerCase();
-                    if (this.criteriaOptions.some(o => o && kbNorm(o.name).toLowerCase() === key)) return;
+                    const key = kbIdeaKey(name);
+                    if (this.criteriaOptions.some(o => o && kbIdeaKey(o.name) === key)) return;
                     if (typeof this.pushUndo === 'function') this.pushUndo();
                     this.criteriaOptions.push({ id: uid('op'), name, color: '#00a67e', _crit: {} });
                     this.renderFlowchart(this.rootData);
