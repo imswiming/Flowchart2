@@ -869,6 +869,7 @@ class FlowchartViewer {
         this.hamburgerTogglePlaceholdersBtn = document.getElementById('hamburger-toggle-placeholders');
 
         // AI Export/Import
+        window.__flowApp = this; // for the debug log (debuglog.js)
         this.aiExportBtn = document.getElementById('ai-export-btn');
         this.aiImportBtn = document.getElementById('ai-import-btn');
 
