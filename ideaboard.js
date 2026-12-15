@@ -4043,14 +4043,14 @@
             const tree = ([k, label]) => el('div', { class: `ib-rank-tree ${k}` }, el('div', { class: 'ib-rank-treehead' }, el('span', { class: 'ib-rank-coltag', text: label }), el('b', { text: name(hl[k]) })), this.vmTreeEl(this.vmOptionNodes(hl[k])));
             const btn = (text, a, cls, title) => { const b = el('button', { class: `ib-btn ib-ui ${cls}`, type: 'button', text, title }); b.addEventListener('click', (e) => { e.stopPropagation(); if (this._vmRank && this._vmRank.answer) this._vmRank.answer(a); }); return b; };
             const cr = crits.find(c => c.id === hl.crit) || {};
-            // The two trees side by side, the question under them on one line.
-            const line = el('div', { class: 'ib-rank-treeline' },
-                el('span', { class: 'ib-rank-is', text: 'is' }),
-                btn('− Worse', '-', 'ib-rank-worse', 'Worse (left arrow)'), btn('S Same', 'S', '', 'Same (down arrow)'), btn('+ Better', '+', 'ib-rank-better', 'Better (right arrow)'),
-                el('span', { class: 'ib-rank-is', text: 'than' }),
-                el('span', { class: 'ib-rank-is', text: 'with respect to' }),
-                el('b', { class: `ib-rank-wrtname${cr.local ? ' local' : ''}`, text: cr.name || '' }));
-            wrap.append(el('div', { class: 'ib-rank-treerow' }, tree(sides[1]), tree(sides[0])), line);
+            // <compared>  is [worse | same | better] than  <baseline>  with respect to <criterion>
+            const line = el('div', { class: 'ib-rank-treemid' },
+                el('div', { class: 'ib-rank-treeline' },
+                    el('span', { class: 'ib-rank-is', text: 'is' }),
+                    btn('− Worse', '-', 'ib-rank-worse', 'Worse (left arrow)'), btn('S Same', 'S', '', 'Same (down arrow)'), btn('+ Better', '+', 'ib-rank-better', 'Better (right arrow)'),
+                    el('span', { class: 'ib-rank-is', text: 'than' })));
+            const wrt = el('div', { class: 'ib-rank-treemid ib-rank-wrtline' }, el('div', { class: 'ib-rank-treeline' }, el('span', { class: 'ib-rank-is', text: 'with respect to' }), el('b', { class: `ib-rank-wrtname${cr.local ? ' local' : ''}`, text: cr.name || '' })));
+            wrap.append(el('div', { class: 'ib-rank-treerow' }, tree(sides[1]), line, tree(sides[0]), wrt));
             wrap.querySelectorAll('button').forEach(b => b.addEventListener('pointerdown', e => e.stopPropagation()));
             layer.append(wrap);
         },

@@ -480,6 +480,7 @@ body.ib-ranking #reflection-panel { display: none !important; }
 .ib-rank-colhl.cmp .ib-rank-coltag, .ib-rank-tree.cmp .ib-rank-coltag { background: #d98a1c; }
 .ib-rank-trees { position: absolute; display: flex; flex-direction: column; gap: 14px; align-items: flex-start; }
 .ib-rank-treerow { display: flex; gap: 12px; align-items: flex-start; }
+.ib-rank-treerow > .ib-rank-treemid { align-self: center; }
 .ib-rank-treeline { display: flex; flex-wrap: nowrap; align-items: center; gap: 10px; white-space: nowrap; }
 .ib-rank-treeline .ib-btn { font-size: 17px; padding: 8px 14px; }
 .ib-rank-treeline .ib-rank-is { font-size: 18px; font-weight: 600; color: var(--ib-sub); }
@@ -512,7 +513,8 @@ body.ib-ranking #reflection-panel { display: none !important; }
 .ib-rank-q .ib-rank-cmpname { color: #d98a1c; }
 .ib-rank-q.ib-rank-than { padding: 8px 14px 4px; }
 .ib-rank-q .ib-rank-basename { color: var(--ib-text); }
-.ib-rank-treemid { display: flex; flex-direction: column; align-items: stretch; justify-content: center; gap: 10px; align-self: center; width: 150px; }
+.ib-rank-treemid { display: flex; flex-direction: column; align-items: center; gap: 12px; align-self: center; padding: 0 6px; }
+.ib-rank-wrtline { text-align: center; font-size: 16px; }
 .ib-rank-treemid .ib-btn { font-size: 17px; padding: 10px 14px; }
 .ib-rank-treemid .ib-rank-is { text-align: center; font-size: 18px; font-weight: 600; color: var(--ib-sub); }
 .ib-rank-treemid .ib-rank-worse { background: #d64545; border-color: #d64545; color: #fff; }
