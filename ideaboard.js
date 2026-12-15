@@ -2981,6 +2981,13 @@
             });
             return chip;
         },
+        // A check's weight cell: "pass / fail" (click: scored again, with a weight).
+        vmGateWt(critId, name) {
+            const b = el('button', { class: 'ib-gate-wt ib-ui', type: 'button', text: 'pass / fail', title: `"${name}" is a pass / fail check - click to score it with a weight again` });
+            b.addEventListener('pointerdown', e => e.stopPropagation());
+            b.addEventListener('click', (e) => { e.stopPropagation(); this.ibBefore('morph'); this.vmSetGate(critId, false); if (!this.vmCardMode()) this.vmReorder(); this.ibChanged(); this.renderMorphView(); });
+            return b;
+        },
         // A row's "pass / fail" switch (in its tools).
         vmGateToggle(critId, name) {
             const on = this.vmIsGate(critId);
@@ -3310,10 +3317,12 @@
                 const y = PUGH_HEAD + i * PUGH_ROW;
                 const best = (() => { const l = items.filter(it => it.id !== m.datum).map(it => this.vmCardScore(m, it.id, c.id)).filter(x => x !== null); const b = l.length ? Math.max(...l) : null; return m.datum && !(b > 0) ? null : b; })();
                 const wt = this.vmWeight(c.id);
-                const weigh = button(el('button', { class: `ib-pugh-wt ib-ui${wt !== 1 ? ' ib-on' : ''}`, type: 'button', text: `×${wt}`, title: `How much "${c.name}" counts: its scores are multiplied by this (click to change)` }));
+                const weigh = button(el('button', { class: `ib-pugh-wt ib-ui${wt !== 1 ? ' ib-on' : ''}`, type: 'button', text: `×${wt}`, title: `How much "${c.name}" counts: its scores are multiplied by this (click to change; type "pf" to make it a pass / fail check)` }));
                 weigh.addEventListener('click', (e) => {
                     e.stopPropagation();
                     editInPlace(weigh, String(wt), (v) => {
+                        // "pf" / "pass" / "✓": a pass / fail check instead.
+                        if (/^\s*(p|pf|p\/f|pass|pass\/fail|gate|✓|✓✗)\s*$/i.test(v || '')) { this.ibBefore('morph'); this.vmSetGate(c.id, true); if (!this.vmCardMode()) this.vmReorder(); this.ibChanged(); this.renderMorphView(); return; }
                         const n = v ? Number(v.replace(/^[x×]/i, '').replace(',', '.')) : 1;
                         if (!Number.isFinite(n) || n < 0) { this.showNotification('A weight is a number, 0 or more.'); this.renderMorphView(); return; }
                         this.vmSetWeight(c.id, n);
@@ -3329,7 +3338,7 @@
                 if (c.local) label.title = 'This card\'s own criterion';
                 this.vmRowSelHook(label, c.id);
                 frame.append(label);
-                frame.append(box('ib-pugh-wtcell', LABEL_W, y, PUGH_WT, PUGH_ROW, gate ? el('span', { class: 'ib-gate-wt', text: 'pass / fail' }) : weigh));
+                frame.append(box('ib-pugh-wtcell', LABEL_W, y, PUGH_WT, PUGH_ROW, gate ? this.vmGateWt(c.id, c.name) : weigh));
                 items.forEach((it, k) => {
                     const failCol = this.vmFailsGate(it.id, m) ? ' ib-pugh-failcol' : '';
                     if (gate) { frame.append(box(`ib-pugh-cell${sel.has(it.id) ? ' ib-pugh-selcol' : ''}${failCol}`, IX + k * PUGH_COL, y, PUGH_COL, PUGH_ROW, this.vmGateChip(it.id, c.id))); return; }
@@ -3468,10 +3477,12 @@
                 addCrit.addEventListener('click', (e) => { e.stopPropagation(); this.vmAddCriterionPick(c.id); });
                 const wt = this.vmWeight(c.id);
                 // Its weight: a column of its own (click to change it).
-                const weigh = button(el('button', { class: `ib-pugh-wt ib-ui${wt !== 1 ? ' ib-on' : ''}`, type: 'button', text: `×${wt}`, title: `How much "${c.name}" counts: its scores are multiplied by this (click to change)` }));
+                const weigh = button(el('button', { class: `ib-pugh-wt ib-ui${wt !== 1 ? ' ib-on' : ''}`, type: 'button', text: `×${wt}`, title: `How much "${c.name}" counts: its scores are multiplied by this (click to change; type "pf" to make it a pass / fail check)` }));
                 weigh.addEventListener('click', (e) => {
                     e.stopPropagation();
                     editInPlace(weigh, String(wt), (v) => {
+                        // "pf" / "pass" / "✓": a pass / fail check instead.
+                        if (/^\s*(p|pf|p\/f|pass|pass\/fail|gate|✓|✓✗)\s*$/i.test(v || '')) { this.ibBefore('morph'); this.vmSetGate(c.id, true); if (!this.vmCardMode()) this.vmReorder(); this.ibChanged(); this.renderMorphView(); return; }
                         const n = v ? Number(v.replace(/^[x×]/i, '').replace(',', '.')) : 1;
                         if (!Number.isFinite(n) || n < 0) { this.showNotification('A weight is a number, 0 or more.'); this.renderMorphView(); return; }
                         this.vmSetWeight(c.id, n);
@@ -3481,7 +3492,7 @@
                 const label = box(`ib-rowlabel${isAssump(c.name) ? ' assump' : ''}${gate ? ' ib-gate-row' : ''}`, 0, y, LABEL_W, PUGH_ROW, el('span', { text: c.name || '(no name)', title: c.name || '', class: labelSize(c.name) }), el('div', { class: 'ib-pugh-tools' }, rank, this.vmGateToggle(c.id, c.name), addCrit));
                 this.vmRowSelHook(label, c.id);
                 frame.append(label);
-                frame.append(box('ib-pugh-wtcell', LABEL_W, y, PUGH_WT, PUGH_ROW, gate ? el('span', { class: 'ib-gate-wt', text: 'pass / fail' }) : weigh));
+                frame.append(box('ib-pugh-wtcell', LABEL_W, y, PUGH_WT, PUGH_ROW, gate ? this.vmGateWt(c.id, c.name) : weigh));
                 ideas.forEach((it, k) => {
                     const x = IX + k * PUGH_COL;
                     const failCol = this.vmFailsGate(it.id) ? ' ib-pugh-failcol' : '';
