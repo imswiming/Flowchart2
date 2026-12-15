@@ -84,9 +84,12 @@
     // Its shadow is left on the sides and bottom.
     // An assumption (its name starts "Assumption: ") is pink, as in the flowchart.
     const isAssump = name => /^(?:[^\p{L}\p{N}]+\s*)?Assumption: /u.test(String(name || ''));
+    // Every corner rounded, the inside one of the step too.
     const pughCrop = (n, ix, w, h) => {
         const t = PUGH_HEAD - 60;
-        n.style.clipPath = `polygon(-24px ${t}px, ${ix}px ${t}px, ${ix}px 0, ${w + 24}px 0, ${w + 24}px ${h + 24}px, -24px ${h + 24}px)`;
+        const R = 12;
+        const m = 24;
+        n.style.clipPath = `path('M ${-m} ${h + m} L ${-m} ${t + R} L 0 ${t + R} A ${R} ${R} 0 0 1 ${R} ${t} L ${ix - R} ${t} A ${R} ${R} 0 0 0 ${ix} ${t - R} L ${ix} ${R} A ${R} ${R} 0 0 1 ${ix + R} 0 L ${w - R} 0 A ${R} ${R} 0 0 1 ${w} ${R} L ${w + m} ${R} L ${w + m} ${h + m} Z')`;
         return n;
     };
     const PUGH_WT = 76;    // the weights' column, between the criteria and the ideas
@@ -939,6 +942,14 @@
             const want = on === undefined ? this._ibMode !== kind : !!on;
             const prev = this._ibMode;
             if (want && this._vmRank) this._vmRank.dispose();
+            // Opening the morph view: the card that's active - picked on the Kanban
+            // board (coming from it), else the one in the notes panel's card tab -
+            // is what it shows (its matrix, made the first time).
+            let activeCard = null;
+            if (want && kind === 'morph' && prev !== 'morph' && this.kanban && typeof this.kbCard === 'function') {
+                const pick = this._kanbanMode ? (this._kbSelected || this._kbCardTabFor) : (this._kbCardTabFor || null);
+                activeCard = pick && this.kbCard(pick) ? pick : null;
+            }
             if (want) {
                 if (this._critView && typeof this.exitCriteriaView === 'function') this.exitCriteriaView(false);
                 if (this._kanbanMode && typeof this.toggleKanbanMode === 'function') this.toggleKanbanMode(false, true);
@@ -962,6 +973,7 @@
                 this.selectedNode = null;
                 this.ibSyncLinkedPhotos();
                 this.renderIdeaView(true);
+                if (activeCard) { try { this.vmCardMatrix(activeCard); } catch (e) { console.error('Card matrix:', e); } }
             } else if (prev && !quiet && this.rootData) {
                 this.renderFlowchart(this.rootData);
             }
@@ -3001,13 +3013,15 @@
             head.append(box('ib-pugh-wthead', LABEL_W, 0, PUGH_WT, PUGH_HEAD, el('span', { text: 'Weight' })));
             const sel = this.vmRankSel();
             items.forEach((it, k) => {
-                const tick = button(el('button', { class: `ib-pugh-tick ib-ui${sel.has(it.id) ? ' on' : ''}`, type: 'button', text: sel.has(it.id) ? '✓' : '', title: sel.has(it.id) ? 'Selected for ranking - click to leave it out' : 'Select for ranking (🏆 Rank → Rank selection)' }));
-                tick.addEventListener('click', (e) => {
+                // A click on the item selects it (🏆 Rank → "Rank selection" compares those).
+                const th = button(this.vmThumb({ type: 'note', text: it.text }, 'ib-th-idea ib-th-pick'));
+                th.title = sel.has(it.id) ? 'Selected for ranking - click to leave it out' : 'Click to select for ranking (🏆 Rank → Rank selection)';
+                th.addEventListener('click', (e) => {
                     e.stopPropagation();
                     if (sel.has(it.id)) sel.delete(it.id); else sel.add(it.id);
                     this.renderMorphView();
                 });
-                head.append(box(`ib-pugh-fold col${sel.has(it.id) ? ' ib-pugh-selcol' : ''}`, IX + k * PUGH_COL, 0, PUGH_COL, PUGH_HEAD, this.vmThumb({ type: 'note', text: it.text }, 'ib-th-idea'), tick));
+                head.append(box(`ib-pugh-fold col${sel.has(it.id) ? ' ib-pugh-selcol' : ''}`, IX + k * PUGH_COL, 0, PUGH_COL, PUGH_HEAD, th));
             });
             frame.append(head);
             crits.forEach((c, i) => {
@@ -3117,15 +3131,17 @@
                     th.classList.add('ib-th-menu');
                     th.title = `${th.title} · click: picture, drawing or text`;
                 }
-                // Ticked: one of the columns 🏆 Rank → "Rank selection" compares.
+                // Ctrl + click: one of the columns 🏆 Rank → "Rank selection" compares.
                 const sel = this.vmRankSel();
-                const tick = button(el('button', { class: `ib-pugh-tick ib-ui${sel.has(it.id) ? ' on' : ''}`, type: 'button', text: sel.has(it.id) ? '✓' : '', title: sel.has(it.id) ? 'Selected for ranking - click to leave it out' : 'Select for ranking (🏆 Rank → Rank selection)' }));
-                tick.addEventListener('click', (e) => {
+                th.addEventListener('click', (e) => {
+                    if (!(e.ctrlKey || e.metaKey)) return;
                     e.stopPropagation();
+                    e.stopImmediatePropagation();
                     if (sel.has(it.id)) sel.delete(it.id); else sel.add(it.id);
                     this.renderMorphView();
-                });
-                const colBox = overCol(box(`ib-pugh-fold col${sel.has(it.id) ? ' ib-pugh-selcol' : ''}`, IX + k * PUGH_COL, 0, PUGH_COL, PUGH_HEAD, f, th, tick), k);
+                }, true);
+                th.title = `${th.title} · Ctrl + click: select for ranking`;
+                const colBox = overCol(box(`ib-pugh-fold col${sel.has(it.id) ? ' ib-pugh-selcol' : ''}`, IX + k * PUGH_COL, 0, PUGH_COL, PUGH_HEAD, f, th), k);
                 head.append(colBox);
             });
             frame.append(head);
@@ -3218,7 +3234,7 @@
                 menu.append(b);
             };
             item(`🏆 Rank all (${n})`, () => this.vmRankOpen(critId), n < 2);
-            item(`☑ Rank selection (${sel.size})`, () => this.vmRankOpen(critId, new Set(sel)), sel.size < 2, sel.size < 2 ? 'Tick at least two columns (the box at the top right of each idea) first' : 'Only the ticked columns; the others keep their scores');
+            item(`☑ Rank selection (${sel.size})`, () => this.vmRankOpen(critId, new Set(sel)), sel.size < 2, sel.size < 2 ? (cm ? 'Click at least two columns\' items first' : 'Ctrl + click at least two ideas at the top first') : 'Only the selected columns; the others keep their scores');
             if (sel.size) item('Clear selection', () => { sel.clear(); this.renderMorphView(); });
             document.body.append(menu);
             menu.style.left = `${Math.min(e.clientX, window.innerWidth - menu.offsetWidth - 8)}px`;
@@ -3544,6 +3560,8 @@
             const cm = this.vmCardMode();
             const own = vm && !cm && Array.isArray(vm.rows);
             const WORD = cm ? 'item' : 'criterion';
+            // Its heading, above the rows (which matrix it is: the tabs in the bar).
+            layer.append(el('div', { class: 'ib-cat', style: 'left:0;top:-64px', text: 'Morph matrix' }));
             const gone = cm && this.vmCardState(cm);
             if (gone && gone !== 'live') {
                 const del = el('button', { class: 'ib-btn ib-ui', type: 'button', text: '🗑 Delete this matrix', title: 'Delete this morph matrix (its combinations and scores)' });
@@ -3561,10 +3579,15 @@
                 const band = el('div', { class: `ib-row${i % 2 ? ' alt' : ''}${r.loose ? ' loose' : ''}${on ? ' on' : ''}`, style: `left:0;top:${y}px;width:${W}px;height:${RH}px` });
                 band.dataset.row = r.id;
                 if (folded) band.classList.add('folded');
+                // The matrix's outer corners are rounded.
+                if (i === 0) band.classList.add('first');
+                if (i === rows.length - 1) band.classList.add('last');
                 layer.append(band);
                 const IND = r.sub ? 36 : 0; // a sub-row starts further in, under its criterion
                 const nIdeas = folded ? (vm ? vm.items.filter(it => !it.combo && this.vmRowIndex(it) === i).length : 0) : 0;
                 const lab = el('div', { class: `ib-rowlabel${r.loose ? ' loose' : ''}${folded ? ' folded' : ''}${isAssump(r.name) ? ' assump' : ''}`, style: `left:${IND}px;top:${y}px;width:${LABEL_W - IND}px;height:${RH}px` }, el('span', { text: r.name || '(no name)' }), folded ? el('small', { class: 'ib-foldcount', text: `${nIdeas} idea${nIdeas === 1 ? '' : 's'} folded` }) : null);
+                if (i === 0 && !IND) lab.classList.add('first');
+                if (i === rows.length - 1 && !IND) lab.classList.add('last');
                 // Fold / unfold the row (a thin strip, its ideas hidden).
                 const foldB = el('button', { class: 'ib-btn ib-rowadd', type: 'button', text: folded ? '▾ Unfold' : '▴ Fold', title: folded ? `Show "${r.name}" again` : `Fold "${r.name}" to a thin strip (its ideas hidden)` });
                 foldB.addEventListener('click', (e) => { e.stopPropagation(); this.vmToggleRowFold(r.id); });
