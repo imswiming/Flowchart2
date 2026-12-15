@@ -48,6 +48,7 @@ const REFRESHED = [
     'ideaboard.css',
     'splitview.js',
     'splitview.css',
+    'actionlog.js',
 ];
 
 const notifyClients = async (message, navigate) => {

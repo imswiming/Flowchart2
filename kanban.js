@@ -4982,9 +4982,52 @@
         }
         return r;
     };
+    // Every flowchart undo step keeps the board too. An edit in the Kanban
+    // branch (a checklist item deleted, its children promoted...) changes the
+    // board as soon as the chart redraws; undoing only the tree brought the
+    // nodes back for a moment, then the board - still without the item -
+    // took them away again on the next redraw.
+    const origPushUndo = FlowchartViewer.prototype.pushUndo;
+    FlowchartViewer.prototype.pushUndo = function (...args) {
+        const r = origPushUndo.apply(this, args);
+        const top = this.undoStack[this.undoStack.length - 1];
+        if (top && this.kanban) { try { top.kb = this.kanbanSnapshot(); } catch (e) { /* tree only */ } }
+        return r;
+    };
+    // The board as saved in a step, put in place before the tree's redraw (so
+    // that redraw finds the two in step), the board's views after it.
+    const withBoard = (app, stack, other, run) => {
+        const step = app[stack].length ? app[stack][app[stack].length - 1] : null;
+        const want = step && step.kb;
+        let now = null;
+        try { now = app.kanban ? app.kanbanSnapshot() : null; } catch (e) { now = null; }
+        const swap = !!want && want !== now;
+        if (swap) {
+            const data = JSON.parse(want);
+            const old = app.kanban || {};
+            app.kanban = data ? app.sanitizeKanban(Object.assign(data, { groupBy: old.groupBy, notesTabId: old.notesTabId, noteTitles: old.noteTitles, noteCols: old.noteCols, cardTabId: old.cardTabId, notesRetired: old.notesRetired })) : null;
+            if (app._kbSelected && !app.kbCard(app._kbSelected)) app._kbSelected = null;
+            app._kbLastSnap = want;
+        }
+        const r = run();
+        // The step this one became on the other stack keeps the board as it was.
+        const back = app[other][app[other].length - 1];
+        if (back && now) back.kb = now;
+        if (swap) {
+            try { app.renderKanban(); } catch (e) { /* drawn next time */ }
+            try { app.syncKanbanNotes(); } catch (e) { /* drawn next time */ }
+            try { app.syncKanbanFlow(); } catch (e) { /* drawn next time */ }
+            try {
+                const shown = app._kbCardTabFor && app.kbCard(app._kbCardTabFor);
+                if (shown) app.writeKbCardTab(shown);
+            } catch (e) { /* drawn next time */ }
+            app.autosave();
+        }
+        return r;
+    };
     const kbKeys = app => app._kanbanMode && app.viewHasKeys('kanban');
-    FlowchartViewer.prototype.undo = function (...args) { return kbKeys(this) ? this.undoKanban() : withMove(this, 'undoStack', 'redoStack', () => origUndo.apply(this, args), 'undo'); };
-    FlowchartViewer.prototype.redo = function (...args) { return kbKeys(this) ? this.redoKanban() : withMove(this, 'redoStack', 'undoStack', () => origRedo.apply(this, args), 'redo'); };
+    FlowchartViewer.prototype.undo = function (...args) { return kbKeys(this) ? this.undoKanban() : withBoard(this, 'undoStack', 'redoStack', () => withMove(this, 'undoStack', 'redoStack', () => origUndo.apply(this, args), 'undo')); };
+    FlowchartViewer.prototype.redo = function (...args) { return kbKeys(this) ? this.redoKanban() : withBoard(this, 'redoStack', 'undoStack', () => withMove(this, 'redoStack', 'undoStack', () => origRedo.apply(this, args), 'redo')); };
     FlowchartViewer.prototype.updateUndoRedoButtons = function (...args) {
         if (!kbKeys(this)) return origButtons.apply(this, args);
         const canUndo = !!(this._kbUndo && this._kbUndo.length);
