@@ -3162,13 +3162,36 @@
             const nm = x => String((x && x.name) || '').replace(/<[^>]*>/g, '').replace(/(\s*\(Simplify\?\))+\s*$/, '').trim();
             const live = arr => (Array.isArray(arr) ? arr : []).filter(x => x && !/^new node$/i.test(nm(x)) && ((!this.isPlaceholderNodeData(x) && nm(x)) || x._nodePhotoUrl));
             const list = arr => (live(arr).length ? `<ul>${live(arr).map(x => `<li>${esc(nm(x) || '(picture)')}${list(x.children)}</li>`).join('')}</ul>` : '');
-            let html = groups.map(({ card, g }) => {
-                const crits = (g.children || []).filter(x => x && (x._cardCrit || x._cardCritL) && nm(x));
-                if (!crits.length) return '';
-                const kc = card._kanban && this.kbCard(card._kanban);
-                const title = String((kc && kc.title) || nm(card)).replace(/🃏/gu, '').trim() || 'Card';
-                return `<h3>🃏 ${esc(title)}</h3>${crits.map(c => `<h4>${esc(nm(c))}${c._cardCritL ? ' (this card only)' : ''}</h4>${list(c.children)}`).join('')}`;
-            }).join('') || '<p>(No card has criteria yet.)</p>';
+            const critsOf = g => (g.children || []).filter(x => x && (x._cardCrit || x._cardCritL) && nm(x));
+            const filled = c => live(c.children).length > 0;
+            // One part per card: a card drawn twice (a column view, criteria
+            // shown) is the one with the most under its criteria.
+            const byCard = new Map();
+            groups.forEach((e) => {
+                const id = e.card._kanban || e.card;
+                const score = critsOf(e.g).filter(c => filled(c) || c._cardCritL).length;
+                const had = byCard.get(id);
+                if (!had || score > had.score) byCard.set(id, Object.assign({ score }, e));
+            });
+            const parts = [...byCard.values()];
+            const titleOf = (card) => { const kc = card._kanban && this.kbCard(card._kanban); return { kc, title: String((kc && kc.title) || nm(card)).replace(/🃏/gu, '').trim() || 'Card' }; };
+            const names = parts.map(p => titleOf(p.card).title);
+            const empty = [];
+            let html = parts.map(({ card, g }, i) => {
+                const crits = critsOf(g);
+                const { kc, title } = titleOf(card);
+                // Two cards of the same name: which column each is in.
+                const col = names.filter(n => n === title).length > 1 && kc && this.kbColumn ? (this.kbColumn(kc.column) || {}).name : '';
+                const label = `${title}${col ? ` (${col})` : ''}`;
+                // Only what's been filled in: the card's own criteria and the
+                // ones with ideas under them; the empty ones in one line.
+                const shown = crits.filter(c => c._cardCritL || filled(c));
+                if (!shown.length) { if (crits.length) empty.push(label); return ''; }
+                const rest = crits.filter(c => !shown.includes(c));
+                return `<h3>🃏 ${esc(label)}</h3>${shown.map(c => `<h4>${esc(nm(c))}${c._cardCritL ? ' (this card only)' : ''}</h4>${list(c.children)}`).join('')}${rest.length ? `<p><i>Nothing under yet: ${rest.map(c => esc(nm(c))).join(' · ')}</i></p>` : ''}`;
+            }).join('');
+            if (empty.length) html += `<h3>No ideas under their criteria yet</h3><ul>${empty.map(n => `<li>🃏 ${esc(n)}</li>`).join('')}</ul>`;
+            if (!html) html = '<p>(No card has criteria yet.)</p>';
             html += '<p><i>Written from the Kanban cards\' criteria - edit them in the flowchart.</i></p>';
             if (typeof this.keepNoteFolds === 'function') html = this.keepNoteFolds(tab.content, html);
             if (tab.content === html) return;
