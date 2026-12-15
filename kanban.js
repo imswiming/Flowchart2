@@ -3033,6 +3033,10 @@
                 }));
                 cn.name = c.name;
                 cn.color = this.critColorOf(c);
+                // What it showed last, so an edit made on it can be told apart
+                // from one made elsewhere (kbCardCritPull).
+                cn._ccName = cn.name;
+                cn._ccColor = cn.color;
                 out.push(cn);
             });
             const ids = new Set(crits.map(c => c.id));
@@ -3040,6 +3044,69 @@
             // Anything else written straight under the Criteria node stays, after the criteria.
             g.children = out.concat(g.children.filter(x => x && !x._cardCrit));
             return g;
+        },
+
+        // Every card's Criteria node in the tree (any card, any column view).
+        kbCardCritGroups() {
+            const out = [];
+            const kids = n => [].concat(n._critSaved || [], n._kbColSaved || [], n.children || []);
+            const walk = (n) => {
+                if (!n || typeof n !== 'object') return;
+                kids(n).forEach((c) => {
+                    if (!c || typeof c !== 'object') return;
+                    if (c._cardCritG) out.push({ card: n, g: c });
+                    else walk(c);
+                });
+            };
+            walk(this.rootData);
+            return out;
+        },
+
+        // Edits made on any card's criteria go to the criteria themselves, so
+        // they show everywhere: a criterion renamed (or recoloured) under one
+        // card is renamed in the list, the global criteria and every other card;
+        // a node added beside them (under a card's Criteria node) is a new
+        // criterion, in that place in the list.
+        kbCardCritPull() {
+            if (!Array.isArray(this.criteria)) return false;
+            const plain = n => kbNorm(String(n || '').replace(/(\s*\(Simplify\?\))+\s*$/, ''));
+            const spread = new Set();
+            let added = false;
+            this.kbCardCritGroups().forEach(({ g }) => {
+                let prev = null;
+                (g.children || []).forEach((cn) => {
+                    if (!cn) return;
+                    if (cn._cardCrit) {
+                        const c = this.criteria.find(x => x.id === cn._cardCrit);
+                        if (c) {
+                            const nm = plain(cn.name);
+                            if (cn._ccName !== undefined && nm && nm !== plain(cn._ccName) && nm !== c.name) { c.name = nm; spread.add(c.id); }
+                            if (cn._ccColor !== undefined && cn.color !== cn._ccColor && this.critTakeColor(c, cn)) spread.add(c.id);
+                        }
+                        prev = cn._cardCrit;
+                        return;
+                    }
+                    if (this.isPlaceholderNodeData(cn)) return;
+                    const nm = plain(cn.name);
+                    if (!nm) return;
+                    const c = { id: uid('cr'), name: nm };
+                    const at = prev ? this.criteria.findIndex(x => x.id === prev) + 1 : 0;
+                    this.criteria.splice(at, 0, c);
+                    cn._cardCrit = c.id;
+                    cn.color = this.critColorOf(c);
+                    prev = c.id;
+                    added = true;
+                });
+            });
+            spread.forEach((id) => { try { this.critSpread(id); } catch (e) { /* next time */ } });
+            if (added || spread.size) { try { this.syncPughCriteria(); } catch (e) { /* synced next time */ } }
+            if (added) { try { this.critGlobalBuild(); } catch (e) { /* built next time */ } }
+            return added || spread.size > 0;
+        },
+
+        // ... and every card's Criteria node shows the list as it is now.
+        kbCardCritPush() {
+            this.kbCardCritGroups().forEach(({ card }) => this.kbCardCritGroup(card));
         },
 
         kbWireCardNotes(editor) {
@@ -4765,6 +4832,12 @@
     // and checklist items' nodes get their tick boxes.
     const origRenderFlow = FlowchartViewer.prototype.renderFlowchart;
     FlowchartViewer.prototype.renderFlowchart = function (...args) {
+        // Criteria edited under a card go to the list; then every card's
+        // Criteria node follows the list (edited there, in the global criteria
+        // or under another card).
+        if (args[0] && args[0] === this.rootData && !this._critView && !this._bakPreview) {
+            try { this.kbCardCritPull(); this.kbCardCritPush(); } catch (e) { console.error('Card criteria:', e); }
+        }
         const r = origRenderFlow.apply(this, args);
         try { this.paintKanbanItemBoxes(); } catch (e) { /* drawn next time */ }
         // A card showing its column history: everything outside it is dimmed.
