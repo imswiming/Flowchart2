@@ -46,9 +46,13 @@
     // The card notes' "Meeting Notes" Title, above the columns' (its own mark, so
     // it's never taken for a column).
     const MEET_MARK = '\u2060\u2063';
+    // The card's criteria (global and its own) in its notes tab.
+    const CRIT_MARK = '\u2060\u2060\u2063';
+    const CRIT_TITLE = 'Criteria';
+    const CRIT_LOCAL = ' (this card only)';
     const MEET_TITLE = 'Meeting Notes';
     const kbModelText = (b) => { let t = ''; for (const ch of b.getChildren()) if (ch.is('$text')) t += ch.data; return t; };
-    const kbIsMeetHead = b => !!(b && b.is && b.is('element', 'heading4') && kbModelText(b).startsWith(MEET_MARK));
+    const kbIsMeetHead = b => !!(b && b.is && b.is('element', 'heading4') && (kbModelText(b).startsWith(MEET_MARK) || kbModelText(b).startsWith('\u2060\u2060\u2063')));
     // A link's address: web addresses as they are, file paths as file:// links.
     // (Explorer's "Copy as path" puts quotes round it.)
     const kbPlainUrl = u => String(u || '').trim().replace(/^["']+|["']+$/g, '').trim();
@@ -2497,8 +2501,10 @@
             if (allIn.includes(card)) {
                 this._kbCardTabFor = card.id; this._kbCardTabSeen = tab.content;
                 // Written when every board was shown: again, with just the card's.
-                const heads = Array.from(doc.querySelectorAll('h4')).filter(h => !h.textContent.startsWith(MEET_MARK)).length;
-                if (heads !== this.kbCardTabCols(card).length) { this.writeKbCardTab(card); return; }
+                const heads = Array.from(doc.querySelectorAll('h4')).filter(h => !h.textContent.startsWith(MEET_MARK) && !h.textContent.startsWith(CRIT_MARK)).length;
+                const hasCrit = Array.from(doc.querySelectorAll('h4')).some(h => h.textContent.startsWith(CRIT_MARK));
+                if (heads !== this.kbCardTabCols(card).length || hasCrit !== !!this.kbCardCritHtml(card)) { this.writeKbCardTab(card); return; }
+                { const ch = this.kbCardCritHtml(card); this._kbCardCritSig = ch ? ch.sig : ''; this._kbCardCritNodes = ch ? ch.nodes : []; }
                 this._kbCardTabCols = this.kbCardTabCols(card).map(c => c.id);
             }
             else { this.writeKbCardTab(card); return; } // the card has newer items
@@ -2568,6 +2574,133 @@
             return changed;
         },
 
+        // ----- The card's criteria in its notes tab -----
+        // A list under a "Criteria" Title: each criterion (the card's own ones
+        // marked), the ideas under it below it - the same nodes as under the
+        // card's Criteria node in the flowchart, both ways.
+        kbCritPlainName(x) {
+            return kbNorm(String((x && x.name) || '').replace(/<[^>]*>/g, '').replace(/&nbsp;/g, ' ').replace(/(\s*\(Simplify\?\))+\s*$/, ''));
+        },
+        kbCritShown(arr) {
+            return (Array.isArray(arr) ? arr : []).filter(x => x && !this.isPlaceholderNodeData(x) && !/^new node$/i.test(this.kbCritPlainName(x)) && (this.kbCritPlainName(x) || x._nodePhotoUrl));
+        },
+        kbCardCritNodeGroup(card) {
+            const node = card && this.kbFindNode(card.id);
+            if (!node) return null;
+            const kids = [].concat(node._critSaved || [], node._kbColSaved || [], node.children || []);
+            return kids.find(x => x && x._cardCritG) || null;
+        },
+        // Read back from the note: [{ name, kids: [...] }] for the list's lines.
+        kbCritTreeOf(blocks) {
+            const lineName = (li) => {
+                const c = li.cloneNode(true);
+                c.querySelectorAll('ul, ol').forEach(x => x.remove());
+                return kbNorm(c.textContent.replace(/[⁠⁣​]/g, '').replace(/ /g, ' '));
+            };
+            const read = list => Array.from(list.children).filter(li => li.tagName === 'LI').map(li => ({
+                name: lineName(li),
+                kids: Array.from(li.children).filter(x => x.tagName === 'UL' || x.tagName === 'OL').reduce((a, l) => a.concat(read(l)), [])
+            })).filter(t => t.name || t.kids.length);
+            const out = [];
+            blocks.forEach((b) => {
+                if (b.nodeType !== 1) return;
+                const lists = b.tagName === 'UL' || b.tagName === 'OL' ? [b] : Array.from(b.querySelectorAll(':scope > ul, :scope > ol'));
+                lists.forEach(l => out.push(...read(l)));
+            });
+            return out;
+        },
+        kbCardCritHtml(card) {
+            if (!Array.isArray(this.criteria) || !this.criteria.length) return null;
+            const g = this.kbCardCritNodeGroup(card);
+            const nodes = g ? (g.children || []).filter(x => x && (x._cardCrit || x._cardCritL) && this.kbCritPlainName(x)) : [];
+            const rows = g ? nodes.map(n => ({ node: n, name: this.kbCritPlainName(n), local: !!n._cardCritL, kids: n.children }))
+                : this.criteria.map(c => ({ node: null, name: kbNorm(c.name), local: false, kids: [] }));
+            const list = arr => (this.kbCritShown(arr).length ? `<ul>${this.kbCritShown(arr).map(x => `<li>${escHtml(this.kbCritPlainName(x) || '(picture)')}${list(x.children)}</li>`).join('')}</ul>` : '');
+            const body = rows.length ? `<ul>${rows.map(r => `<li>${escHtml(r.name)}${r.local ? CRIT_LOCAL : ''}${list(r.kids)}</li>`).join('')}</ul>` : '<p>&nbsp;</p>';
+            const html = `<h4>${CRIT_MARK}${CRIT_TITLE}</h4>${body}`;
+            const doc = new DOMParser().parseFromString(`<body>${body}</body>`, 'text/html');
+            return { html, nodes: rows.map(r => r.node), sig: JSON.stringify(this.kbCritTreeOf(Array.from(doc.body.childNodes))) };
+        },
+        // The list as edited in the note, onto the card's criteria nodes: lines
+        // that still read the same are the same nodes; one renamed in place is
+        // renamed (a shared criterion renamed everywhere, as in the flowchart);
+        // a new line is a criterion of the card's own; one of its own taken out
+        // goes. The ideas under each the same way.
+        kbCardTabCritApply(card, tree) {
+            const cardNode = this.kbFindNode(card.id);
+            const g = cardNode && this.kbCardCritGroup(cardNode);
+            if (!g) return false;
+            const key = t => kbNorm(t).toLowerCase();
+            const strip = t => kbNorm(String(t || '').replace(/\s*\(this card only\)\s*$/i, ''));
+            const nodes = g.children.filter(x => x && (x._cardCrit || x._cardCritL));
+            const written = (this._kbCardCritNodes || []).filter(Boolean);
+            const used = new Set();
+            const pair = new Map();
+            let changed = false;
+            tree = tree.map(t => ({ name: strip(t.name), kids: t.kids })).filter(t => t.name);
+            tree.forEach((t) => {
+                const n = nodes.find(x => !used.has(x) && key(this.kbCritPlainName(x)) === key(t.name));
+                if (n) { pair.set(t, n); used.add(n); }
+            });
+            tree.forEach((t, i) => {
+                if (pair.has(t)) return;
+                const w = this._kbCardCritNodes && this._kbCardCritNodes[i];
+                if (w && nodes.includes(w) && !used.has(w)) { pair.set(t, w); used.add(w); w.name = t.name; changed = true; }
+            });
+            tree.forEach((t) => {
+                if (pair.has(t)) return;
+                const n = { name: t.name, _cardCritL: uid('lc'), color: LOCAL_CRIT, children: [] };
+                g.children.unshift(n);
+                pair.set(t, n);
+                changed = true;
+            });
+            // The card's own criteria that were in the note and aren't now.
+            const gone = nodes.filter(x => x._cardCritL && !used.has(x) && written.includes(x));
+            if (gone.length) { g.children = g.children.filter(x => !gone.includes(x)); changed = true; }
+            const syncKids = (node, want) => {
+                const all = Array.isArray(node.children) ? node.children : [];
+                const shown = this.kbCritShown(all);
+                const keep = all.filter(x => !shown.includes(x));
+                const usedK = new Set();
+                const pk = new Map();
+                const nameOf = x => this.kbCritPlainName(x) || '(picture)';
+                want.forEach((t) => { const x = shown.find(y => !usedK.has(y) && key(nameOf(y)) === key(t.name)); if (x) { pk.set(t, x); usedK.add(x); } });
+                const rest = shown.filter(x => !usedK.has(x));
+                want.forEach((t) => {
+                    if (pk.has(t) || !rest.length) return;
+                    const x = rest.shift();
+                    usedK.add(x);
+                    pk.set(t, x);
+                    if (t.name && t.name !== '(picture)') { x.name = t.name; changed = true; }
+                });
+                const next = want.map((t) => {
+                    let x = pk.get(t);
+                    if (!x) { if (!t.name || t.name === '(picture)') return null; x = { name: t.name, children: [] }; changed = true; }
+                    syncKids(x, t.kids);
+                    return x;
+                }).filter(Boolean);
+                if (shown.some(x => !usedK.has(x))) changed = true;
+                const ph = keep.filter(x => this.isPlaceholderNodeData(x));
+                node.children = next.concat(keep.filter(x => !ph.includes(x)), ph);
+            };
+            tree.forEach(t => syncKids(pair.get(t), t.kids));
+            return changed;
+        },
+        // Edited in the flowchart: the card's tab shows it (not while it's
+        // being typed in).
+        kbCardTabCritRefresh() {
+            if (!this.kanban || !this.kanban.cardTabId) return;
+            const card = this._kbCardTabFor && this.kbCard(this._kbCardTabFor);
+            if (!card || !this.kbCardTab(false)) return;
+            const ch = this.kbCardCritHtml(card);
+            if ((ch ? ch.sig : '') === (this._kbCardCritSig || '')) return;
+            const t = this.getActiveNotesTarget && this.getActiveNotesTarget();
+            if (t && t.tabId === this.kanban.cardTabId && t.editor && t.editor.ui.focusTracker.isFocused) return;
+            this.pullKbCardTabEdits();
+            const again = this._kbCardTabFor && this.kbCard(this._kbCardTabFor);
+            if (again) this.writeKbCardTab(again);
+        },
+
         // The columns a card's notes tab shows: those of the board the card is on.
         kbCardTabCols(card) {
             const all = this.kanban.columns;
@@ -2586,6 +2719,9 @@
             kbNoteLinkLines(card.links).forEach((t) => { parts.push(`<p>${escHtml(t)}</p>`); });
             // Meeting Notes: a Title of its own, before the columns'.
             parts.push(`<h4>${MEET_MARK}${MEET_TITLE}</h4>`, (card.meetingNotes && !/^\s*<p>(?:&nbsp;|\u00a0|\s|<br[^>]*>)*<\/p>/.test(card.meetingNotes) ? '<p>&nbsp;</p>' : '') + (card.meetingNotes || '<p>&nbsp;</p>'));
+            // The card's criteria and the ideas under them (the flowchart's nodes).
+            const crit = this.kbCardCritHtml(card);
+            if (crit) parts.push(crit.html);
             // Only the board (row) the card is on: the others' columns aren't shown.
             const shownCols = this.kbCardTabCols(card);
             const multi = new Set(shownCols.map(c => c.row)).size > 1;
@@ -2609,6 +2745,8 @@
             const content = parts.join('');
             this._kbCardTabFor = card.id;
             this._kbCardTabCols = shownCols.map(c => c.id);
+            this._kbCardCritSig = crit ? crit.sig : '';
+            this._kbCardCritNodes = crit ? crit.nodes : [];
             if (tab.content !== content) {
                 tab.content = content;
                 if (typeof this.refreshEmbeddedEditors === 'function') this.refreshEmbeddedEditors();
@@ -2636,10 +2774,14 @@
             let inRows = false;
             let meet = null; // what's under Meeting Notes (null: its Title isn't there)
             let inMeet = false;
+            let critBlocks = null; // what's under Criteria
+            let inCrit = false;
             const parts = cols.map(() => ({ body: [], items: [] }));
             Array.from(doc.body.childNodes).forEach((n) => {
-                if (n.nodeType === 1 && n.tagName === 'H4' && n.textContent.startsWith(MEET_MARK)) { meet = []; inMeet = true; return; }
-                if (n.nodeType === 1 && (n.tagName === 'H4' || n.tagName === 'H5')) inMeet = false;
+                if (n.nodeType === 1 && n.tagName === 'H4' && n.textContent.startsWith(CRIT_MARK)) { critBlocks = []; inCrit = true; inMeet = false; return; }
+                if (n.nodeType === 1 && n.tagName === 'H4' && n.textContent.startsWith(MEET_MARK)) { meet = []; inMeet = true; inCrit = false; return; }
+                if (n.nodeType === 1 && (n.tagName === 'H4' || n.tagName === 'H5')) { inMeet = false; inCrit = false; }
+                if (inCrit) { if (n.nodeType === 1) critBlocks.push(n); return; }
                 if (inMeet) { if (n.nodeType === 1 || n.textContent.trim()) meet.push(n); return; }
                 if (n.nodeType === 1 && n.tagName === 'H4') { i++; return; }
                 if (n.nodeType === 1 && n.tagName === 'H5' && n.textContent.startsWith(ROW_MARK)) {
@@ -2658,6 +2800,22 @@
                 else if (p.items.length) p.items[p.items.length - 1].blocks.push(n);
                 else p.body.push(n);
             });
+            // The criteria edited here go to the flowchart's nodes.
+            if (critBlocks) {
+                const tree = this.kbCritTreeOf(critBlocks);
+                const sig = JSON.stringify(tree);
+                if (sig !== this._kbCardCritSig) {
+                    this._kbCardCritSig = sig;
+                    let did = false;
+                    try { did = this.kbCardTabCritApply(card, tree); } catch (e) { console.error('Card criteria from notes:', e); }
+                    if (did) {
+                        if (!this._critView && this.rootData) { try { this.renderFlowchart(this.rootData); } catch (e) { /* drawn next time */ } }
+                        const ch = this.kbCardCritHtml(card);
+                        if (ch) this._kbCardCritNodes = ch.nodes;
+                        this.autosave();
+                    }
+                }
+            }
             // A column's Title is missing or doubled: not a layout to read back.
             if (i !== cols.length - 1) return;
             let changed = false;
@@ -2741,7 +2899,7 @@
             this.setActiveNotesTabId('chart', tab.id);
             if (!this.notesPanelShowing()) this.openNotesPanel();
             if (typeof this.renderNotesPanel === 'function') this.renderNotesPanel();
-            const at = this.kbColIndex(card.column);
+            const at = this.kbCardTabCols(card).findIndex(c => c.id === card.column);
             setTimeout(() => {
                 this.showEmbeddedEditor('chart', tab.id);
                 this.renderNotesTabBar();
@@ -3197,7 +3355,10 @@
         // flowchart - edit them there.
         kbCritNotesSoon() {
             clearTimeout(this._kbCritNoteTimer);
-            this._kbCritNoteTimer = setTimeout(() => { try { this.kbCritNotesTab(); } catch (e) { console.error('Kanban criteria note:', e); } }, 700);
+            this._kbCritNoteTimer = setTimeout(() => {
+                try { this.kbCritNotesTab(); } catch (e) { console.error('Kanban criteria note:', e); }
+                try { this.kbCardTabCritRefresh(); } catch (e) { console.error('Card notes criteria:', e); }
+            }, 700);
         },
         kbCritNotesTab() {
             if (this._critView || this._bakPreview || !Array.isArray(this.notesTabs)) return;
@@ -3369,7 +3530,7 @@
                 let colAt = -1;
                 let itemAt = -1;
                 for (const x of all) {
-                    if (x.tagName === 'H4') { if (x.textContent.startsWith(MEET_MARK)) { colAt = -1; itemAt = -1; } else { colAt++; itemAt = -1; } }
+                    if (x.tagName === 'H4') { if (x.textContent.startsWith(MEET_MARK) || x.textContent.startsWith(CRIT_MARK)) { colAt = -1; itemAt = -1; } else { colAt++; itemAt = -1; } }
                     if (x.tagName === 'H6') itemAt++;
                     if (x === h) break;
                 }
@@ -3378,7 +3539,7 @@
                 this.kbFindCardTabCard();
                 this.pullKbCardTabEdits();
                 const card = this._kbCardTabFor && this.kbCard(this._kbCardTabFor);
-                const col = this.kanban.columns[colAt];
+                const col = card && this.kbCardTabCols(card)[colAt];
                 const it = card && col && this.kbColItems(card, col.id).filter(x => x.text.trim())[itemAt];
                 if (!it) return;
                 it.done = !it.done;
