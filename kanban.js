@@ -177,6 +177,8 @@
     };
     // A card, item or column made an assumption (Pink in the node menu) is pink
     // like any other; the rest have the board's colours.
+    // A card's own (local) criterion: blue, with the highlight rim (script.js).
+    const LOCAL_CRIT = '#0c66e4';
     const kbNodeColor = (name, color) => (/^(?:[^\p{L}\p{N}]+\s*)?Assumption: /u.test(String(name || '')) ? '#e75480' : color);
     // ----- Bullets under a checklist item -----
     // The bullet points written under an item in a card's notes are nodes under the
@@ -2989,7 +2991,7 @@
             if (!g) return false;
             let added = false;
             g.children.forEach((cn) => {
-                if (!cn || !cn._cardCrit) return;
+                if (!cn || !(cn._cardCrit || cn._cardCritL)) return;
                 if (!Array.isArray(cn.children)) cn.children = [];
                 const dup = cn.children.find(x => x && kbNorm(x.name).toLowerCase() === name.toLowerCase());
                 if (!dup) { cn.children.push({ name }); added = true; }
@@ -3041,8 +3043,13 @@
             });
             const ids = new Set(crits.map(c => c.id));
             have.forEach((x) => { if (!ids.has(x._cardCrit) && (x.children || []).some(y => y && !this.isPlaceholderNodeData(y))) out.push(x); });
-            // Anything else written straight under the Criteria node stays, after the criteria.
-            g.children = out.concat(g.children.filter(x => x && !x._cardCrit));
+            // Anything else under the Criteria node - this card's own (local)
+            // criteria, blue - goes hard left, the shared ones hard right (then
+            // the empty + nodes, as everywhere).
+            const rest = g.children.filter(x => x && !x._cardCrit);
+            rest.forEach((x) => { if (x._cardCritL) x.color = LOCAL_CRIT; });
+            const blank = rest.filter(x => this.isPlaceholderNodeData(x));
+            g.children = rest.filter(x => !blank.includes(x)).concat(out, blank);
             return g;
         },
 
@@ -3064,16 +3071,14 @@
 
         // Edits made on any card's criteria go to the criteria themselves, so
         // they show everywhere: a criterion renamed (or recoloured) under one
-        // card is renamed in the list, the global criteria and every other card;
-        // a node added beside them (under a card's Criteria node) is a new
-        // criterion, in that place in the list.
+        // card is renamed in the list, the global criteria and every other card.
+        // A node added beside them (under a card's Criteria node) is a local
+        // criterion: this card's own, not shared.
         kbCardCritPull() {
             if (!Array.isArray(this.criteria)) return false;
             const plain = n => kbNorm(String(n || '').replace(/(\s*\(Simplify\?\))+\s*$/, ''));
             const spread = new Set();
-            let added = false;
             this.kbCardCritGroups().forEach(({ g }) => {
-                let prev = null;
                 (g.children || []).forEach((cn) => {
                     if (!cn) return;
                     if (cn._cardCrit) {
@@ -3083,25 +3088,18 @@
                             if (cn._ccName !== undefined && nm && nm !== plain(cn._ccName) && nm !== c.name) { c.name = nm; spread.add(c.id); }
                             if (cn._ccColor !== undefined && cn.color !== cn._ccColor && this.critTakeColor(c, cn)) spread.add(c.id);
                         }
-                        prev = cn._cardCrit;
                         return;
                     }
-                    if (this.isPlaceholderNodeData(cn)) return;
-                    const nm = plain(cn.name);
-                    if (!nm) return;
-                    const c = { id: uid('cr'), name: nm };
-                    const at = prev ? this.criteria.findIndex(x => x.id === prev) + 1 : 0;
-                    this.criteria.splice(at, 0, c);
-                    cn._cardCrit = c.id;
-                    cn.color = this.critColorOf(c);
-                    prev = c.id;
-                    added = true;
+                    // A node added here, once named, is this card's own criterion
+                    // (blue, outlined) - only on this card.
+                    if (cn._cardCritL || this.isPlaceholderNodeData(cn) || !plain(cn.name)) return;
+                    cn._cardCritL = true;
+                    cn.color = LOCAL_CRIT;
                 });
             });
             spread.forEach((id) => { try { this.critSpread(id); } catch (e) { /* next time */ } });
-            if (added || spread.size) { try { this.syncPughCriteria(); } catch (e) { /* synced next time */ } }
-            if (added) { try { this.critGlobalBuild(); } catch (e) { /* built next time */ } }
-            return added || spread.size > 0;
+            if (spread.size) { try { this.syncPughCriteria(); } catch (e) { /* synced next time */ } }
+            return spread.size > 0;
         },
 
         // ... and every card's Criteria node shows the list as it is now.

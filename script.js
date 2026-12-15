@@ -13621,6 +13621,7 @@ class FlowchartViewer {
             // without this it comes back as a plain node and becomes a checklist item.
             if (node._cardCrit) out._cardCrit = node._cardCrit;
             if (node._cardCritG) out._cardCritG = true;
+            if (node._cardCritL) out._cardCritL = true;
             if (_colParent && typeof _colParent === 'object' && Object.keys(_colParent).length) out._colParent = _colParent;
             if (_colTrees && typeof _colTrees === 'object') {
                 const trees = {};
@@ -14840,11 +14841,12 @@ class FlowchartViewer {
             // is what shows it.
             if (this.isPlaceholderNodeData(d.data)) return (typeof window.flowThemePlaceholderStroke === 'function' && window.flowThemePlaceholderStroke(d.parent)) || '#8a93a3';
             // Highlighted (node menu): a bright orange outline.
-            if (d.data._hl) return NODE_HIGHLIGHT;
+            // ... and a card's own (local) criterion (kanban.js) has the same rim.
+            if (d.data._hl || d.data._cardCritL) return NODE_HIGHLIGHT;
             return mixWithWhite(nodeDisplayColor(d.data.color, d.data), 0.32);
         })
-        .attr('stroke-width', d => (d.data._hl && !this.isPlaceholderNodeData(d.data) ? '3.5px' : '1.5px'))
-        .classed('node-hl', d => !!d.data._hl);
+        .attr('stroke-width', d => ((d.data._hl || d.data._cardCritL) && !this.isPlaceholderNodeData(d.data) ? '3.5px' : '1.5px'))
+        .classed('node-hl', d => !!(d.data._hl || d.data._cardCritL));
 
         node.append('text')
         .attr('text-anchor', 'middle')
