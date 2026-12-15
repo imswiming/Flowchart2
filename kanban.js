@@ -2846,6 +2846,109 @@
                 });
             });
             editor._kbDecorated = isMaster || isCard;
+            // Idea buttons (card notes only) go on last, once the classes above
+            // have actually reached the DOM - they're found by querying for them.
+            if (isCard) this.kbSyncIdeaButtons(editor); else if (editor._kbIdeaLayer) { editor._kbIdeaLayer.remove(); editor._kbIdeaLayer = null; }
+        },
+
+        // A checklist item under a card has nothing holding a flowchart node to
+        // it - unlike the master Kanban/Gantt checklists, nothing here is wired
+        // for per-item buttons inside the editor. So the 💡 beside each item is
+        // drawn as real buttons in a layer OUTSIDE the editor's own content (a
+        // pseudo-element couldn't give it a real click target, and the item's
+        // ::before/::after are already the tick box), positioned over the
+        // editor's own scrolling box so they scroll with it for free; this
+        // re-reads and rebuilds the layer every time the card notes are
+        // decorated (each relevant change), which is cheap since a card rarely
+        // has more than a handful of checklist items.
+        kbSyncIdeaButtons(editor) {
+            const ref = editor._noteTabRef || editor.config.get('noteTab');
+            const isCard = !!(this.kanban && ref && ref.tabId === this.kanban.cardTabId);
+            const dom = editor.editing.view.getDomRoot();
+            let layer = editor._kbIdeaLayer;
+            // No button at all once there are no criteria to add an idea under -
+            // it would have nothing to do.
+            if (!dom || !isCard || !this.criteria || !this.criteria.length) {
+                if (layer) layer.remove();
+                editor._kbIdeaLayer = null;
+                return;
+            }
+            const sp = this.kbIdeaScrollParent(dom);
+            if (!sp) return;
+            if (getComputedStyle(sp).position === 'static') sp.style.position = 'relative';
+            if (!layer || !layer.isConnected || layer.parentElement !== sp) {
+                if (layer) layer.remove();
+                // A previous editor instance for this same box may have left its
+                // own layer behind (switching card note tabs destroys the editor,
+                // not this element) - only one belongs here at a time.
+                Array.from(sp.querySelectorAll(':scope > .kb-idea-layer')).forEach(n => n.remove());
+                layer = document.createElement('div');
+                layer.className = 'kb-idea-layer';
+                sp.appendChild(layer);
+                editor._kbIdeaLayer = layer;
+            }
+            // Rotating a phone (or resizing the window) reflows the lines
+            // without the card notes themselves changing, so nothing above
+            // would otherwise re-run to catch it.
+            if (!editor._kbIdeaResizeWired) {
+                editor._kbIdeaResizeWired = true;
+                let t = null;
+                window.addEventListener('resize', () => {
+                    clearTimeout(t);
+                    t = setTimeout(() => { if (editor._kbIdeaLayer) this.kbPositionIdeaLayer(this.kbIdeaScrollParent(dom), editor._kbIdeaLayer); }, 120);
+                });
+            }
+            layer.innerHTML = '';
+            Array.from(dom.querySelectorAll('h6.kb-nc-card-item')).forEach((h) => {
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = 'kb-idea-btn';
+                btn.title = 'Add as an idea under every criterion';
+                btn.textContent = '💡';
+                // Keeps the editor's own selection/focus from jumping when the
+                // button is pressed (it lives outside the editable content, but
+                // a mousedown so close to it can still move the caret).
+                btn.addEventListener('mousedown', (e) => { e.preventDefault(); e.stopPropagation(); });
+                btn.addEventListener('click', (e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    // Read straight from the line on screen, not the card's saved
+                    // checklist - so it's always exactly what the button sits
+                    // beside, even a word typed a moment ago and not yet pulled in.
+                    const opt = this.addCriteriaIdeaFromChecklistText(h.textContent);
+                    if (opt) {
+                        btn.classList.add('kb-idea-added');
+                        setTimeout(() => { try { btn.classList.remove('kb-idea-added'); } catch (e2) { /* button gone */ } }, 700);
+                    }
+                });
+                btn._kbItemEl = h;
+                layer.appendChild(btn);
+            });
+            this.kbPositionIdeaLayer(sp, layer);
+        },
+
+        // The nearest scrolling ancestor: the layer is positioned against it so
+        // it scrolls along with the items it sits beside, with no scroll
+        // listener needed.
+        kbIdeaScrollParent(el) {
+            let p = el.parentElement;
+            while (p && p !== document.body) {
+                if (/(auto|scroll)/.test(getComputedStyle(p).overflowY)) return p;
+                p = p.parentElement;
+            }
+            return el.parentElement;
+        },
+
+        kbPositionIdeaLayer(sp, layer) {
+            const spRect = sp.getBoundingClientRect();
+            Array.from(layer.children).forEach((btn) => {
+                const h = btn._kbItemEl;
+                if (!h || !h.isConnected) { btn.remove(); return; }
+                const r = h.getBoundingClientRect();
+                const size = btn.offsetWidth || 32;
+                btn.style.left = (r.left - spRect.left + sp.scrollLeft) + 'px';
+                btn.style.top = (r.top - spRect.top + sp.scrollTop + r.height / 2 - size / 2) + 'px';
+            });
         },
 
         kbWireCardNotes(editor) {
@@ -2878,7 +2981,11 @@
             // A click on an item's box ticks it: which column, and which item in it.
             if (dom) dom.addEventListener('mousedown', (e) => {
                 const h = e.target && e.target.closest && e.target.closest('h6.kb-nc-card-item');
-                if (!h || !isCardNote() || e.clientX > h.getBoundingClientRect().left + 40) return;
+                // The tick box sits further right than it used to (room for the
+                // 💡 idea button ahead of it, kbSyncIdeaButtons above) - the click
+                // zone widens to match. The idea button itself lives outside this
+                // element entirely, so clicking it never reaches this listener.
+                if (!h || !isCardNote() || e.clientX > h.getBoundingClientRect().left + 64) return;
                 const all = Array.from(dom.children);
                 let colAt = -1;
                 let itemAt = -1;

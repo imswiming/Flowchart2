@@ -484,6 +484,21 @@ body.kb-dragging-body, body.kb-dragging-body * { cursor: grabbing !important; }
     border: solid #fff; border-width: 0 2px 2px 0; transform: rotate(45deg); pointer-events: none;
 }
 
+/* The idea buttons live in their own layer outside the note editor's content
+   (see kbSyncIdeaButtons) so each can be a real, properly tappable button
+   rather than a click-region on the item itself. */
+.kb-idea-layer { position: absolute; inset: 0; pointer-events: none; z-index: 3; }
+.kb-idea-btn {
+    position: absolute; width: 32px; height: 32px; padding: 0; margin: 0;
+    border: none; border-radius: 50%; background: transparent;
+    color: var(--kb-sub, #8590a2); font-size: 15px; line-height: 32px; text-align: center;
+    cursor: pointer; pointer-events: auto;
+}
+@media (hover: hover) {
+    .kb-idea-btn:hover { background: rgba(255, 196, 0, 0.18); color: #ffc400; }
+}
+.kb-idea-btn:active, .kb-idea-btn.kb-idea-added { background: rgba(38, 171, 51, 0.22); color: #26ab33; }
+
 /* When / who on a card: on hover, or when it's selected. */
 .kb-card-stamp { display: none; font-size: 10.5px; color: var(--kb-sub); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 @media (hover: hover) { .kb-card:hover .kb-card-stamp { display: inline; } }
@@ -711,10 +726,13 @@ body.kb-card-notes .nt-card-check { display: inline-flex !important; }
 .kb-card-note-m { display: none; }
 @media (max-width: 900px) { .kb-card-note-m { display: inline-block; } }
 
-/* A card's checklist item: its heading and tick box stand above the panel, outside it. */
-:is(#notes-editor-wrap, .notes-editor-wrap-el) .ck.ck-content h6.kb-cl-head { display: block !important; box-sizing: border-box; max-width: 640px; margin: 14px 0 4px 14px !important; padding: 0 0 0 33px !important; font-size: 16px !important; font-weight: 400 !important; line-height: 1.45; color: #b3bac6; }
-:is(#notes-editor-wrap, .notes-editor-wrap-el) .ck.ck-content h6.kb-nc-card-item.kb-cl-head::before { left: 0; top: 0.725em; }
-:is(#notes-editor-wrap, .notes-editor-wrap-el) .ck.ck-content h6.kb-nc-card-item.kb-cl-head[data-done="true"]::after { left: 6.5px; top: calc(0.725em - 6px); }
+/* A card's checklist item: its heading and tick box stand above the panel, outside it.
+   The tick box (and its text) sit 40px further right than they used to - room
+   ahead of them for the 💡 idea button, which lives outside the editor entirely
+   (kbSyncIdeaButtons, kanban.js) and is positioned against this same left edge. */
+:is(#notes-editor-wrap, .notes-editor-wrap-el) .ck.ck-content h6.kb-cl-head { display: block !important; box-sizing: border-box; max-width: 640px; margin: 14px 0 4px 14px !important; padding: 0 0 0 73px !important; font-size: 16px !important; font-weight: 400 !important; line-height: 1.45; color: #b3bac6; }
+:is(#notes-editor-wrap, .notes-editor-wrap-el) .ck.ck-content h6.kb-nc-card-item.kb-cl-head::before { left: 40px; top: 0.725em; }
+:is(#notes-editor-wrap, .notes-editor-wrap-el) .ck.ck-content h6.kb-nc-card-item.kb-cl-head[data-done="true"]::after { left: 46.5px; top: calc(0.725em - 6px); }
 :is(#notes-editor-wrap, .notes-editor-wrap-el) .ck.ck-content .kb-cl-head + .kb-cl-first { margin-top: 0 !important; }
 :is(#notes-editor-wrap, .notes-editor-wrap-el) .ck.ck-content .kb-cl-head.note-folded-hidden { display: none !important; }
 

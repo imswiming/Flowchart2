@@ -449,6 +449,26 @@
             try { if (typeof this.syncNotesPanesShowingTab === 'function') this.syncNotesPanesShowingTab('chart', tab.id, html); } catch (e) { /* drawn next time */ }
         },
 
+        // A Kanban card's checklist item, turned into an idea (its 💡 button,
+        // kanban.js): the same thing as an idea typed straight into the global
+        // group, or added from the comparison view - a criteriaOption with no
+        // _homeOnly, so critShowsUnder puts it under every criterion, not just
+        // one. Calling it again with the same text (case/placeholder-insensitive)
+        // doesn't add a second copy - it just hands back the one already there.
+        addCriteriaIdeaFromChecklistText(text) {
+            const name = plainName(text).trim();
+            if (!name || !this.criteria || !this.criteria.length) return null;
+            if (!Array.isArray(this.criteriaOptions)) this.criteriaOptions = [];
+            let opt = this.criteriaOptions.find(o => o && plainName(o.name).trim().toLowerCase() === name.toLowerCase());
+            if (!opt) {
+                opt = { id: uid(), name, color: '#00a67e', _crit: {} };
+                this.criteriaOptions.push(opt);
+                this.renderFlowchart(this.rootData);
+                this.autosave();
+            }
+            return opt;
+        },
+
         // Takes the group's edits, then takes the group out of the tree (it's
         // built again on the next redraw).
         critGlobalDetach() {
