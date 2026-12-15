@@ -98,6 +98,7 @@
         L.push('');
         L.push('Conventions: Pugh scores are ranks, **1 = best**; a lower weighted total is better. Weights multiply a criterion\'s scores (1 = normal, 0 = ignored). "Card-only" criteria belong to this Kanban card; the others are shared (global).');
         L.push('');
+        const GUIDE_AT = L.length; // the layout and reply guide goes here (written at the end)
 
         if (card) {
             const col = this.kbColumn && this.kbColumn(card.column);
@@ -252,12 +253,84 @@
                 { type: 'add_node', parent: 'Exact name of a node', name: 'New child node' }
             ]
         };
-        L.push('## How to reply');
-        L.push('Answer in plain language first. Then, if you suggest changes I can load back into the tool, end with **one** fenced code block whose language is `flowchart-import`, holding JSON like this (use only the action types shown; names must match the export exactly, or use the ids):');
-        L.push('');
-        L.push('```flowchart-import');
-        L.push(JSON.stringify(ex, null, 2));
-        L.push('```');
+        const G = [];
+        const many = cm ? 'this Kanban card' : 'the flowchart\'s own morph matrix';
+        G.push('## How this export is laid out');
+        G.push('');
+        G.push('The sections below, in order:');
+        if (cm) {
+            G.push('1. **Kanban card** - the card I\'m working on: column, labels, description, then its **checklist**. Each checklist item is one design option; the bullets in its notes are the ideas / sub-parts of that option. Every item has an `id`.');
+            G.push('2. **Criteria** - what the options are judged on, with each one\'s weight and `id`. _(card-only)_ marks criteria that belong to this card; the rest are global (shared by every card). Then the ideas listed under each criterion in this card\'s branch of the flowchart.');
+            G.push('3. **Pugh matrix** - a table: one row per criterion, one column per checklist item. Each cell is a rank on that criterion (**1 = best**, ties allowed, – = not scored). The last row is the weighted total (lower is better; "(n/m)" means only n of m criteria are scored).');
+            G.push('4. **Comparison notes** (if any) - notes I wrote while comparing two options on a criterion.');
+            G.push('5. **Morph matrix** - one row per checklist item; the ideas in each row are the bullets from that item\'s notes. **Combinations** pick one idea from several rows to make a full concept.');
+            G.push('6. **This card\'s branch in the flowchart** - an indented outline of the card\'s nodes (its checklist items, their bullets, its Criteria group).');
+            G.push('7. **All flowcharts** - every node of every flowchart I have, as indented outlines, for context.');
+        } else {
+            G.push('1. **Criteria** - what the ideas are judged on (the rows of the morph matrix), with each one\'s weight and `id`, and ideas listed under every criterion.');
+            G.push('2. **Pugh matrix** - a table: one row per criterion, one column per idea (or combination), each with its `id`. Each cell is a rank (**1 = best**, ties allowed, – = not scored). The last row is the weighted total (lower is better).');
+            G.push('3. **Comparison notes** (if any) - notes I wrote while comparing two ideas on a criterion.');
+            G.push('4. **Morph matrix** - one row per criterion with the ideas (text or pictures) in it; **combinations** pick one idea from several rows to make a full concept.');
+            G.push('5. **All flowcharts** - every node of every flowchart I have, as indented outlines.');
+        }
+        G.push('');
+        G.push('Pictures and drawings aren\'t included; the export only says where one is.');
+        G.push('');
+        G.push('## How to reply');
+        G.push('');
+        G.push('Answer in plain language: your analysis, comparisons, risks, missing criteria, ideas and recommendations. Discuss it with me as normal.');
+        G.push('');
+        G.push('### Only if I ask to import changes');
+        G.push('');
+        G.push('**Don\'t write an import block unless I ask for one** (e.g. "give me that as an import", "make it importable", "write the import file"). When I do:');
+        G.push('');
+        G.push(`1. Put the changes in **exactly one** fenced code block whose language tag is \`flowchart-import\`, holding one JSON object (format below). I paste your reply (or load it as a file) into the tool's 📥 Import from AI, tick the changes I want, and they are applied to ${many}.`);
+        G.push('2. If I ask for a file: put the same block (or just the JSON) in a text file such as `flowchart-reply.md` or `flowchart-reply.json`.');
+        G.push('');
+        G.push('### The JSON object');
+        G.push('');
+        G.push('| Field | Value |');
+        G.push('|---|---|');
+        G.push('| `version` | Always `1`. |');
+        G.push(`| \`scope\` | ${cm ? `\`"card"\` (this export is for a Kanban card). |` : '`"flowchart"` (this export is for the flowchart\'s own matrix). |'}`);
+        if (cm) G.push(`| \`card\` | The card id: \`"${cm.card}"\`. |`);
+        G.push('| `summary` | One or two lines on what the changes are for. |');
+        G.push('| `actions` | A list of changes, each an object with a `type` (below). They are applied in order. |');
+        G.push('');
+        G.push('### Action types');
+        G.push('');
+        G.push('Refer to things by their exact name as written in this export, or by their `id` (safer). Unknown types, or names that don\'t match, are skipped and reported - never guessed.');
+        G.push('');
+        G.push('| `type` | Fields | What it does |');
+        G.push('|---|---|---|');
+        if (cm) {
+            G.push('| `add_checklist_item` | `text` (string), `bullets` (optional list of strings) | Adds a checklist item (a new option / morph row), with bullets in its notes. |');
+            G.push('| `add_bullets` | `item` (checklist item text or id), `bullets` (list of strings) | Adds bullets (ideas) to an existing item\'s notes. Duplicates are skipped. |');
+            G.push('| `add_idea` | `text`, `criterion` (optional: name or id; leave out for every criterion) | Adds an idea under the criterion in this card\'s Criteria group. |');
+            G.push('| `add_local_criterion` | `name` | Adds a criterion for this card only. |');
+            G.push('| `add_global_criterion` | `name` | Adds a criterion shared by every card. |');
+            G.push('| `set_score` | `item` (checklist item text or id), `criterion` (name or id), `score` (number, 1 = best; `null` clears) | Sets one Pugh cell. |');
+        } else {
+            G.push('| `add_global_criterion` | `name` | Adds a criterion (a new morph row). |');
+            G.push('| `add_idea` | `criterion` (name or id), `text` | Adds a text idea to that criterion\'s morph row. |');
+            G.push('| `set_score` | `idea` (idea text or id), `criterion` (name or id), `score` (number, 1 = best; `null` clears) | Sets one Pugh cell. |');
+        }
+        G.push('| `set_weight` | `criterion` (name or id), `weight` (number ≥ 0; 1 = normal, 2 = counts double, 0 = ignored) | Sets how much a criterion counts. |');
+        G.push(`| \`add_node\` | \`parent\` (exact name of an existing node${cm ? ' in this card\'s branch' : ''}), \`name\` | Adds a child node in the flowchart. |`);
+        G.push('');
+        G.push('Rules: valid JSON only (double quotes, no comments, no trailing commas); scores are ranks, so give the best option 1, the next 2, and equal options the same number; only include changes you actually recommend.');
+        G.push('');
+        G.push('### Example');
+        G.push('');
+        G.push('```flowchart-import');
+        G.push(JSON.stringify(ex, null, 2));
+        G.push('```');
+        G.push('');
+        G.push('---');
+        G.push('');
+        L.splice(GUIDE_AT, 0, ...G);
+        L.push('## Reminder');
+        L.push('Reply in plain language. Only when I ask to import changes, give one `flowchart-import` block (or file) in the format described in "How to reply" at the top.');
         return L.join('\n');
     };
 
@@ -368,7 +441,17 @@
             foot.append(el('button', { class: 'ib-btn', type: 'button', text: 'Cancel', onclick: close }), apply);
         };
         ta.addEventListener('input', read);
-        box.append(el('div', { class: 'ai-x-note', text: 'Paste the reply; each change it suggests is listed below - untick any you don\'t want.' }), ta, list, foot);
+        // Or load the reply from a file (.md, .txt, .json).
+        const file = el('input', { type: 'file', accept: '.md,.txt,.json,text/*,application/json', style: 'display:none' });
+        file.addEventListener('change', async () => {
+            const f = file.files && file.files[0];
+            if (!f) return;
+            ta.value = await f.text();
+            read();
+        });
+        const openB = el('button', { class: 'ib-btn', type: 'button', text: '📂 Open reply file…', title: 'Load Claude\'s reply from a .md, .txt or .json file' });
+        openB.addEventListener('click', () => file.click());
+        box.append(el('div', { class: 'ai-x-note', text: 'Paste the reply, or open it from a file; each change it suggests is listed below - untick any you don\'t want.' }), el('div', { class: 'ai-x-filebar' }, openB, file), ta, list, foot);
         foot.append(el('button', { class: 'ib-btn', type: 'button', text: 'Close', onclick: close }));
         ta.focus();
     };

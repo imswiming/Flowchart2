@@ -2783,11 +2783,12 @@
             }
             const c = r && (this.criteria || []).find(x => x.id === r.id);
             if (!c) return;
+            const lab = [...document.querySelectorAll('#ib-morph-view .ib-rowlabel')].find(l => l.dataset.crit === c.id);
+            const span = lab && lab.querySelector(':scope > span');
+            if (span) { this.vmEditCritName(span, c.id); return; }
             const n = prompt('Criterion', c.name);
             if (n === null || !n.trim()) return;
-            c.name = n.trim();
-            this.autosave();
-            this.renderMorphView();
+            this.vmRenameCrit(c.id, n);
         },
         // ----- Pugh mode -----
         // One Pugh matrix, under the combinations: every criterion is a
@@ -3339,6 +3340,57 @@
             });
             return b;
         },
+        // Rename a criterion everywhere: the criteria list (every matrix's rows
+        // and Pugh), its nodes in the flowchart and in every card's Criteria
+        // group; a card-only one: its node in that card's group.
+        vmRenameCrit(critId, name) {
+            name = String(name || '').trim();
+            if (!name) return false;
+            if (typeof this.pushUndo === 'function') this.pushUndo();
+            const g = (this.criteria || []).find(c => c.id === critId);
+            if (g) g.name = name;
+            const walk = (n) => {
+                if (!n || typeof n !== 'object') return;
+                if ((g && (n._critId === critId || n._cardCrit === critId)) || n._cardCritL === critId) n.name = name;
+                (n.children || []).forEach(walk);
+                if (n._children) n._children.forEach(walk);
+            };
+            walk(this.rootData);
+            if (g && typeof this.critSpread === 'function') this.critSpread(critId);
+            if (typeof this.critUpdateNotesTab === 'function') { try { this.critUpdateNotesTab(); } catch (e) { /* next time */ } }
+            this.autosave();
+            if (this._ibMode === 'morph') this.renderMorphView();
+            else if (this.rootData) this.renderFlowchart(this.rootData);
+            return true;
+        },
+        // A criterion's name, edited in place (Enter saves, Escape cancels).
+        vmEditCritName(span, critId) {
+            if (span.isContentEditable) return;
+            const was = span.textContent;
+            span.contentEditable = 'true';
+            span.classList.add('ib-lab-edit');
+            span.focus();
+            const r = document.createRange(); r.selectNodeContents(span);
+            const sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(r);
+            let over = false;
+            const done = (save) => {
+                if (over) return;
+                over = true;
+                span.contentEditable = 'false';
+                span.classList.remove('ib-lab-edit');
+                const t = span.textContent.replace(/\s+/g, ' ').trim();
+                if (save && t && t !== was) this.vmRenameCrit(critId, t);
+                else span.textContent = was;
+            };
+            ['pointerdown', 'mousedown', 'click', 'dblclick'].forEach(t => span.addEventListener(t, e => { if (span.isContentEditable) e.stopPropagation(); }));
+            span.addEventListener('keydown', (e) => {
+                e.stopPropagation();
+                if (e.key === 'Enter') { e.preventDefault(); done(true); }
+                else if (e.key === 'Escape') { e.preventDefault(); done(false); }
+            });
+            span.addEventListener('paste', (e) => { e.preventDefault(); document.execCommand('insertText', false, (e.clipboardData.getData('text/plain') || '').replace(/\s+/g, ' ')); });
+            span.addEventListener('blur', () => done(true), { once: true });
+        },
         // Pugh rows (criteria) picked with Shift + click: 🏆 Rank goes through them in turn.
         vmRowSel() {
             if (!this._vmRowSel) this._vmRowSel = new Set();
@@ -3359,6 +3411,12 @@
                 if (rs.has(critId)) rs.delete(critId); else rs.add(critId);
                 this.renderMorphView();
             }, true);
+            // Double-click the name: rename it (everywhere).
+            const span = label.querySelector(':scope > span');
+            if (span) {
+                label.title = `${label.title} · double-click the name to rename it everywhere`;
+                span.addEventListener('dblclick', (e) => { e.stopPropagation(); e.preventDefault(); this.vmEditCritName(span, critId); });
+            }
         },
         // 🏆 Rank: every idea, or only the ticked columns.
         vmRankMenu(e, critId) {
@@ -3751,6 +3809,7 @@
                 const lab = el('div', { class: `ib-rowlabel${r.loose ? ' loose' : ''}${folded ? ' folded' : ''}${isAssump(r.name) ? ' assump' : ''}`, style: `left:${IND}px;top:${y}px;width:${LABEL_W - IND}px;height:${RH}px` }, el('span', { text: r.name || '(no name)', title: r.name || '', class: labelSize(r.name) }), folded ? el('small', { class: 'ib-foldcount', text: `${nIdeas} idea${nIdeas === 1 ? '' : 's'} folded` }) : null);
                 if (i === 0 && !IND) lab.classList.add('first');
                 if (i === rows.length - 1 && !IND) lab.classList.add('last');
+                if (!cm && !r.loose && !r.sub) lab.dataset.crit = r.id;
                 // Fold / unfold the row (a thin strip, its ideas hidden).
                 const foldB = el('button', { class: 'ib-btn ib-rowadd', type: 'button', text: folded ? '▾ Unfold' : '▴ Fold', title: folded ? `Show "${r.name}" again` : `Fold "${r.name}" to a thin strip (its ideas hidden)` });
                 foldB.addEventListener('click', (e) => { e.stopPropagation(); this.vmToggleRowFold(r.id); });
@@ -3779,7 +3838,13 @@
                     band.classList.add('sub');
                     lab.classList.add('sub');
                 }
-                if (folded) { tools.append(foldB); lab.append(tools); } else if (!r.loose) { tools.append(...[foldB, add, go, cm ? null : brd, crit, out].filter(Boolean)); lab.append(tools); } else {
+                // A criterion row: ✎ renames it (everywhere).
+                let renC = null;
+                if (!cm && !r.loose && !r.sub) {
+                    renC = el('button', { class: 'ib-btn ib-rowadd', type: 'button', text: '✎ Rename', title: `Rename "${r.name}" everywhere (or double-click its name)` });
+                    renC.addEventListener('click', (e) => { e.stopPropagation(); const sp = lab.querySelector(':scope > span'); if (sp) this.vmEditCritName(sp, r.id); });
+                }
+                if (folded) { tools.append(foldB); lab.append(tools); } else if (!r.loose) { tools.append(...[foldB, renC, add, go, cm ? null : brd, crit, out].filter(Boolean)); lab.append(tools); } else {
                     const ren = el('button', { class: 'ib-btn ib-rowadd', type: 'button', text: '✎ Rename', title: 'Give this row another name' });
                     ren.addEventListener('click', (e) => { e.stopPropagation(); this.vmRenameLoose(); });
                     tools.append(foldB, ren);

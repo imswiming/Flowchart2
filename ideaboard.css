@@ -434,3 +434,4 @@ body.ib-ranking #reflection-panel { display: none !important; }
 .ib-rowlabel > span.ib-lab-m { font-size: 0.82em; }
 .ib-rowlabel > span.ib-lab-l { font-size: 0.7em; -webkit-line-clamp: 5; }
 .ib-rowlabel > span.ib-lab-xl { font-size: 0.6em; -webkit-line-clamp: 6; }
+.ib-rowlabel > span.ib-lab-edit { display: block; -webkit-line-clamp: unset; overflow: visible; outline: 2px solid var(--ib-sel); outline-offset: 2px; border-radius: 4px; cursor: text; background: var(--ib-surface); }
