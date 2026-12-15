@@ -171,6 +171,21 @@
             }
         }
         L.push('');
+        // Notes written while comparing two options on a criterion.
+        const cn = this.vmorph && this.vmorph.cmpNotes;
+        if (cn && Object.keys(cn).length) {
+            const nm = (id) => {
+                if (cm) { const r = this.vmCardRows(cm).find(x => x.item.id === id); return r ? clean(r.item.text) : '(gone)'; }
+                const o = this.vmorph.items.find(x => x.id === id) || (this.vmorph.combos || []).find(x => x.id === id);
+                return o ? clean(o.name || o.text) || (o.type === 'note' ? 'Text' : 'Picture') : '(gone)';
+            };
+            L.push('### Comparison notes (written while ranking two options on a criterion)');
+            Object.keys(cn).forEach((cid) => {
+                const c = crits.find(x => x.id === cid);
+                Object.keys(cn[cid]).forEach((k) => { const [a, b] = k.split('|'); L.push(`- **${c ? clean(c.name) : 'Criterion'}** - ${nm(a)} vs ${nm(b)}: ${clean(cn[cid][k])}`); });
+            });
+            L.push('');
+        }
 
         // Morph matrix.
         if (vm && typeof this.vmRows === 'function') {

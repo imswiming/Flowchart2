@@ -83,6 +83,8 @@
     // the title; over the ideas, at the top (so it steps up where they start).
     // Its shadow is left on the sides and bottom.
     // An assumption (its name starts "Assumption: ") is pink, as in the flowchart.
+    // A long criterion name gets smaller type (and is cut off with … if it's still too long).
+    const labelSize = (t) => { const n = (t || '').length; return n > 90 ? 'ib-lab-xl' : n > 55 ? 'ib-lab-l' : n > 32 ? 'ib-lab-m' : ''; };
     const isAssump = name => /^(?:[^\p{L}\p{N}]+\s*)?Assumption: /u.test(String(name || ''));
     // Edit a number in place: the chip becomes a small box you type into.
     // Enter / leaving it saves (empty: done(null)), Escape cancels.
@@ -732,6 +734,11 @@
             // A Kanban card's matrix: its checklist items are the rows (vmCardRows).
             if (typeof raw.card === 'string' && raw.card) own.card = raw.card;
             // A card matrix's Pugh columns (checklist items) folded away.
+            if (raw.cmpNotes && typeof raw.cmpNotes === 'object') {
+                const cn = {};
+                Object.keys(raw.cmpNotes).forEach((c) => { const n = raw.cmpNotes[c]; if (n && typeof n === 'object') { const k = {}; Object.keys(n).forEach((p) => { if (typeof n[p] === 'string' && n[p].trim()) k[p] = n[p]; }); if (Object.keys(k).length) cn[c] = k; } });
+                if (Object.keys(cn).length) own.cmpNotes = cn;
+            }
             if (Array.isArray(raw.foldItems)) { const f = raw.foldItems.filter(r => typeof r === 'string'); if (f.length) own.foldItems = f; }
             // Rows folded to a thin strip.
             if (Array.isArray(raw.foldRows)) { const f = raw.foldRows.filter(r => typeof r === 'string'); if (f.length) own.foldRows = f; }
@@ -3093,8 +3100,9 @@
                 const rank = button(el('button', { class: 'ib-btn ib-rowadd ib-pugh-rank ib-ui', type: 'button', text: '🏆 Rank', title: `Compare the checklist items two at a time on "${c.name}"` }));
                 rank.addEventListener('click', (e) => { e.stopPropagation(); this.vmRankMenu(e, c.id); });
                 if (items.length < 2) { rank.disabled = true; rank.title = 'Needs at least two checklist items'; }
-                const label = box(`ib-rowlabel${c.local ? ' ib-pugh-local' : ''}${isAssump(c.name) ? ' assump' : ''}`, 0, y, LABEL_W, PUGH_ROW, el('span', { text: c.name || '(no name)' }), el('div', { class: 'ib-pugh-tools' }, rank));
+                const label = box(`ib-rowlabel${c.local ? ' ib-pugh-local' : ''}${isAssump(c.name) ? ' assump' : ''}`, 0, y, LABEL_W, PUGH_ROW, el('span', { text: c.name || '(no name)', title: c.name || '', class: labelSize(c.name) }), el('div', { class: 'ib-pugh-tools' }, rank));
                 if (c.local) label.title = 'This card\'s own criterion';
+                this.vmRowSelHook(label, c.id);
                 frame.append(label);
                 frame.append(box('ib-pugh-wtcell', LABEL_W, y, PUGH_WT, PUGH_ROW, weigh));
                 items.forEach((it, k) => {
@@ -3107,7 +3115,8 @@
                             this.vmCardSetScore(m, it.id, c.id, v ? +v.replace(',', '.') : null);
                         });
                     });
-                    frame.append(box(`ib-pugh-cell${sel.has(it.id) ? ' ib-pugh-selcol' : ''}`, IX + k * PUGH_COL, y, PUGH_COL, PUGH_ROW, chip, wt !== 1 && s !== null ? el('small', { text: `×${wt} = ${Math.round(s * wt * 100) / 100}` }) : null));
+                    const nameOf = id => ((this.vmCardRows(m).find(r => r.item.id === id) || {}).item || {}).text || '(gone)';
+                    frame.append(box(`ib-pugh-cell${sel.has(it.id) ? ' ib-pugh-selcol' : ''}`, IX + k * PUGH_COL, y, PUGH_COL, PUGH_ROW, chip, wt !== 1 && s !== null ? el('small', { text: `×${wt} = ${Math.round(s * wt * 100) / 100}` }) : null, this.vmCmpBadge(c.id, it.id, nameOf)));
                 });
             });
             // Folded columns: thin strips, a click brings one back.
@@ -3227,7 +3236,9 @@
                     });
                 });
                 frame.append(box('ib-row', 0, y, TW, PUGH_ROW));
-                frame.append(box(`ib-rowlabel${isAssump(c.name) ? ' assump' : ''}`, 0, y, LABEL_W, PUGH_ROW, el('span', { text: c.name || '(no name)' }), el('div', { class: 'ib-pugh-tools' }, rank, addCrit)));
+                const label = box(`ib-rowlabel${isAssump(c.name) ? ' assump' : ''}`, 0, y, LABEL_W, PUGH_ROW, el('span', { text: c.name || '(no name)', title: c.name || '', class: labelSize(c.name) }), el('div', { class: 'ib-pugh-tools' }, rank, addCrit));
+                this.vmRowSelHook(label, c.id);
+                frame.append(label);
                 frame.append(box('ib-pugh-wtcell', LABEL_W, y, PUGH_WT, PUGH_ROW, weigh));
                 ideas.forEach((it, k) => {
                     const x = IX + k * PUGH_COL;
@@ -3241,7 +3252,8 @@
                         });
                     });
                     const own = home[k].has(c.id);
-                    const cell = box(`ib-pugh-cell${own ? ' own' : ''}${this.vmRankSel().has(it.id) ? ' ib-pugh-selcol' : ''}`, x, y, PUGH_COL, PUGH_ROW, chip, wt !== 1 && s !== null ? el('small', { text: `×${wt} = ${Math.round(s * wt * 100) / 100}` }) : null);
+                    const nameOf = (id) => { const o = this.vmorph.items.find(x => x.id === id) || (this.vmorph.combos || []).find(x => x.id === id); return o ? (o.name || o.text || (o.type === 'note' ? 'Text' : 'Picture')) : '(gone)'; };
+                    const cell = box(`ib-pugh-cell${own ? ' own' : ''}${this.vmRankSel().has(it.id) ? ' ib-pugh-selcol' : ''}`, x, y, PUGH_COL, PUGH_ROW, chip, wt !== 1 && s !== null ? el('small', { text: `×${wt} = ${Math.round(s * wt * 100) / 100}` }) : null, this.vmCmpBadge(c.id, it.id, nameOf));
                     if (own) cell.title = `This idea comes from "${c.name}"`;
                     frame.append(overCol(cell, k));
                 });
@@ -3278,6 +3290,76 @@
             [...this._vmRankSel].forEach((id) => { if (!live.has(id)) this._vmRankSel.delete(id); });
             return this._vmRankSel;
         },
+        // Notes on one comparison (two ideas / checklist items on a criterion),
+        // kept with the matrix: cmpNotes[critId]["a|b"] (ids sorted).
+        vmCmpKey(a, b) { return [a, b].sort().join('|'); },
+        vmCmpNote(critId, a, b) {
+            const n = this.vmorph && this.vmorph.cmpNotes && this.vmorph.cmpNotes[critId];
+            return (n && n[this.vmCmpKey(a, b)]) || '';
+        },
+        vmSetCmpNote(critId, a, b, text) {
+            const vm = this.vmorph;
+            if (!vm || !a || !b) return;
+            const all = vm.cmpNotes || (vm.cmpNotes = {});
+            const n = all[critId] || (all[critId] = {});
+            if (text.trim()) n[this.vmCmpKey(a, b)] = text; else delete n[this.vmCmpKey(a, b)];
+            if (!Object.keys(n).length) delete all[critId];
+            if (!Object.keys(all).length) delete vm.cmpNotes;
+            clearTimeout(this._vmNoteSave);
+            this._vmNoteSave = setTimeout(() => this.autosave(), 400);
+        },
+        // An item's notes on a criterion: [{ other: id, text }].
+        vmCmpNotesFor(critId, id) {
+            const n = this.vmorph && this.vmorph.cmpNotes && this.vmorph.cmpNotes[critId];
+            if (!n) return [];
+            return Object.keys(n).filter(k => k.split('|').includes(id)).map(k => ({ other: k.split('|').find(x => x !== id) || id, text: n[k] }));
+        },
+        // 💬 on a Pugh cell: the comparison notes there.
+        vmCmpBadge(critId, id, nameOf) {
+            const list = this.vmCmpNotesFor(critId, id);
+            if (!list.length) return null;
+            const b = el('button', { class: 'ib-cmp-badge ib-ui', type: 'button', text: `💬${list.length > 1 ? list.length : ''}`, title: list.map(x => `vs ${nameOf(x.other)}: ${x.text}`).join('\n') });
+            ['pointerdown', 'dblclick'].forEach(t => b.addEventListener(t, e => e.stopPropagation()));
+            b.addEventListener('click', (e) => {
+                e.stopPropagation();
+                document.querySelectorAll('.ib-menu').forEach(m => m.remove());
+                const pop = el('div', { class: 'ib-menu ib-cmp-pop' }, el('b', { text: `Comparison notes on "${nameOf(id)}"` }));
+                list.forEach((x) => {
+                    const ta = el('textarea', { rows: '2' });
+                    ta.value = x.text;
+                    ta.addEventListener('input', () => this.vmSetCmpNote(critId, id, x.other, ta.value));
+                    ta.addEventListener('keydown', ev => ev.stopPropagation());
+                    pop.append(el('div', { class: 'ib-cmp-row' }, el('small', { text: `vs ${nameOf(x.other)}` }), ta));
+                });
+                document.body.append(pop);
+                pop.style.left = `${Math.max(8, Math.min(e.clientX, window.innerWidth - pop.offsetWidth - 8))}px`;
+                pop.style.top = `${Math.max(8, Math.min(e.clientY, window.innerHeight - pop.offsetHeight - 8))}px`;
+                const away = (ev) => { if (!pop.contains(ev.target)) { pop.remove(); document.removeEventListener('pointerdown', away, true); this.renderMorphView(); } };
+                setTimeout(() => document.addEventListener('pointerdown', away, true), 0);
+            });
+            return b;
+        },
+        // Pugh rows (criteria) picked with Shift + click: 🏆 Rank goes through them in turn.
+        vmRowSel() {
+            if (!this._vmRowSel) this._vmRowSel = new Set();
+            const cm = this.vmCardMode();
+            const live = new Set((cm ? this.vmCardCrits(cm) : this.vmCrits()).map(c => c.id));
+            [...this._vmRowSel].forEach((id) => { if (!live.has(id)) this._vmRowSel.delete(id); });
+            return this._vmRowSel;
+        },
+        // A Pugh row's label: Shift + click picks it (or leaves it out again).
+        vmRowSelHook(label, critId) {
+            const rs = this.vmRowSel();
+            if (rs.has(critId)) label.classList.add('ib-pugh-rowsel');
+            label.title = `${label.title ? `${label.title} · ` : ''}Shift + click: select this criterion (🏆 Rank then goes through the selected ones in turn)`;
+            label.addEventListener('pointerdown', (e) => { if (e.shiftKey) { e.stopPropagation(); e.preventDefault(); } }, true);
+            label.addEventListener('click', (e) => {
+                if (!e.shiftKey) return;
+                e.stopPropagation();
+                if (rs.has(critId)) rs.delete(critId); else rs.add(critId);
+                this.renderMorphView();
+            }, true);
+        },
         // 🏆 Rank: every idea, or only the ticked columns.
         vmRankMenu(e, critId) {
             document.querySelectorAll('.ib-menu').forEach(m => m.remove());
@@ -3292,16 +3374,24 @@
                 if (off) b.disabled = true; else b.addEventListener('click', () => { close(); fn(); });
                 menu.append(b);
             };
-            item(`🏆 Rank all (${n})`, () => this.vmRankOpen(critId), n < 2);
-            item(`☑ Rank selection (${sel.size})`, () => this.vmRankOpen(critId, new Set(sel)), sel.size < 2, sel.size < 2 ? 'Click at least two columns (the items or ideas at the top) first' : 'Only the selected columns; the others keep their scores');
-            if (sel.size) item('Clear selection', () => { sel.clear(); this.renderMorphView(); });
+            // Selected rows: each of them in turn (this one first), in the matrix's order.
+            const rs = this.vmRowSel();
+            const order = (cm ? this.vmCardCrits(cm) : this.vmCrits()).map(c => c.id);
+            const queue = rs.size ? [critId, ...order.filter(id => rs.has(id) && id !== critId)] : [critId];
+            const on = queue.length > 1 ? ` on ${queue.length} criteria in turn` : '';
+            item(`🏆 Rank all (${n})${on}`, () => this.vmRankOpen(queue[0], undefined, queue.slice(1)), n < 2);
+            item(`☑ Rank selection (${sel.size})${on}`, () => this.vmRankOpen(queue[0], new Set(sel), queue.slice(1)), sel.size < 2, sel.size < 2 ? 'Click at least two columns (the items or ideas at the top) first' : 'Only the selected columns; the others keep their scores');
+            if (sel.size) item('Clear column selection', () => { sel.clear(); this.renderMorphView(); });
+            if (rs.size) item(`Clear row selection (${rs.size})`, () => { rs.clear(); this.renderMorphView(); });
             document.body.append(menu);
             menu.style.left = `${Math.min(e.clientX, window.innerWidth - menu.offsetWidth - 8)}px`;
             menu.style.top = `${Math.min(e.clientY, window.innerHeight - menu.offsetHeight - 8)}px`;
             setTimeout(() => document.addEventListener('pointerdown', away, true), 0);
         },
         // only: a Set of idea ids - rank just those (the rest keep their scores).
-        vmRankOpen(critId, only) {
+        // queue: criteria to rank next, one after another.
+        vmRankOpen(critId, only, queue) {
+            queue = (queue || []).filter(id => id !== critId);
             // A card's matrix: its checklist items are what's ranked, on its
             // criteria (global and its own), scores in cardScores.
             const cm = this.vmCardMode();
@@ -3361,7 +3451,12 @@
                 if (st.s.finished || current()) return;
                 resolve(st);
                 this.advanceRankTaskStack(st.s);
-                if (st.s.finished) save();
+                if (st.s.finished) {
+                    save();
+                    // Selected rows: straight on to the next one.
+                    const nx = queue.find(id => critsNow().some(c => c.id === id));
+                    if (nx) setTimeout(() => { if (this._vmRank && this._vmRank.critId === critId) this.vmRankOpen(nx, only, queue.slice(queue.indexOf(nx) + 1)); }, 700);
+                }
             };
             const answer = (a) => {
                 const id = current();
@@ -3377,6 +3472,8 @@
             const where = (e) => { active = dock.contains(e.target); dock.classList.toggle('active', active); if (active && this.nodeBeingEdited && typeof this.hideNodeEditPopup === 'function') setTimeout(() => { if (this.nodeBeingEdited) this.hideNodeEditPopup(true); }, 0); };
             const key = (e) => {
                 if (!active || e.ctrlKey || e.metaKey || e.altKey) return;
+                // Typing a comparison note.
+                if (e.target && e.target.closest && e.target.closest('.ib-rank-note')) { if (e.key === 'Escape') e.target.blur(); e.stopImmediatePropagation(); return; }
                 const k = e.key;
                 if (k === 'Tab' || k === 'Enter' || k === ' ') { e.stopImmediatePropagation(); return; }
                 e.preventDefault();
@@ -3444,13 +3541,19 @@
                 sig = signOf();
                 dock.textContent = '';
                 const done = st.s.finished;
-                dock.append(el('div', { class: 'ib-modal-head' }, el('b', { text: `Rank on "${crit.name}"` }), B('✕', done ? 'Back to the matrix' : 'Back to the matrix without saving (Esc)', close)));
+                dock.append(el('div', { class: 'ib-modal-head' }, el('b', { text: `Rank on "${crit.name}"${queue.length ? ` · ${queue.length} more after this` : ''}` }), B('✕', done ? 'Back to the matrix' : 'Back to the matrix without saving (Esc)', close)));
                 const cur = current();
                 if (!done) {
                     const side = (title, id, cls) => el('div', { class: `ib-rank-card ${cls}` }, el('div', { class: 'ib-rank-cap', text: title }), this.vmThumb(byId.get(id)));
                     dock.append(el('div', { class: 'ib-rank-cards' }, side('Baseline', st.s.baselineId, 'base'), side('Compared with it', cur, 'cmp')));
                     dock.append(el('div', { class: 'ib-rank-q', text: `On "${crit.name}", the right one is…` }));
-                    dock.append(el('div', { class: 'ib-rank-btns' }, B('− Worse', 'Left arrow', () => answer('-')), B('S Same', 'Down arrow', () => answer('S')), B('+ Better', 'Right arrow', () => answer('+'))));
+                    dock.append(el('div', { class: 'ib-rank-btns' }, B('− Worse', 'Left arrow', () => answer('-'), 'ib-rank-worse'), B('S Same', 'Down arrow', () => answer('S')), B('+ Better', 'Right arrow', () => answer('+'), 'ib-rank-better')));
+                    // Notes on this comparison (kept with the matrix; 💬 on the Pugh cells).
+                    const ta = el('textarea', { class: 'ib-rank-note', rows: '2', placeholder: 'Notes on this comparison (why one is better or worse)…' });
+                    ta.value = this.vmCmpNote(critId, st.s.baselineId, cur);
+                    ta.addEventListener('input', () => this.vmSetCmpNote(critId, st.s.baselineId, cur, ta.value));
+                    ['pointerdown', 'wheel'].forEach(t => ta.addEventListener(t, e => e.stopPropagation()));
+                    dock.append(ta);
                 }
                 if (late.length) {
                     dock.append(el('div', { class: 'ib-rank-late' }, el('span', { text: `${late.length} new idea${late.length === 1 ? ' is' : 's are'} not in this ranking.` }), B('Start again with all', 'Rank every idea from the start', () => { late = []; start(); draw(); })));
@@ -3462,8 +3565,9 @@
                 dock.append(el('div', { class: 'ib-rank-cap', text: done ? 'Final order, best on the left (saved)' : 'Order so far, best on the left' }), strip);
                 const foot = el('div', { class: 'ib-modal-foot' }, B('🎯 Centre', 'Bring the nodes back into view', () => this.vmRankFocus(critId)), el('span', { class: 'ib-grow' }));
                 if (done) {
-                    const next = critsNow().find(c => c.id !== critId && pool().some(it => scoreOf(it, c.id) === null));
-                    if (next) foot.append(B(`Next: ${next.name}`, only ? 'Rank the same selection on the next criterion' : 'Rank on the next criterion', () => this.vmRankOpen(next.id, only), 'ib-primary'));
+                    const qn = queue.map(id => critsNow().find(c => c.id === id)).find(Boolean);
+                    const next = qn || critsNow().find(c => c.id !== critId && pool().some(it => scoreOf(it, c.id) === null));
+                    if (next) foot.append(B(`Next: ${next.name}`, only ? 'Rank the same selection on the next criterion' : 'Rank on the next criterion', () => this.vmRankOpen(next.id, only, qn ? queue.slice(queue.indexOf(next.id) + 1) : []), 'ib-primary'));
                     foot.append(B('Done', 'Back to the matrix', close, next ? '' : 'ib-primary'));
                 } else {
                     const u = B('↶ Back', 'Back one answer (Backspace)', undo);
@@ -3644,7 +3748,7 @@
                 layer.append(band);
                 const IND = r.sub ? 36 : 0; // a sub-row starts further in, under its criterion
                 const nIdeas = folded ? (vm ? vm.items.filter(it => !it.combo && this.vmRowIndex(it) === i).length : 0) : 0;
-                const lab = el('div', { class: `ib-rowlabel${r.loose ? ' loose' : ''}${folded ? ' folded' : ''}${isAssump(r.name) ? ' assump' : ''}`, style: `left:${IND}px;top:${y}px;width:${LABEL_W - IND}px;height:${RH}px` }, el('span', { text: r.name || '(no name)' }), folded ? el('small', { class: 'ib-foldcount', text: `${nIdeas} idea${nIdeas === 1 ? '' : 's'} folded` }) : null);
+                const lab = el('div', { class: `ib-rowlabel${r.loose ? ' loose' : ''}${folded ? ' folded' : ''}${isAssump(r.name) ? ' assump' : ''}`, style: `left:${IND}px;top:${y}px;width:${LABEL_W - IND}px;height:${RH}px` }, el('span', { text: r.name || '(no name)', title: r.name || '', class: labelSize(r.name) }), folded ? el('small', { class: 'ib-foldcount', text: `${nIdeas} idea${nIdeas === 1 ? '' : 's'} folded` }) : null);
                 if (i === 0 && !IND) lab.classList.add('first');
                 if (i === rows.length - 1 && !IND) lab.classList.add('last');
                 // Fold / unfold the row (a thin strip, its ideas hidden).
