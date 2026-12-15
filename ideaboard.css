@@ -478,7 +478,14 @@ body.ib-ranking #reflection-panel { display: none !important; }
 .ib-rank-colhl .ib-rank-coltag { position: absolute; top: -12px; left: 50%; transform: translateX(-50%); }
 .ib-rank-colhl.base .ib-rank-coltag, .ib-rank-tree.base .ib-rank-coltag { background: #6b7a8f; }
 .ib-rank-colhl.cmp .ib-rank-coltag, .ib-rank-tree.cmp .ib-rank-coltag { background: #d98a1c; }
-.ib-rank-trees { position: absolute; display: flex; gap: 24px; align-items: flex-start; }
+.ib-rank-trees { position: absolute; display: flex; flex-direction: column; gap: 14px; align-items: flex-start; }
+.ib-rank-treerow { display: flex; gap: 12px; align-items: flex-start; }
+.ib-rank-treeline { display: flex; flex-wrap: nowrap; align-items: center; gap: 10px; white-space: nowrap; }
+.ib-rank-treeline .ib-btn { font-size: 17px; padding: 8px 14px; }
+.ib-rank-treeline .ib-rank-is { font-size: 18px; font-weight: 600; color: var(--ib-sub); }
+.ib-rank-treeline .ib-rank-worse { background: #d64545; border-color: #d64545; color: #fff; }
+.ib-rank-treeline .ib-rank-better { background: #2e9b57; border-color: #2e9b57; color: #fff; }
+.ib-rank-treeline .ib-rank-wrtname { font-size: 18px; }
 .ib-rank-tree { width: 380px; max-height: 900px; overflow: auto; box-sizing: border-box; padding: 14px 16px; border: 3px solid; border-radius: 12px; background: var(--ib-surface, #fff); color: var(--ib-text); font-size: 15px; }
 .ib-rank-tree.base { border-color: #6b7a8f; }
 .ib-rank-tree.cmp { border-color: #d98a1c; }
@@ -505,7 +512,7 @@ body.ib-ranking #reflection-panel { display: none !important; }
 .ib-rank-q .ib-rank-cmpname { color: #d98a1c; }
 .ib-rank-q.ib-rank-than { padding: 8px 14px 4px; }
 .ib-rank-q .ib-rank-basename { color: var(--ib-text); }
-.ib-rank-treemid { display: flex; flex-direction: column; align-items: stretch; justify-content: center; gap: 10px; align-self: center; min-width: 140px; }
+.ib-rank-treemid { display: flex; flex-direction: column; align-items: stretch; justify-content: center; gap: 10px; align-self: center; width: 150px; }
 .ib-rank-treemid .ib-btn { font-size: 17px; padding: 10px 14px; }
 .ib-rank-treemid .ib-rank-is { text-align: center; font-size: 18px; font-weight: 600; color: var(--ib-sub); }
 .ib-rank-treemid .ib-rank-worse { background: #d64545; border-color: #d64545; color: #fff; }
@@ -514,5 +521,5 @@ body.ib-ranking #reflection-panel { display: none !important; }
 .ib-rank-wrtname { display: inline-block; padding: 1px 8px; border-radius: 8px; background: #ffcc00; color: #2b2200; }
 .ib-rank-wrtname.local { background: #0c66e4; color: #fff; }
 .ib-rank-q .ib-rank-basename { color: #6b7a8f; }
-.ib-rank-wrtbox { display: flex; flex-direction: column; gap: 6px; align-self: center; max-width: 260px; font-size: 18px; color: var(--ib-sub); }
-.ib-rank-wrtbox b { font-size: 22px; }
+.ib-rank-wrtbox { display: flex; flex-direction: column; align-items: center; gap: 6px; margin-top: 18px; text-align: center; font-size: 16px; color: var(--ib-sub); }
+.ib-rank-wrtbox b { font-size: 18px; line-height: 1.25; }
