@@ -342,7 +342,7 @@ body.ib-ranking #reflection-panel { display: none !important; }
 /* Pugh: the weights' column, between the criteria and the ideas */
 .ib-pugh-wthead, .ib-pugh-wtcell { position: absolute; box-sizing: border-box; display: flex; align-items: center; justify-content: center; }
 .ib-pugh-wthead { align-items: flex-end; padding-bottom: 14px; font-size: 15px; font-weight: 600; color: var(--ib-sub); }
-.ib-pugh-wtcell { border-right: 2px solid var(--ib-line); background: var(--ib-surface-2); }
+.ib-pugh-wtcell { border-right: 2px solid var(--ib-line); background: color-mix(in srgb, var(--ib-surface-2) 40%, var(--ib-surface)); }
 .ib-pugh-wt { min-width: 52px; height: 40px; padding: 0 8px; border: 1px solid var(--ib-line); border-radius: 8px; background: var(--ib-surface); color: var(--ib-text); font: inherit; font-size: 20px; font-weight: 600; cursor: pointer; }
 .ib-pugh-wt:hover { border-color: var(--ib-sel); color: var(--ib-sel); }
 .ib-pugh-wt.ib-on { background: var(--ib-text); color: var(--ib-surface); }
@@ -351,8 +351,8 @@ body.ib-ranking #reflection-panel { display: none !important; }
 .ib-pugh .ib-rowlabel:hover .ib-pugh-rank, .ib-pugh-rank:focus-visible { opacity: 1; }
 @media (hover: none) { .ib-pugh-rank { opacity: 1; } }
 /* An idea in the middle of its column (its fold button over the top) */
-.ib-pugh-fold.col { justify-content: center; padding: 44px 14px 14px; }
-.ib-pugh-fold.col > .ib-btn { position: absolute; top: 6px; left: 50%; transform: translateX(-50%); }
+.ib-pugh-fold.col { justify-content: center; padding: 14px; }
+.ib-pugh-fold.col > .ib-btn { position: absolute; top: 20px; left: 50%; transform: translateX(-50%); z-index: 1; }
 .ib-pugh-fold.col > .ib-th { flex: none; height: 100%; }
 
 /* The morph matrices as tabs along the top of the matrix, its title row (vmCanvasTabs).

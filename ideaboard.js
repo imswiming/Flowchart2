@@ -114,11 +114,16 @@
         inp.select();
     };
     // Every corner rounded, the inside one of the step too.
-    const pughCrop = (n, ix, w, h) => {
+    // The bottom: the columns end with the last criterion (yb); only the labels'
+    // part (lx wide) goes on down, round the ＋ criterion button.
+    const pughCrop = (n, ix, w, h, yb, lx) => {
         const t = PUGH_HEAD - 60;
         const R = 12;
         const m = 24;
-        n.style.clipPath = `path('M ${-m} ${h + m} L ${-m} ${t + R} L 0 ${t + R} A ${R} ${R} 0 0 1 ${R} ${t} L ${ix - R} ${t} A ${R} ${R} 0 0 0 ${ix} ${t - R} L ${ix} ${R} A ${R} ${R} 0 0 1 ${ix + R} 0 L ${w - R} 0 A ${R} ${R} 0 0 1 ${w} ${R} L ${w + m} ${R} L ${w + m} ${h + m} Z')`;
+        const bottom = yb !== undefined && yb + R < h
+            ? `L ${w} ${yb - R} A ${R} ${R} 0 0 1 ${w - R} ${yb} L ${lx + R} ${yb} A ${R} ${R} 0 0 0 ${lx} ${yb + R} L ${lx} ${h - R} A ${R} ${R} 0 0 1 ${lx - R} ${h} L ${R} ${h} A ${R} ${R} 0 0 1 0 ${h - R} L 0 ${t + R}`
+            : `L ${w + m} ${R} L ${w + m} ${h + m} L ${-m} ${h + m} L ${-m} ${t + R} L 0 ${t + R}`;
+        n.style.clipPath = `path('M 0 ${t + R} A ${R} ${R} 0 0 1 ${R} ${t} L ${ix - R} ${t} A ${R} ${R} 0 0 0 ${ix} ${t - R} L ${ix} ${R} A ${R} ${R} 0 0 1 ${ix + R} 0 L ${w - R} 0 A ${R} ${R} 0 0 1 ${w} ${R} ${bottom} Z')`;
         return n;
     };
     const PUGH_WT = 76;    // the weights' column, between the criteria and the ideas
@@ -3119,7 +3124,7 @@
             const frame = box('ib-pugh', X, Y, W, H);
             const TW = W - PUGH_ADD;
             const IX = LABEL_W + PUGH_WT;
-            frame.append(pughCrop(box('ib-frame ib-pugh-table', 0, 0, W, H), LABEL_W + PUGH_WT, W, H));
+            frame.append(pughCrop(box('ib-frame ib-pugh-table', 0, 0, W, H), LABEL_W + PUGH_WT, W, H, PUGH_HEAD + crits.length * PUGH_ROW, LABEL_W));
             frame.append(box('ib-pugh-headline', 0, PUGH_HEAD - 1, W, 2));
             const head = box('ib-pugh-head', 0, 0, W, PUGH_HEAD);
             head.append(el('div', { class: 'ib-pugh-title', style: `left:0;top:0;width:${LABEL_W}px;height:${PUGH_HEAD}px`, text: 'Pugh matrix' }));
@@ -3226,7 +3231,7 @@
             // The ideas' columns start after the criteria and their weights.
             const IX = LABEL_W + PUGH_WT;
             // One box round the ideas' row and the table, with the title in its corner.
-            frame.append(pughCrop(box('ib-frame ib-pugh-table', 0, 0, W, H), LABEL_W + PUGH_WT, W, H));
+            frame.append(pughCrop(box('ib-frame ib-pugh-table', 0, 0, W, H), LABEL_W + PUGH_WT, W, H, PUGH_HEAD + crits.length * PUGH_ROW, LABEL_W));
             frame.append(box('ib-pugh-headline', 0, PUGH_HEAD - 1, W, 2));
             // The ideas at the top, with their fold buttons (each while the mouse is over its column).
             const foldBtns = [];

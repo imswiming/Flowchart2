@@ -4179,3 +4179,8 @@ body.node-editing #flowchart .fold-arrow-btn { display: none !important; }
 
 /* Notes tab bar: tool tabs above, the plain notes (global / this flowchart's) below. */
 .notes-tab-divider { flex: 0 0 100%; height: 0; border-top: 1px solid var(--border); margin: 2px 0; }
+
+/* The notes panel's buttons wrap to the panel's width at any window size. */
+#notes-panel-header-row { min-width: 0; max-width: 100%; }
+#notes-panel-header-row .notes-toolbar-row { min-width: 0; max-width: 100%; }
+#notes-top-menu { min-width: 0; max-width: 100%; }
