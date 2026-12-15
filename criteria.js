@@ -434,18 +434,20 @@
             const t = this.getActiveNotesTarget && this.getActiveNotesTarget();
             if (t && t.tabId === tab.id && t.editor && t.editor.ui.focusTracker.isFocused) return;
             const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-            const live = arr => (Array.isArray(arr) ? arr : []).filter(x => x && (!this.isPlaceholderNodeData(x) && plainName(x.name).trim() || x._nodePhotoUrl));
+            // (An unnamed new node - "New Node" - isn't listed.)
+            const fresh = x => /^new node$/i.test(plainName(x && x.name).trim());
+            const live = arr => (Array.isArray(arr) ? arr : []).filter(x => x && !fresh(x) && (!this.isPlaceholderNodeData(x) && plainName(x.name).trim() || x._nodePhotoUrl));
             const bullets = arr => live(arr).map(x => `<li>${esc(plainName(x.name).trim() || '(picture)')}${list(x.children)}</li>`).join('');
             const list = arr => (live(arr).length ? `<ul>${bullets(arr)}</ul>` : '');
             const hosts = [];
             const walk = (n) => {
                 if (!n || typeof n !== 'object' || n._critG || n._critId) return;
-                if (n !== this.rootData && this.critHasContent(n)) hosts.push(n);
+                if (n !== this.rootData && !fresh(n) && this.critHasContent(n)) hosts.push(n);
                 const kids = n._critOn ? n._critSaved : n._kbColView ? n._kbColSaved : n.children;
                 (Array.isArray(kids) ? kids : []).forEach(walk);
             };
             walk(this.rootData);
-            (this.criteriaOptions || []).forEach((o) => { if (o && (o.name || '').trim()) hosts.push(o); });
+            (this.criteriaOptions || []).forEach((o) => { if (o && (o.name || '').trim() && !fresh(o)) hosts.push(o); });
             const html = this.criteria.map((c) => {
                 const items = hosts.filter(h => live(h._crit && h._crit[c.id]).length || ((this.criteriaOptions || []).includes(h) && this.critShowsUnder(h, c.id)))
                     // (Ideas from the morph matrix go straight under the criterion.)
