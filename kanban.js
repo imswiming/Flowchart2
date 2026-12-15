@@ -3028,6 +3028,9 @@
                     this.kbTidyIdeas(first);
                 }
             });
+            // What it held, so a delete or rename made here can be told apart
+            // and done under the card's other criteria too (kbCardCritPull).
+            cn._ccIdeas = new Map(out.map(x => [x, kbIdeaKey(x.name)]));
             const ph = cn.children.find(x => x && this.isPlaceholderNodeData(x)) || (typeof this.createPlaceholderNode === 'function' ? this.createPlaceholderNode() : null);
             if (ph) out.push(ph);
             cn.children = out;
@@ -3144,6 +3147,28 @@
             const plain = n => kbNorm(String(n || '').replace(/(\s*\(Simplify\?\))+\s*$/, ''));
             const spread = new Set();
             this.kbCardCritGroups().forEach(({ g }) => {
+                // An idea deleted (or renamed) under one of this card's criteria
+                // goes (or is renamed) under all of them.
+                const critNodes = (g.children || []).filter(x => x && (x._cardCrit || x._cardCritL));
+                const gone = new Set();
+                const renamed = new Map();
+                critNodes.forEach((cn) => {
+                    if (!cn._ccIdeas) return;
+                    const now = new Set(cn.children || []);
+                    cn._ccIdeas.forEach((k, x) => {
+                        if (!k) return;
+                        if (!now.has(x)) { gone.add(k); return; }
+                        const nk = kbIdeaKey(x.name);
+                        if (nk && nk !== k) renamed.set(k, x.name);
+                    });
+                });
+                if (gone.size || renamed.size) {
+                    critNodes.forEach((cn) => {
+                        cn.children = (cn.children || []).filter(x => !(x && !this.isPlaceholderNodeData(x) && gone.has(kbIdeaKey(x.name))));
+                        cn.children.forEach((x) => { const k = x && kbIdeaKey(x.name); if (k && renamed.has(k)) x.name = renamed.get(k); });
+                        delete cn._ccIdeas;
+                    });
+                }
                 (g.children || []).forEach((cn) => {
                     if (!cn) return;
                     if (cn._cardCrit) {
