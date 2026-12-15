@@ -840,7 +840,8 @@
             if (!card) return [];
             const cn = typeof this.kbFindNode === 'function' ? this.kbFindNode(card.id) : null;
             const kids = cn ? kidsOf(cn) : [];
-            return card.checklist.filter(it => String(it.text || '').trim()).map(item => ({ item, node: kids.find(c => c && c._kanban === `ck:${item.id}`) || null }));
+            // (A checklist item called "Criteria" isn't an option to score: not a column.)
+            return card.checklist.filter(it => String(it.text || '').trim() && !/^criteria$/i.test(String(it.text).replace(/[^\p{L}\p{N} ]/gu, '').trim())).map(item => ({ item, node: kids.find(c => c && c._kanban === `ck:${item.id}`) || null }));
         },
         // Card matrices are named after their card.
         vmCardNames() {
