@@ -4017,6 +4017,17 @@ class FlowchartViewer {
     // font. (It used to be measured in an element on the page, which made the
     // browser lay out the whole page - notes and all - for every new piece of
     // text: seconds on a big chart with a long note open.)
+    // A node's starting width: wide enough for its longest word (a long word like
+    // "Manufacturability/cost" can't wrap, so it would spill past the box's
+    // sides), in steps of 20, up to 600.
+    nodeFitWidth(name, minWidth, inset = 0) {
+        let widest = 0;
+        String(name || '').split(/\s+/).forEach((w) => { if (w) widest = Math.max(widest, this.measureNodeTextWidth(w)); });
+        const need = widest + 24 + inset;
+        if (need <= minWidth) return minWidth;
+        return Math.min(600, minWidth + Math.ceil((need - minWidth) / 20) * 20);
+    }
+
     measureNodeTextWidth(text) {
         // Same font as the nodes draw with (see `.node text` in style.css) - bold
         // in the paper theme (themes.css), which is wider.
@@ -4077,7 +4088,7 @@ class FlowchartViewer {
             // taller) keeps it from getting disproportionately tall - the box
             // widens only as much as it takes to fit the text back within the
             // line cap.
-            let boxWidth = NODE_WIDTH;
+            let boxWidth = this.nodeFitWidth(rawName, NODE_WIDTH);
             let finalLines = wrapAtWidth(d.data.name, boxWidth);
             while (finalLines.length > MAX_CENTERED_LINES) {
                 boxWidth += WIDTH_STEP;
@@ -5477,7 +5488,7 @@ class FlowchartViewer {
         // runs at gesture end.
         const MAX_CENTERED_LINES = 5;
         const WIDTH_STEP = 20;
-        let boxWidth = NODE_WIDTH;
+        let boxWidth = this.nodeFitWidth(rawName, NODE_WIDTH);
         let finalLines = wrapAtWidth(boxWidth);
         while (finalLines.length > MAX_CENTERED_LINES) {
             boxWidth += WIDTH_STEP;
@@ -14790,6 +14801,7 @@ class FlowchartViewer {
         const FONT_FAMILY = 'Arial, sans-serif';
 
         const measureTextWidth = (text) => this.measureNodeTextWidth(text);
+        const fitWidth = (name, w, inset) => this.nodeFitWidth(name, w, inset);
 
         const MAX_CENTERED_LINES = 5;
         const WIDTH_STEP = 20;
@@ -14818,9 +14830,9 @@ class FlowchartViewer {
             }
             // Past MAX_CENTERED_LINES, growing the box wider (instead of just
             // taller) keeps it from getting disproportionately tall.
-            let boxWidth = NODE_WIDTH;
             // A Kanban checklist item has a tick box on its left (kanban.js).
             const inset = typeof d.data._kanban === 'string' && d.data._kanban.startsWith('ck:') ? 14 : 0;
+            let boxWidth = fitWidth(d.data.name, NODE_WIDTH, inset);
             let lines = wrapAtWidth(d.data.name, boxWidth - inset);
             while (lines.length > MAX_CENTERED_LINES) {
                 boxWidth += WIDTH_STEP;

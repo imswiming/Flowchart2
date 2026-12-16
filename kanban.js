@@ -2965,7 +2965,7 @@
             const root = view.document.getRoot();
             if (!root) return;
             const kids = Array.from(root.getChildren()).filter(c => c.is('element'));
-            const CLS = ['kb-nc-head', 'kb-nc-body', 'kb-nc-end', 'kb-nc-item', 'kb-nc-card-item', 'kb-nc-title', 'kb-nc-row', 'kb-cl-box', 'kb-cl-first', 'kb-cl-last', 'kb-nc-link', 'kb-nc-linkhead', 'kb-nc-labhead', 'kb-nc-linktop', 'kb-cl-head', 'kb-cmp-head', 'kb-crit-sub', 'kb-crit-bubbles'];
+            const CLS = ['kb-nc-head', 'kb-nc-body', 'kb-nc-end', 'kb-nc-item', 'kb-nc-card-item', 'kb-nc-title', 'kb-nc-row', 'kb-cl-box', 'kb-cl-first', 'kb-cl-last', 'kb-nc-link', 'kb-nc-linkhead', 'kb-nc-labhead', 'kb-nc-linktop', 'kb-cl-head', 'kb-cmp-head', 'kb-crit-sub', 'kb-crit-bubbles', 'kb-crit-head'];
             // Clicking an item's tick box ticks it on the card (once per editor).
             if (isMaster && !editor._kbTickWired) {
                 editor._kbTickWired = true;
@@ -3057,7 +3057,7 @@
                 kids.forEach((el) => {
                     const mark = el.name === 'h5' ? textOf(el) : '';
                     if (mark.startsWith(ROW_MARK)) { endList(); plan.set(el, [mark.startsWith(TITLE_MARK) ? 'kb-nc-title' : 'kb-nc-row']); return; }
-                    if (el.name === 'h4') { top = false; endList(); inCritSec = kbViewText(el).startsWith(CRIT_MARK); return; }
+                    if (el.name === 'h4') { top = false; endList(); inCritSec = kbViewText(el).startsWith(CRIT_MARK); if (inCritSec) plan.set(el, ['kb-crit-head']); return; }
                     if (inCritSec) {
                         if (el.name === 'h5') plan.set(el, ['kb-crit-sub']);
                         // (No panel for a list with nothing written in it.)
@@ -5609,6 +5609,44 @@
         }
         // A second pass: the new items' notes from what's under them.
         try { this.renderFlowchart(this.rootData); } catch (e) { /* drawn next time */ }
+        return r;
+    };
+
+    // A checklist item's node deleted in the flowchart (alone or with a branch
+    // holding it): the item comes off its card too, so the board, the card's
+    // notes and its morph / Pugh matrix all lose it. (Deleting the card's own
+    // node is left to the board's own handling.) One undo step: the board is
+    // snapshotted by the delete's own pushUndo, before the items go.
+    const origDeleteNode = FlowchartViewer.prototype.deleteNode;
+    FlowchartViewer.prototype.deleteNode = function (d, ...rest) {
+        const x = d && d.data;
+        const k = this.kanban;
+        if (!x || !k || !d.parent) return origDeleteNode.call(this, d, ...rest);
+        const real = n => [].concat(n.children || [], n._children || [], n._critSaved || [], n._kbColSaved || []);
+        const ids = new Set();
+        const cardsGone = new Set();
+        const seen = new Set();
+        const walk = (n) => {
+            if (!n || typeof n !== 'object' || seen.has(n)) return;
+            seen.add(n);
+            const t = typeof n._kanban === 'string' ? n._kanban : '';
+            if (t.startsWith('ck:') && !n._ccItem) ids.add(t.slice(3));
+            else if (t && !/^(bl|col|row|root):/.test(t) && t !== 'root') cardsGone.add(t);
+            real(n).forEach(walk);
+        };
+        walk(x);
+        const r = origDeleteNode.call(this, d, ...rest);
+        if (!ids.size) return r;
+        let changed = false;
+        [].concat(k.cards || [], k.archived || []).forEach((card) => {
+            if (!card || cardsGone.has(card.id) || !Array.isArray(card.checklist)) return;
+            const keep = card.checklist.filter(i => !(i && ids.has(i.id)));
+            if (keep.length !== card.checklist.length) { card.checklist = keep; changed = true; }
+        });
+        if (changed) {
+            try { this.kanbanChanged(); } catch (e) { console.error('Kanban checklist delete:', e); }
+            try { if (this._ibMode && typeof this.renderIdeaView === 'function') this.renderIdeaView(); } catch (e) { /* drawn next time */ }
+        }
         return r;
     };
 

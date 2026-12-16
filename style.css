@@ -2882,13 +2882,11 @@ input[type="range"]::-moz-range-progress {
 }
 
 
-/* Undo/redo (mobile) and the zoom control sit together at the bottom right of
-   the text edit menu. */
+/* The flowchart / board buttons, undo/redo (mobile) and the zoom control
+   carry on after the other buttons and wrap one by one with them, rather than
+   standing apart at the right. */
 .notes-toolbar-tail {
-    margin-left: auto;
-    display: flex;
-    align-items: center;
-    gap: 6px;
+    display: contents;
 }
 
 /* Phone: undo, redo and the zoom control sit together on a row of their own at

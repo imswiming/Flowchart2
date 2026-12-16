@@ -2624,15 +2624,8 @@
             }
             const b = el('button', { class: 'ib-btn ib-ui', type: 'button', text: has ? '🖼' : '＋🖼', title: has ? 'Change its picture (Shift + click: take it off)' : 'Add a picture' });
             b.addEventListener('pointerdown', e => e.stopPropagation());
-            b.addEventListener('click', async (e) => {
-                e.stopPropagation();
-                const off = e.shiftKey && has;
-                let src = null;
-                if (!off) {
-                    const got = await this.ibImagesFrom(await pickFiles(false));
-                    if (!got.length) return;
-                    src = got[0].src;
-                }
+            // Puts the picture in (src), or takes it off (off).
+            const apply = (src, off) => {
                 if (it) {
                     if (off) { this.ibBefore('morph'); delete it.pic; this.vmCritWriteBack(it); this.ibChanged(); this.renderIdeaView(); } else this.ibSetPic(it, src);
                     return;
@@ -2643,6 +2636,25 @@
                 if (off) { delete r.node._nodePhotoUrl; delete r.node._nodePhotoIsDrawing; } else { r.node._nodePhotoUrl = src; delete r.node._nodePhotoIsDrawing; }
                 this.autosave();
                 this.renderMorphView();
+            };
+            // Click: from the device or from a node's picture; Shift + click takes it off.
+            b.addEventListener('click', (e) => {
+                e.stopPropagation();
+                if (e.shiftKey && has) { apply(null, true); return; }
+                document.querySelectorAll('.ib-menu').forEach(m => m.remove());
+                const menu = el('div', { class: 'ib-menu' });
+                const close = () => { menu.remove(); document.removeEventListener('pointerdown', away, true); };
+                const away = (ev) => { if (!menu.contains(ev.target)) close(); };
+                const item = (label, fn) => menu.append(el('button', { type: 'button', text: label, onclick: (ev) => { ev.stopPropagation(); close(); fn(); } }));
+                item('🖼 Insert picture', async () => { const got = await this.ibImagesFrom(await pickFiles(false)); if (got.length) apply(got[0].src, false); });
+                item('🌿 From nodes', () => pickNodes(this, { photos: true, title: 'A picture from the flowchart\'s nodes', onDone: async (ns) => { const got = await this.ibFromNodes(ns); if (got.length) apply(got[0].src, false); } }));
+                if (has) item('✕ Take the picture off', () => apply(null, true));
+                menu.addEventListener('pointerdown', ev => ev.stopPropagation());
+                document.body.append(menu);
+                const r0 = b.getBoundingClientRect();
+                menu.style.left = `${Math.max(8, Math.min(r0.left, window.innerWidth - menu.offsetWidth - 8))}px`;
+                menu.style.top = `${Math.min(r0.bottom + 4, window.innerHeight - menu.offsetHeight - 8)}px`;
+                setTimeout(() => document.addEventListener('pointerdown', away, true), 0);
             });
             return b;
         },
