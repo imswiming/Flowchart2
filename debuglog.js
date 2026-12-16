@@ -1,7 +1,8 @@
 // 🐞 Copy debug log: everything an AI needs to troubleshoot the app, in one
-// block to paste: what's running, which view is open, recent errors, every
-// flowchart's saved data and the open one's live tree (with the runtime flags
-// that aren't saved). Pictures are left out (only their size).
+// block to paste: what's running, which view is open, recent errors, the last
+// actions, the list of flowcharts and the open one's live tree (with the runtime
+// flags that aren't saved). Pictures are left out (only their size). Capped at
+// about 200 KB so it can be pasted.
 (function () {
     // ----- Recent errors, from page load -----
     const LOG = [];
@@ -46,6 +47,10 @@
     };
     const json = (v) => { try { return noPics(JSON.stringify(v, null, 1)); } catch (e) { return `<could not write: ${e.message}>`; } };
 
+    // Caps, so the log stays short enough to paste into a chat.
+    const LIVE_MAX = 120000, TOTAL_MAX = 200000, ACTIONS_MAX = 80;
+    const cap = (t, n) => (t && t.length > n) ? t.slice(0, n) + `\n… (cut: ${Math.round((t.length - n) / 1024)} KB more not shown)` : t;
+
     const build = async (app) => {
         const L = [];
         L.push('# Flowchart app debug log');
@@ -80,26 +85,41 @@
 
         L.push(`## Recent errors and warnings (${LOG.length})`);
         if (!LOG.length) L.push('_(none since the page loaded)_');
-        LOG.forEach(e => L.push(`- [${e.at}] ${e.kind}: ${e.text.replace(/\n/g, '\n    ')}`));
+        // The same error again is counted, not written out again.
+        const seen = new Map();
+        LOG.forEach((e) => {
+            const k = e.kind + '|' + e.text;
+            const s = seen.get(k);
+            if (s) { s.n++; s.last = e.at; } else seen.set(k, { e, n: 1, last: e.at });
+        });
+        seen.forEach(({ e, n, last }) => L.push(`- [${e.at}]${n > 1 ? ` (x${n}, last ${last})` : ''} ${e.kind}: ${cap(e.text, 1500).replace(/\n/g, '\n    ')}`));
         L.push('');
 
         L.push('## Open flowchart: live data (in memory, runtime flags included)');
         L.push('```json');
-        L.push(json(Object.assign({ tree: liveTree(app.rootData) }, pick(['kanban', 'criteria', 'criteriaOptions', 'vmorphs', 'pughMatrices', 'boards', 'gantt']))));
+        L.push(cap(json(Object.assign({ tree: liveTree(app.rootData) }, pick(['kanban', 'criteria', 'criteriaOptions', 'vmorphs', 'pughMatrices', 'boards', 'gantt']))), LIVE_MAX));
         L.push('```');
         L.push('');
 
-        L.push(`## Every flowchart: saved data (${f.length})`);
+        // Only the names and sizes of the flowcharts: all their saved data made the log far too long.
+        L.push(`## Every flowchart (${f.length})`);
         f.forEach((c, i) => {
-            L.push('');
-            L.push(`### ${i + 1}. ${c.title || '(untitled)'}${i === app.currentSlotIndex ? ' (open)' : ''}`);
-            L.push('```json');
-            let d = c.data || '';
-            try { d = JSON.stringify(JSON.parse(d), null, 1); } catch (e) { /* as stored */ }
-            L.push(noPics(d) || '(empty)');
-            L.push('```');
+            L.push(`- ${i + 1}. ${c.title || '(untitled)'}${i === app.currentSlotIndex ? ' (open)' : ''}: ${Math.round((c.data || '').length / 1024)} KB saved`);
         });
         L.push('');
+
+        // The last things the user did (actionlog.js), newest last.
+        try {
+            const al = window.flowchartActionLog && typeof window.flowchartActionLog.text === 'function' ? window.flowchartActionLog.text() : '';
+            if (al) {
+                const lines = al.split('\n').filter(Boolean).slice(-ACTIONS_MAX);
+                L.push(`## Last actions (${lines.length})`);
+                L.push('```');
+                lines.forEach(l => L.push(l.length > 400 ? l.slice(0, 400) + '…' : l));
+                L.push('```');
+                L.push('');
+            }
+        } catch (e) { /* no action log */ }
 
         L.push('## Stored (localStorage keys and sizes)');
         try {
@@ -108,7 +128,7 @@
                 L.push(`- ${k}: ${(localStorage.getItem(k) || '').length} chars`);
             }
         } catch (e) { L.push('_(not readable)_'); }
-        return L.join('\n');
+        return cap(L.join('\n'), TOTAL_MAX);
     };
 
     // ----- The window -----
