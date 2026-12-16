@@ -4848,7 +4848,13 @@ class FlowchartViewer {
         const parent = d.parent;
         const siblings = parent.data.children || [];
         const idx = siblings.indexOf(d.data);
-        const children = d.data.children || [];
+        // Its own children: not what it's showing in their place (its criteria,
+        // criteria.js, or its Kanban column history, kanban.js), and not its
+        // empty + node (the parent has its own).
+        const own = d.data._critOn && Array.isArray(d.data._critSaved) ? d.data._critSaved
+            : d.data._kbColView && Array.isArray(d.data._kbColSaved) ? d.data._kbColSaved
+            : (d.data.children || []);
+        const children = own.filter(c => c && !this.isPlaceholderNodeData(c));
         if (idx !== -1) {
             siblings.splice(idx, 1);
             if (children.length > 0) {
@@ -13658,6 +13664,8 @@ class FlowchartViewer {
             if (node._cardCrit) out._cardCrit = node._cardCrit;
             if (node._cardCritG) out._cardCritG = true;
             if (node._cardCritL) out._cardCritL = node._cardCritL;
+            // A checklist item's copy under one of its card's criteria (kanban.js).
+            if (node._ccItem) out._ccItem = node._ccItem;
             if (_colParent && typeof _colParent === 'object' && Object.keys(_colParent).length) out._colParent = _colParent;
             if (_colTrees && typeof _colTrees === 'object') {
                 const trees = {};
@@ -15291,18 +15299,8 @@ class FlowchartViewer {
         const deleteRowBtns = [];
         // (No F: the round chevron under the node folds it.)
         void activateFold;
-        // Fold/unfold everything below this node: shows ⊟ while something is still open
-        // (tap folds all of it) and ⊞ once it is all folded (tap unfolds all). Only worth
-        // having when there is a branch below to fold, or the node itself is folded.
-        const belowFoldable = canFold ? self.getFoldableDescendants(targetDatum.data) : [];
-        if (canFold && (belowFoldable.length > 0 || targetDatum.data._collapsed)) {
-            const belowOpen = belowFoldable.some(n => !n._collapsed);
-            deleteRowBtns.push({
-                label: belowOpen ? '⊟' : '⊞',
-                activate: () => self.toggleChildrenFold(targetDatum, true),
-                fontSize: 22
-            });
-        }
+        // Fold/unfold everything below this node (⊟ / ⊞) - (Taken off the node's buttons at the user's request - toggleChildrenFold
+        // is still there for anything else that uses it.)
         // (No 'C': linking nodes across trees was taken out.)
         deleteRowBtns.push({ label: 'M', activate: activateMove });
         if (targetDatum.parent) {

@@ -1611,7 +1611,7 @@
         proto.pushUndo = function (...args) {
             const r = origPushUndo.apply(this, args);
             const top = this.undoStack && this.undoStack[this.undoStack.length - 1];
-            if (top) top.critOptions = cloneOpts(this.criteriaOptions);
+            if (top) { top.critOptions = cloneOpts(this.criteriaOptions); top.critList = cloneOpts(this.criteria); }
             return r;
         };
     }
@@ -1624,10 +1624,22 @@
             if (!next) return orig.apply(this, args);
             try { this.critGlobalWriteBack(); } catch (e) { /* as it was */ }
             const cur = cloneOpts(this.criteriaOptions);
+            // ... and the criteria themselves (added, renamed, deleted).
+            const curList = cloneOpts(this.criteria);
             if (Array.isArray(next.critOptions)) this.criteriaOptions = cloneOpts(next.critOptions);
+            if (Array.isArray(next.critList)) {
+                this.criteria = cloneOpts(next.critList);
+                // (Already matched with the Pugh matrices: their copies don't add
+                // back a criterion the undo took away - syncPughCriteria.)
+                this._pughMergedFor = this.criteria;
+            }
             const r = orig.apply(this, args);
             const pushed = this[to] && this[to][this[to].length - 1];
-            if (pushed) pushed.critOptions = cur;
+            if (pushed) { pushed.critOptions = cur; pushed.critList = curList; }
+            if (Array.isArray(next.critList)) {
+                try { this.syncPughCriteria(); } catch (e) { /* synced next time */ }
+                try { if (this._ibMode === 'morph') this.renderMorphView(); } catch (e) { /* drawn next time */ }
+            }
             return r;
         };
     });

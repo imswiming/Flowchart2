@@ -52,6 +52,9 @@
     const CRIT_LOCAL = ' (this card only)';
     const MEET_TITLE = 'Meeting Notes';
     const kbModelText = (b) => { let t = ''; for (const ch of b.getChildren()) if (ch.is('$text')) t += ch.data; return t; };
+    // A view element's own text, marks and all.
+    const kbViewText = (v) => { let t = ''; for (const ch of v.getChildren()) { if (ch.is('$text')) t += ch.data; else if (ch.is('element')) for (const g of ch.getChildren()) if (g.is('$text')) t += g.data; } return t; };
+    const kbViewHasText = v => Array.from(v.getChildren()).some(ch => (ch.is('$text') ? !!ch.data.replace(/[\s\u00a0\u2060\u2063\u200b]/g, '') : ch.is('element') && kbViewHasText(ch)));
     const kbIsMeetHead = b => !!(b && b.is && b.is('element', 'heading4') && (kbModelText(b).startsWith(MEET_MARK) || kbModelText(b).startsWith('\u2060\u2060\u2063')));
     // A link's address: web addresses as they are, file paths as file:// links.
     // (Explorer's "Copy as path" puts quotes round it.)
@@ -184,6 +187,10 @@
     // An idea's name for telling duplicates apart: no "(Simplify?)" tag, case
     // and spacing ignored.
     const kbIdeaKey = n => kbNorm(String(n || '').replace(/(\s*\(Simplify\?\))+\s*$/, '')).toLowerCase();
+    // A card's checklist items that are options (its Pugh columns, copied under
+    // each of its criteria): those with text, not one called "Criteria".
+    const kbCardItems = card => (card && Array.isArray(card.checklist) ? card.checklist : [])
+        .filter(it => it && String(it.text || '').trim() && !/^criteria$/i.test(String(it.text).replace(/[^\p{L}\p{N} ]/gu, '').trim()));
     // A card's own (local) criterion: blue, with the highlight rim (script.js).
     const LOCAL_CRIT = '#0c66e4';
     const kbNodeColor = (name, color) => (/^(?:[^\p{L}\p{N}]+\s*)?Assumption: /u.test(String(name || '')) ? '#e75480' : color);
@@ -2602,10 +2609,19 @@
                 kids: Array.from(li.children).filter(x => x.tagName === 'UL' || x.tagName === 'OL').reduce((a, l) => a.concat(read(l)), [])
             })).filter(t => t.name || t.kids.length);
             const out = [];
+            // A Subtitle is a criterion, the lists after it what's under it.
+            // (Older notes: one list, its top lines the criteria.)
+            let cur = null;
             blocks.forEach((b) => {
                 if (b.nodeType !== 1) return;
+                if (b.tagName === 'H5') {
+                    const name = kbNorm(b.textContent.replace(/[⁠⁣​]/g, '').replace(/\u00a0/g, ' '));
+                    cur = name ? { name, kids: [] } : null;
+                    if (cur) out.push(cur);
+                    return;
+                }
                 const lists = b.tagName === 'UL' || b.tagName === 'OL' ? [b] : Array.from(b.querySelectorAll(':scope > ul, :scope > ol'));
-                lists.forEach(l => out.push(...read(l)));
+                lists.forEach((l) => { if (cur) cur.kids.push(...read(l)); else out.push(...read(l)); });
             });
             return out;
         },
@@ -2616,7 +2632,10 @@
             const rows = g ? nodes.map(n => ({ node: n, name: this.kbCritPlainName(n), local: !!n._cardCritL, kids: n.children }))
                 : this.criteria.map(c => ({ node: null, name: kbNorm(c.name), local: false, kids: [] }));
             const list = arr => (this.kbCritShown(arr).length ? `<ul>${this.kbCritShown(arr).map(x => `<li>${escHtml(this.kbCritPlainName(x) || '(picture)')}${list(x.children)}</li>`).join('')}</ul>` : '');
-            const body = rows.length ? `<ul>${rows.map(r => `<li>${escHtml(r.name)}${r.local ? CRIT_LOCAL : ''}${list(r.kids)}</li>`).join('')}</ul>` : '<p>&nbsp;</p>';
+            // Each criterion a Subtitle; what's under it (the card's checklist
+            // items, each with its ideas for that criterion) a list, shown as
+            // bubbles (decorateNotesEditor).
+            const body = rows.length ? rows.map(r => `<h5>${escHtml(r.name)}${r.local ? CRIT_LOCAL : ''}</h5>${list(r.kids)}`).join('') : '<p>&nbsp;</p>';
             const html = `<h4>${CRIT_MARK}${CRIT_TITLE}</h4>${body}`;
             const doc = new DOMParser().parseFromString(`<body>${body}</body>`, 'text/html');
             return { html, nodes: rows.map(r => r.node), sig: JSON.stringify(this.kbCritTreeOf(Array.from(doc.body.childNodes))) };
@@ -2721,7 +2740,6 @@
             parts.push(`<h4>${MEET_MARK}${MEET_TITLE}</h4>`, (card.meetingNotes && !/^\s*<p>(?:&nbsp;|\u00a0|\s|<br[^>]*>)*<\/p>/.test(card.meetingNotes) ? '<p>&nbsp;</p>' : '') + (card.meetingNotes || '<p>&nbsp;</p>'));
             // The card's criteria and the ideas under them (the flowchart's nodes).
             const crit = this.kbCardCritHtml(card);
-            if (crit) parts.push(crit.html);
             // Only the board (row) the card is on: the others' columns aren't shown.
             const shownCols = this.kbCardTabCols(card);
             const multi = new Set(shownCols.map(c => c.row)).size > 1;
@@ -2742,6 +2760,8 @@
                     parts.push(`<h6${it.done ? ' data-done="true"' : ''}>${escHtml(kbNorm(it.text))}</h6>`, it.note || '<p>&nbsp;</p>');
                 });
             });
+            // The card's criteria last, below the columns.
+            if (crit) parts.push(crit.html);
             const content = parts.join('');
             this._kbCardTabFor = card.id;
             this._kbCardTabCols = shownCols.map(c => c.id);
@@ -2780,6 +2800,7 @@
             Array.from(doc.body.childNodes).forEach((n) => {
                 if (n.nodeType === 1 && n.tagName === 'H4' && n.textContent.startsWith(CRIT_MARK)) { critBlocks = []; inCrit = true; inMeet = false; return; }
                 if (n.nodeType === 1 && n.tagName === 'H4' && n.textContent.startsWith(MEET_MARK)) { meet = []; inMeet = true; inCrit = false; return; }
+                if (inCrit && n.nodeType === 1 && n.tagName === 'H5' && !n.textContent.startsWith(ROW_MARK)) { critBlocks.push(n); return; }
                 if (n.nodeType === 1 && (n.tagName === 'H4' || n.tagName === 'H5')) { inMeet = false; inCrit = false; }
                 if (inCrit) { if (n.nodeType === 1) critBlocks.push(n); return; }
                 if (inMeet) { if (n.nodeType === 1 || n.textContent.trim()) meet.push(n); return; }
@@ -2809,7 +2830,10 @@
                     let did = false;
                     try { did = this.kbCardTabCritApply(card, tree); } catch (e) { console.error('Card criteria from notes:', e); }
                     if (did) {
-                        if (!this._critView && this.rootData) { try { this.renderFlowchart(this.rootData); } catch (e) { /* drawn next time */ } }
+                        // Redrawn once the rest of the note is read: a line added under a
+                        // criterion becomes a checklist item then (kbCardCritPull), not
+                        // before the note's own item list is read back over it.
+                        if (!this._critView && this.rootData) setTimeout(() => { try { if (!this._critView) this.renderFlowchart(this.rootData); } catch (e) { /* drawn next time */ } }, 0);
                         const ch = this.kbCardCritHtml(card);
                         if (ch) this._kbCardCritNodes = ch.nodes;
                         this.autosave();
@@ -2941,7 +2965,7 @@
             const root = view.document.getRoot();
             if (!root) return;
             const kids = Array.from(root.getChildren()).filter(c => c.is('element'));
-            const CLS = ['kb-nc-head', 'kb-nc-body', 'kb-nc-end', 'kb-nc-item', 'kb-nc-card-item', 'kb-nc-title', 'kb-nc-row', 'kb-cl-box', 'kb-cl-first', 'kb-cl-last', 'kb-nc-link', 'kb-nc-linkhead', 'kb-nc-labhead', 'kb-nc-linktop', 'kb-cl-head', 'kb-cmp-head'];
+            const CLS = ['kb-nc-head', 'kb-nc-body', 'kb-nc-end', 'kb-nc-item', 'kb-nc-card-item', 'kb-nc-title', 'kb-nc-row', 'kb-cl-box', 'kb-cl-first', 'kb-cl-last', 'kb-nc-link', 'kb-nc-linkhead', 'kb-nc-labhead', 'kb-nc-linktop', 'kb-cl-head', 'kb-cmp-head', 'kb-crit-sub', 'kb-crit-bubbles'];
             // Clicking an item's tick box ticks it on the card (once per editor).
             if (isMaster && !editor._kbTickWired) {
                 editor._kbTickWired = true;
@@ -3028,11 +3052,18 @@
                 let list = [];
                 let inItem = false; // under a checklist item's heading
                 let top = true; // above the columns: the card's own links
+                let inCritSec = false; // under the Criteria Title: Subtitles and bubbles
                 const endList = () => { if (list.length) { plan.get(list[0]).push('kb-cl-first'); plan.get(list[list.length - 1]).push('kb-cl-last'); } list = []; inItem = false; };
                 kids.forEach((el) => {
                     const mark = el.name === 'h5' ? textOf(el) : '';
                     if (mark.startsWith(ROW_MARK)) { endList(); plan.set(el, [mark.startsWith(TITLE_MARK) ? 'kb-nc-title' : 'kb-nc-row']); return; }
-                    if (el.name === 'h4') { top = false; endList(); return; }
+                    if (el.name === 'h4') { top = false; endList(); inCritSec = kbViewText(el).startsWith(CRIT_MARK); return; }
+                    if (inCritSec) {
+                        if (el.name === 'h5') plan.set(el, ['kb-crit-sub']);
+                        // (No panel for a list with nothing written in it.)
+                        else if ((el.name === 'ul' || el.name === 'ol') && kbViewHasText(el)) plan.set(el, ['kb-crit-bubbles']);
+                        return;
+                    }
                     // A criteria comparison (criteria.js): its line is the panel's title
                     // (no tick box), its bullets the panel.
                     if (el.name === 'p' && textOf(el).startsWith('🎯⁠')) { endList(); plan.set(el, ['kb-cmp-head']); inItem = true; return; }
@@ -3204,6 +3235,18 @@
             if (!name || !this.criteria || !this.criteria.length) return false;
             const card = this.kbFindNode(cardId);
             if (!card) return false;
+            // A checklist item on the card now: it's copied under each of the
+            // card's criteria (kbCritMirrors), one of its Pugh columns.
+            const kc = this.kbCard(cardId);
+            if (kc) {
+                const key = kbIdeaKey(name);
+                if (kbCardItems(kc).some(i => kbIdeaKey(i.text) === key)) { this.showNotification(`"${name}" is already on "${kc.title}"`); return false; }
+                if (typeof this.pushUndo === 'function') this.pushUndo();
+                kc.checklist.push({ id: uid('ck'), text: name, done: false });
+                this.kanbanChanged();
+                this.showNotification(`Added "${name}" to "${kc.title}" - under each of its criteria`);
+                return true;
+            }
             if (typeof this.pushUndo === 'function') this.pushUndo();
             const g = this.kbCardCritGroup(card);
             if (!g) return false;
@@ -3230,8 +3273,11 @@
             if (!cn || !Array.isArray(cn.children)) return;
             const out = [];
             const byKey = new Map();
+            // A checklist item's copy (kbCritMirrors) isn't an idea: never merged.
+            const mirrors = [];
             cn.children.forEach((x) => {
                 if (!x || this.isPlaceholderNodeData(x)) return;
+                if (x._ccItem) { mirrors.push(x); return; }
                 const k = kbIdeaKey(x.name);
                 const first = k ? byKey.get(k) : null;
                 if (!first) { if (k) byKey.set(k, x); out.push(x); return; }
@@ -3246,9 +3292,93 @@
             // and done under the card's other criteria too (kbCardCritPull).
             cn._ccIdeas = new Map(out.map(x => [x, kbIdeaKey(x.name)]));
             const ph = cn.children.find(x => x && this.isPlaceholderNodeData(x)) || (typeof this.createPlaceholderNode === 'function' ? this.createPlaceholderNode() : null);
+            const all = mirrors.concat(out);
             // (No empty + node under a criterion with nothing under it yet.)
-            if (ph && out.length) out.push(ph);
-            cn.children = out;
+            if (ph && all.length) all.push(ph);
+            cn.children = all;
+        },
+
+        // Under each of a card's criteria: a copy of every checklist item of the
+        // card (the card's Pugh columns), in the checklist's order - like the
+        // global criteria, where each criterion holds a copy of every option.
+        // What's under a copy is that item's ideas for that one criterion (its
+        // own, not shared with the item's other copies). A copy is the same
+        // node from one redraw to the next (found by its item's id); an item
+        // taken off the checklist takes its copies with it. Anything else under
+        // the criterion (an idea not yet made an item - kbCardCritPull does
+        // that) stays after the copies.
+        // A checklist item called "Criteria" (made from the card's criteria by
+        // an older version): not an option - the card's criteria are its
+        // Criteria node. Off every card, with its node in the flowchart.
+        kbDropCritItems() {
+            if (!this.kanban) return false;
+            const isCrit = it => it && kbIdeaKey(String(it.text || '').replace(/[^\p{L}\p{N} ]/gu, '')) === 'criteria';
+            let did = false;
+            [].concat(this.kanban.cards || [], this.kanban.archived || []).forEach((card) => {
+                if (!card || !Array.isArray(card.checklist)) return;
+                const gone = card.checklist.filter(isCrit);
+                if (gone.length) {
+                    card.checklist = card.checklist.filter(it => !isCrit(it));
+                    const ids = new Set(gone.map(it => `ck:${it.id}`));
+                    const node = this.kbFindNode(card.id);
+                    if (node) ['children', '_critSaved', '_kbColSaved'].forEach((k) => { if (Array.isArray(node[k])) node[k] = node[k].filter(x => !(x && ids.has(x._kanban))); });
+                    did = true;
+                }
+                if (card.colChecklists && typeof card.colChecklists === 'object') Object.keys(card.colChecklists).forEach((k) => {
+                    const l = card.colChecklists[k];
+                    if (Array.isArray(l) && l.some(isCrit)) { card.colChecklists[k] = l.filter(it => !isCrit(it)); did = true; }
+                });
+            });
+            return did;
+        },
+        // A copy renamed: the item (and its own node under the card, which
+        // would otherwise be read back over it - pullKanbanFlowEdits).
+        kbRenameItemFromCopy(cardNode, it, name) {
+            it.text = name;
+            const kids = [].concat(cardNode._critSaved || [], cardNode._kbColSaved || [], cardNode.children || []);
+            const inode = kids.find(x => x && x._kanban === `ck:${it.id}`);
+            if (inode) inode.name = (/^✓\s*/.test(String(inode.name || '')) ? '✓ ' : '') + name;
+            this._kbCritItemsChanged = true;
+        },
+        kbCritMirrors(cn, cardNode) {
+            if (!cn || !cardNode || typeof cardNode._kanban !== 'string') return;
+            const card = this.kbCard(cardNode._kanban);
+            if (!card) return;
+            if (!Array.isArray(cn.children)) cn.children = [];
+            const items = kbCardItems(card);
+            const ids = new Set(items.map(it => it.id));
+            const byItem = new Map();
+            const rest = [];
+            cn.children.forEach((x) => {
+                if (!x) return;
+                if (!x._ccItem) { rest.push(x); return; }
+                if (!ids.has(x._ccItem)) return;
+                const first = byItem.get(x._ccItem);
+                if (!first) { byItem.set(x._ccItem, x); return; }
+                // Two copies of one item: one, with what was under both.
+                first.children = (first.children || []).filter(y => y && !this.isPlaceholderNodeData(y)).concat((x.children || []).filter(y => y && !this.isPlaceholderNodeData(y)));
+            });
+            const realKids = [].concat(cardNode._critSaved || [], cardNode._kbColSaved || [], cardNode.children || []);
+            const mirrors = items.map((it) => {
+                let m = byItem.get(it.id);
+                if (!m) m = { name: it.text.trim(), _ccItem: it.id, children: [] };
+                // Renamed here (in the flowchart or the card's notes): the item
+                // is renamed, so all its copies are.
+                const now = kbNorm(String(m.name || '').replace(/<[^>]*>/g, '').replace(/&nbsp;/g, ' ').replace(/(\s*\(Simplify\?\))+\s*$/, ''));
+                if (m._ccName !== undefined && now && now !== kbNorm(m._ccName) && now !== kbNorm(it.text)) this.kbRenameItemFromCopy(cardNode, it, now);
+                m.name = it.text.trim();
+                // What it showed, so a rename made on the copy goes to the item.
+                m._ccName = m.name;
+                const inode = realKids.find(x => x && x._kanban === `ck:${it.id}`);
+                m.color = (inode && inode.color) || '#00a67e';
+                if (!Array.isArray(m.children)) m.children = [];
+                delete m._isPlaceholder;
+                this.kbTidyIdeas(m);
+                delete m._ccIdeas;
+                return m;
+            });
+            const ph = rest.filter(x => this.isPlaceholderNodeData(x));
+            cn.children = mirrors.concat(rest.filter(x => !ph.includes(x)), ph);
         },
 
         // A card node's yellow "Criteria" node, with one yellow child per
@@ -3290,6 +3420,7 @@
                 if (!Array.isArray(cn.children)) cn.children = [];
                 mine.slice(1).forEach(x => (x.children || []).forEach(y => cn.children.push(y)));
                 this.kbTidyIdeas(cn);
+                this.kbCritMirrors(cn, card);
                 cn.name = c.name;
                 cn.color = this.critColorOf(c);
                 // What it showed last, so an edit made on it can be told apart
@@ -3299,7 +3430,14 @@
                 out.push(cn);
             });
             const ids = new Set(crits.map(c => c.id));
-            have.forEach((x) => { if (!ids.has(x._cardCrit) && (x.children || []).some(y => y && !this.isPlaceholderNodeData(y))) out.push(x); });
+            // A criterion taken off the list stays only while there are ideas
+            // under it (an item's copy with nothing under it isn't one).
+            const real = y => y && !this.isPlaceholderNodeData(y) && (!y._ccItem || (y.children || []).some(z => z && !this.isPlaceholderNodeData(z)));
+            have.forEach((x) => {
+                if (ids.has(x._cardCrit) || !(x.children || []).some(real)) return;
+                this.kbCritMirrors(x, card);
+                out.push(x);
+            });
             // Anything else under the Criteria node - this card's own (local)
             // criteria, blue - goes hard left, the shared ones hard right (then
             // the empty + nodes, as everywhere).
@@ -3310,6 +3448,7 @@
                 if (typeof x._cardCritL !== 'string') x._cardCritL = uid('lc');
                 x.color = LOCAL_CRIT;
                 this.kbTidyIdeas(x);
+                this.kbCritMirrors(x, card);
             });
             const blank = rest.filter(x => this.isPlaceholderNodeData(x));
             g.children = rest.filter(x => !blank.includes(x)).concat(out, blank);
@@ -3381,7 +3520,10 @@
             const live = arr => (Array.isArray(arr) ? arr : []).filter(x => x && !/^new node$/i.test(nm(x)) && ((!this.isPlaceholderNodeData(x) && nm(x)) || x._nodePhotoUrl));
             const list = arr => (live(arr).length ? `<ul>${live(arr).map(x => `<li>${esc(nm(x) || '(picture)')}${list(x.children)}</li>`).join('')}</ul>` : '');
             const critsOf = g => (g.children || []).filter(x => x && (x._cardCrit || x._cardCritL) && nm(x));
-            const filled = c => live(c.children).length > 0;
+            // A checklist item's copy counts (and shows) only with ideas under it.
+            const live2 = arr => live(arr).filter(x => !x._ccItem || live(x.children).length);
+            const list2 = arr => (live2(arr).length ? `<ul>${live2(arr).map(x => `<li>${esc(nm(x) || '(picture)')}${list(x.children)}</li>`).join('')}</ul>` : '');
+            const filled = c => live2(c.children).length > 0;
             // One part per card: a card drawn twice (a column view, criteria
             // shown) is the one with the most under its criteria.
             const byCard = new Map();
@@ -3406,7 +3548,7 @@
                 const shown = crits.filter(c => c._cardCritL || filled(c));
                 if (!shown.length) { if (crits.length) empty.push(label); return ''; }
                 const rest = crits.filter(c => !shown.includes(c));
-                return `<h3>🃏 ${esc(label)}</h3>${shown.map(c => `<h4>${esc(nm(c))}${c._cardCritL ? ' (this card only)' : ''}</h4>${list(c.children)}`).join('')}${rest.length ? `<p><i>Nothing under yet: ${rest.map(c => esc(nm(c))).join(' · ')}</i></p>` : ''}`;
+                return `<h3>🃏 ${esc(label)}</h3>${shown.map(c => `<h5>${esc(nm(c))}${c._cardCritL ? ' (this card only)' : ''}</h5>${list2(c.children)}`).join('')}${rest.length ? `<p><i>Nothing under yet: ${rest.map(c => esc(nm(c))).join(' · ')}</i></p>` : ''}`;
             }).join('');
             if (empty.length) html += `<h3>No ideas under their criteria yet</h3><ul>${empty.map(n => `<li>🃏 ${esc(n)}</li>`).join('')}</ul>`;
             if (!html) html = '<p>(No card has criteria yet.)</p>';
@@ -3441,14 +3583,45 @@
             if (!Array.isArray(this.criteria)) return false;
             const plain = n => kbNorm(String(n || '').replace(/(\s*\(Simplify\?\))+\s*$/, ''));
             const spread = new Set();
-            this.kbCardCritGroups().forEach(({ g }) => {
+            this.kbCardCritGroups().forEach(({ card: cardNode, g }) => {
+                // The card's checklist items are copied under each criterion
+                // (kbCritMirrors): a copy renamed renames its item; anything
+                // else named under a criterion becomes an item of the card (so
+                // it's copied under every criterion), what was under it that
+                // item's ideas for this criterion.
+                const kc = cardNode && typeof cardNode._kanban === 'string' && typeof this.kbCard === 'function' ? this.kbCard(cardNode._kanban) : null;
+                if (kc) {
+                    (g.children || []).forEach((cn) => {
+                        if (!cn || !(cn._cardCrit || cn._cardCritL) || !Array.isArray(cn.children)) return;
+                        const drop = new Set();
+                        cn.children.forEach((x) => {
+                            if (!x || this.isPlaceholderNodeData(x)) return;
+                            const nm = plain(String(x.name || '').replace(/<[^>]*>/g, '').replace(/&nbsp;/g, ' '));
+                            if (x._ccItem) {
+                                const it = kc.checklist.find(i => i.id === x._ccItem);
+                                if (it && x._ccName !== undefined && nm && nm !== plain(x._ccName) && nm !== kbNorm(it.text)) this.kbRenameItemFromCopy(cardNode, it, nm);
+                                return;
+                            }
+                            if (!nm || /^new node$/i.test(nm)) return;
+                            let it = kbCardItems(kc).find(i => kbIdeaKey(i.text) === kbIdeaKey(nm));
+                            if (!it) { it = { id: uid('ck'), text: nm, done: false }; kc.checklist.push(it); this._kbCritItemsChanged = true; }
+                            const m = cn.children.find(y => y && y !== x && y._ccItem === it.id);
+                            if (m) {
+                                m.children = (m.children || []).filter(y => y && !this.isPlaceholderNodeData(y)).concat((x.children || []).filter(y => y && !this.isPlaceholderNodeData(y)));
+                                drop.add(x);
+                            } else { x._ccItem = it.id; x._ccName = it.text; }
+                        });
+                        if (drop.size) cn.children = cn.children.filter(x => !drop.has(x));
+                    });
+                }
                 // An idea deleted (or renamed) under one of this card's criteria
                 // goes (or is renamed) under all of them.
                 const critNodes = (g.children || []).filter(x => x && (x._cardCrit || x._cardCritL));
                 const gone = new Set();
                 const renamed = new Map();
                 critNodes.forEach((cn) => {
-                    if (!cn._ccIdeas) return;
+                    // (A Map - not after an undo or a reload, which copy it as a plain object.)
+                    if (!(cn._ccIdeas instanceof Map)) { delete cn._ccIdeas; return; }
                     const now = new Set(cn.children || []);
                     cn._ccIdeas.forEach((k, x) => {
                         if (!k) return;
@@ -3459,8 +3632,8 @@
                 });
                 if (gone.size || renamed.size) {
                     critNodes.forEach((cn) => {
-                        cn.children = (cn.children || []).filter(x => !(x && !this.isPlaceholderNodeData(x) && gone.has(kbIdeaKey(x.name))));
-                        cn.children.forEach((x) => { const k = x && kbIdeaKey(x.name); if (k && renamed.has(k)) x.name = renamed.get(k); });
+                        cn.children = (cn.children || []).filter(x => !(x && !x._ccItem && !this.isPlaceholderNodeData(x) && gone.has(kbIdeaKey(x.name))));
+                        cn.children.forEach((x) => { const k = x && !x._ccItem && kbIdeaKey(x.name); if (k && renamed.has(k)) x.name = renamed.get(k); });
                         delete cn._ccIdeas;
                     });
                 }
@@ -5219,10 +5392,23 @@
         // Criteria node follows the list (edited there, in the global criteria
         // or under another card).
         if (args[0] && args[0] === this.rootData && !this._critView && !this._bakPreview) {
+            try { if (this.kbDropCritItems()) this._kbCritItemsChanged = true; } catch (e) { console.error('Criteria checklist items:', e); }
             try { this.kbCardCritPull(); this.kbCardCritPush(); } catch (e) { console.error('Card criteria:', e); }
             this.kbCritNotesSoon();
         }
         const r = origRenderFlow.apply(this, args);
+        // Items made (or renamed) from the card's criteria: onto the board.
+        if (this._kbCritItemsChanged) {
+            this._kbCritItemsChanged = false;
+            setTimeout(() => {
+                try {
+                    // The card's notes first, so their old item names aren't read back over the new.
+                    const shown = this._kbCardTabFor && this.kbCard(this._kbCardTabFor);
+                    if (shown && this.kbCardTab(false)) this.writeKbCardTab(shown);
+                    this.kanbanChanged();
+                } catch (e) { console.error('Card criteria items:', e); }
+            }, 0);
+        }
         try { this.paintKanbanItemBoxes(); } catch (e) { /* drawn next time */ }
         // A card showing its column history: everything outside it is dimmed.
         try {
@@ -5373,6 +5559,59 @@
         }
         return r;
     };
+    // Delete keeping its children, in the Kanban branch.
+    // - A checklist item: it comes off the card, and each bullet under it
+    //   becomes a checklist item of its own (what was under the bullet its note).
+    // - The nodes built from the card's criteria (the Criteria node, a
+    //   criterion, an item's copy under one) and a column-history node: not
+    //   theirs to give away (they're made again from the list) - not done.
+    const origDelPromote = FlowchartViewer.prototype.deleteNodeAndPromoteChildren;
+    FlowchartViewer.prototype.deleteNodeAndPromoteChildren = function (d, ...rest) {
+        const x = d && d.data;
+        if (x && (x._cardCritG || x._cardCrit || x._cardCritL || x._ccItem || x._colViewId)) {
+            this.showNotification(x._ccItem ? 'This is a copy of a checklist item: delete it on the card (or its own node) instead.' : 'This node is made from the card\'s criteria - it can\'t be deleted keeping its children.');
+            return undefined;
+        }
+        const ck = x && typeof x._kanban === 'string' && x._kanban.startsWith('ck:') ? x._kanban.slice(3) : null;
+        const card = ck && d.parent && d.parent.data && typeof d.parent.data._kanban === 'string' ? this.kbCard(d.parent.data._kanban) : null;
+        if (!card) return origDelPromote.call(this, d, ...rest);
+        const kids = (x._critOn && Array.isArray(x._critSaved) ? x._critSaved : x._kbColView && Array.isArray(x._kbColSaved) ? x._kbColSaved : (x.children || []))
+            .filter(c => c && !this.isPlaceholderNodeData(c));
+        // One undo step, taken before anything changes (with the board).
+        this.pushUndo();
+        const own = Object.prototype.hasOwnProperty.call(this, 'pushUndo');
+        this.pushUndo = () => {};
+        let r;
+        let at = -1;
+        let had = new Set();
+        try {
+            // Untagged, they're new nodes under the card: new checklist items,
+            // and what's under each the new item's note (pullKanbanFlowEdits).
+            const untag = (n) => { if (!n || typeof n !== 'object') return; delete n._kanban; delete n._kbBl; (n.children || []).forEach(untag); };
+            kids.forEach(untag);
+            at = card.checklist.findIndex(i => i.id === ck);
+            had = new Set(card.checklist.map(i => i.id));
+            card.checklist = card.checklist.filter(i => i.id !== ck);
+            r = origDelPromote.call(this, d, ...rest);
+        } finally {
+            if (!own) delete this.pushUndo;
+        }
+        this.kanbanChanged();
+        // The new items where the old one was (on the card and in the flowchart).
+        const c2 = this.kbCard(card.id);
+        if (c2 && at >= 0) {
+            const added = c2.checklist.filter(i => !had.has(i.id));
+            if (added.length) {
+                c2.checklist = c2.checklist.filter(i => had.has(i.id));
+                c2.checklist.splice(Math.min(at, c2.checklist.length), 0, ...added);
+                this.kanbanChanged();
+            }
+        }
+        // A second pass: the new items' notes from what's under them.
+        try { this.renderFlowchart(this.rootData); } catch (e) { /* drawn next time */ }
+        return r;
+    };
+
     const kbKeys = app => app._kanbanMode && app.viewHasKeys('kanban');
     FlowchartViewer.prototype.undo = function (...args) { return kbKeys(this) ? this.undoKanban() : withBoard(this, 'undoStack', 'redoStack', () => withMove(this, 'undoStack', 'redoStack', () => origUndo.apply(this, args), 'undo')); };
     FlowchartViewer.prototype.redo = function (...args) { return kbKeys(this) ? this.redoKanban() : withBoard(this, 'redoStack', 'undoStack', () => withMove(this, 'redoStack', 'undoStack', () => origRedo.apply(this, args), 'redo')); };

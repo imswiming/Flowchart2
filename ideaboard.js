@@ -890,6 +890,66 @@
             this.kanbanChanged();
             return item;
         },
+        // ----- ⚖️ Add to Pugh (a selected node's button) -----
+        // Where a node would go as a Pugh column: { card } for a node in a
+        // Kanban card's branch (the card's Pugh matrix: its checklist items are
+        // the columns), {} for any other (the flowchart's morph matrix: its
+        // ideas are the columns). null where it makes no sense: a card, column
+        // or checklist item itself (already a card or a column), the criteria's
+        // own nodes, the Gantt branch.
+        vmPughNodeTarget(d) {
+            const data = d && d.data;
+            if (!data || !d.parent || this.isPlaceholderNodeData(data) || this._critView) return null;
+            if (!String(data.name || '').replace(/<[^>]*>/g, '').trim() && !data._nodePhotoUrl) return null;
+            // (A bullet node under a checklist item can go: it becomes an item of its own.)
+            if (typeof data._kanban === 'string' && !data._kanban.startsWith('bl:')) return null;
+            let card = null;
+            for (let a = d; a; a = a.parent) {
+                const x = a.data;
+                if (!x) continue;
+                if (x._critId || x._critG || x._gantt || x._colViewId || x._critTop || x._critHost !== undefined || x._cardCritG || x._cardCrit || x._cardCritL) return null;
+                if (!card && typeof x._kanban === 'string' && x._kanban !== 'root' && !/^(col|ck|row|bl):/.test(x._kanban) && typeof this.kbCard === 'function') card = this.kbCard(x._kanban);
+            }
+            return card ? { card } : {};
+        },
+        vmNodeToPugh(d) {
+            const t = this.vmPughNodeTarget(d);
+            if (!t) return;
+            const data = d.data;
+            const name = String(data.name || '').replace(/<[^>]*>/g, '').replace(/(\s*\(Simplify\?\))+\s*$/, '').replace(/\s+/g, ' ').trim();
+            const key = s => String(s || '').replace(/\s+/g, ' ').trim().toLowerCase();
+            if (t.card) {
+                if (!name) { this.showNotification('Name the node first.'); return; }
+                if (t.card.checklist.some(it => key(it.text) === key(name))) { this.showNotification(`"${name}" is already a column of "${t.card.title}"'s Pugh matrix.`); return; }
+                if (typeof this.pushUndo === 'function') this.pushUndo();
+                t.card.checklist.push({ id: uid('ck'), text: name, done: false });
+                this.kanbanChanged();
+                this.showNotification(`Added "${name}" to "${t.card.title}" - a column of its Pugh matrix.`);
+                return;
+            }
+            // The flowchart's own matrix (not a card's), made if there's none.
+            this.vmEnsure();
+            const L = this.vmorphs;
+            let main = L.list.find(m => m.id === L.active && !m.card) || L.list.find(m => !m.card && !m.hidden) || L.list.find(m => !m.card);
+            if (!main) { main = { id: uid('mx'), name: 'Morph matrix', items: [], combos: [] }; L.list.push(main); }
+            if (main.hidden) delete main.hidden;
+            if (L.active !== main.id) { L.active = main.id; this._vmTarget = null; this._vmCombo = null; }
+            if (name && (main.items || []).some(it => !it.combo && it.type === 'note' && key(it.text) === key(name))) {
+                this.showNotification(`"${name}" is already a column of the Pugh matrix.`);
+                return;
+            }
+            pickRow(this, `Add "${name || 'this picture'}" to the Pugh matrix - which criterion does it belong to?`, async (rowId, rowName) => {
+                let items = data._nodePhotoUrl ? await this.ibFromNodes([data]) : [];
+                if (!items.length) {
+                    const w = clamp(Math.round(Math.sqrt(name.length) * 34), 200, 420);
+                    items = [{ id: uid('it'), type: 'note', text: name, color: '#ffffff', w, h: Math.round(w * 0.75), x: 0, y: 0 }];
+                }
+                this._vmTarget = rowId;
+                this._vmCombo = null;
+                this.morphAddItems(items);
+                this.showNotification(`Added "${name || 'the picture'}" under "${rowName}" - a column of the Pugh matrix.`);
+            });
+        },
         // ----- More than one matrix -----
         vmMatrices() { return this.vmorphs ? this.vmorphs.list : []; },
         vmMatrixOpen(id) {
@@ -4625,6 +4685,9 @@
         // A Kanban card's node: the card's morph matrix (its checklist items the rows).
         const kb = typeof data._kanban === 'string' && !/^(ck|bl|col|row):/.test(data._kanban) && data._kanban !== 'root' && typeof this.kbCard === 'function' && this.kbCard(data._kanban);
         if (kb) out.push({ label: '🧩', title: `Morph matrix of "${kb.title}": its checklist items are the rows, the bullets in their notes the ideas`, activate: () => this.vmCardMatrix(kb.id), fontSize: 18 });
+        // ⚖️ Add to Pugh: the node becomes a column of a Pugh matrix.
+        const pugh = this.vmPughNodeTarget(d);
+        if (pugh) out.push({ label: '⚖️', title: pugh.card ? `Add to Pugh: a new checklist item on "${pugh.card.title}" (a column of its Pugh matrix)` : 'Add to Pugh: a new idea in the morph matrix (a column of its Pugh matrix) - you choose its criterion', activate: () => this.vmNodeToPugh(d), fontSize: 18 });
         return out.length ? (out.length === 1 ? out[0] : out) : r;
     });
     wrap('renderFlowchart', function (orig, args) {

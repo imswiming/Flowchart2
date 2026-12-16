@@ -137,6 +137,8 @@
         ['#flowchart', 'flowchart']
     ];
     const areaOf = (el) => {
+        // (A key pressed with nothing focused comes from the document itself.)
+        if (!el || typeof el.closest !== 'function') return 'page';
         for (const [sel, name] of AREAS) if (el.closest(sel)) return name;
         const box = el.closest('[id]');
         return box ? `#${box.id}` : 'page';
