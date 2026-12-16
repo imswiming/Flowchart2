@@ -54,6 +54,7 @@
   <script src="vendor/ckeditor5/ckeditor5.umd.js" defer></script>
   <script src="cloud-config.js" defer></script>
   <script src="version.js" defer></script>
+  <script src="debuglog.js" defer></script>
   <script src="script.js" defer></script>
   <script src="sharing.js" defer></script>
   <script src="backups.js" defer></script>
@@ -70,6 +71,8 @@
 <script src="ideaboard.js" defer></script>
 <script src="notetools.js" defer></script>
   <script src="splitview.js" defer></script>
+  <script src="rectselect.js" defer></script>
+  <script src="aiexchange.js" defer></script>
   <!-- Last: it records the other scripts' actions (their final versions). -->
   <script src="actionlog.js" defer></script>
   <style>
@@ -387,6 +390,7 @@
         <button class="menu-item" id="hamburger-import">⬆ Import All</button>
         <button class="menu-item" id="hamburger-ai-export">🤖 Export to AI</button>
         <button class="menu-item" id="hamburger-ai-import">🤖 Import from AI</button>
+        <button class="menu-item" id="hamburger-debug-log" data-debug-log>🐞 Copy debug log</button>
         <button class="menu-item" id="hamburger-open">📂 Open</button>
         <button class="menu-item" id="hamburger-toggle-placeholders">👻 Hide Placeholders</button>
         <button class="menu-item" id="hamburger-cloud-sync">☁ Cloud Sync</button>
@@ -428,6 +432,7 @@
         <button class="menu-item" type="button" data-for="event-btn">⏰ Event</button>
         <button class="menu-item" type="button" data-for="ai-export-btn">🤖 Export to AI</button>
         <button class="menu-item" type="button" data-for="ai-import-btn">🤖 Import from AI</button>
+        <button class="menu-item" type="button" data-debug-log title="Everything an AI needs to troubleshoot the app">🐞 Copy debug log</button>
         <button class="menu-item" type="button" data-for="export-chart-btn">⬇ Export Chart</button>
         <button class="menu-item" type="button" data-for="export-btn">⬇ Export All</button>
         <button class="menu-item" type="button" data-for="import-btn">⬆ Import All</button>
@@ -807,7 +812,7 @@ grant execute on function get_db_size() to anon;</pre>
       const local = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
       let force = false;
       try { force = localStorage.getItem('enable-sw') === '1'; } catch (e) { /* storage blocked */ }
-      if (!local || force) {
+      if ((!local || force) && location.protocol !== 'file:') {
         window.addEventListener('load', () => {
           navigator.serviceWorker.register('sw.js').catch((err) => console.warn('Offline cache unavailable:', err));
         });

@@ -298,6 +298,8 @@
                 critNodes.splice(i < 0 ? critNodes.length : i, 0, x);
             });
             G.group.children = critNodes;
+            // The criteria drawn: one gone from the group by the next write-back was deleted.
+            G.shown = new Set(this.criteria.map(c => c.id));
             // It isn't drawn, so it can't stay folded.
             delete G.group._collapsed;
             // The top row keeps its "+" (before the group).
@@ -336,6 +338,11 @@
             });
             // Criteria moved left / right among themselves: the list follows.
             const order = (G.group.children || []).filter(x => x && x._critG === 'c').map(x => x._critId);
+            // A criterion node deleted here: the criterion goes, everywhere.
+            if (G.shown) {
+                (this.criteria || []).filter(c => G.shown.has(c.id) && !order.includes(c.id)).forEach(c => this.critDeleteEverywhere(c.id, true));
+                G.shown = null;
+            }
             const listed = (this.criteria || []).filter(c => order.includes(c.id));
             if (listed.some((c, i) => c.id !== order[i])) {
                 const byId = new Map(this.criteria.map(c => [c.id, c]));
@@ -400,10 +407,67 @@
             spread.forEach(id => this.critSpread(id));
         },
 
+        // A criterion deleted everywhere: the list, every node's and option's ideas
+        // under it, every card's Criteria group, every morph / Pugh matrix (row,
+        // weight, scores, notes) and the Pugh panel. A card-only criterion: that
+        // card's node and its scores. quiet: data only (inside a redraw).
+        critDeleteEverywhere(id, quiet) {
+            if (!id) return;
+            if (!quiet && typeof this.pushUndo === 'function') this.pushUndo();
+            if (Array.isArray(this.criteria)) {
+                const i = this.criteria.findIndex(c => c.id === id);
+                if (i >= 0) this.criteria.splice(i, 1); // (in place: the Pugh panel's merge keys on the list)
+            }
+            (this.criteriaOptions || []).forEach((o) => { if (o && o._crit) delete o._crit[id]; });
+            const walk = (n) => {
+                if (!n || typeof n !== 'object') return;
+                if (n._crit && typeof n._crit === 'object') delete n._crit[id];
+                ['children', '_critSaved', '_kbColSaved', '_children'].forEach((k) => {
+                    if (!Array.isArray(n[k])) return;
+                    n[k] = n[k].filter(x => !(x && (x._cardCrit === id || x._cardCritL === id)));
+                    n[k].forEach(walk);
+                });
+            };
+            walk(this.rootData);
+            (this.vmorphs ? this.vmorphs.list : []).forEach((m) => {
+                if (Array.isArray(m.rows)) m.rows = m.rows.filter(r => r !== id);
+                if (m.weights) delete m.weights[id];
+                (m.items || []).concat(m.combos || []).forEach((x) => { if (x.scores) delete x.scores[id]; });
+                if (m.cardScores) Object.values(m.cardScores).forEach((sc) => { if (sc) delete sc[id]; });
+                if (m.cmpNotes) delete m.cmpNotes[id];
+                if (Array.isArray(m.gates)) { m.gates = m.gates.filter(r => r !== id); if (!m.gates.length) delete m.gates; }
+                if (m.gatePass) Object.values(m.gatePass).forEach((g) => { if (g) delete g[id]; });
+                if (Array.isArray(m.foldRows)) m.foldRows = m.foldRows.filter(r => r !== id);
+            });
+            if (this._vmRowSel) this._vmRowSel.delete(id);
+            if (this._critG && this._critG.crits) this._critG.crits.delete(id);
+            // (Out of the Pugh panel's matrices first, or its sync brings it back.)
+            (Array.isArray(this.pughMatrices) ? this.pughMatrices : []).forEach((m) => {
+                if (Array.isArray(m.criteria)) m.criteria = m.criteria.filter(c => c && c.id !== id);
+                if (m.scores && typeof m.scores === 'object') Object.values(m.scores).forEach((sc) => { if (sc && typeof sc === 'object') delete sc[id]; });
+            });
+            try { this.syncPughCriteria(); } catch (e) { /* synced next time */ }
+            if (quiet) return;
+            if (this._ibMode === 'morph' && typeof this.renderMorphView === 'function') { this._vmSubs = null; this.renderMorphView(); }
+            if (this.rootData) this.renderFlowchart(this.rootData);
+            try { if (typeof this.renderPughPanel === 'function') this.renderPughPanel(); } catch (e) { /* drawn next time */ }
+            this.autosave();
+        },
+
         // ----- The criteria as a note -----
         // A "🎯 Global criteria" note tab: each criterion a Title, under it a bullet for
         // every node with something under that criterion, and that as bullets
         // under it (like the flowchart). Written from the flowchart - not to type in.
+        // A note written by the app again: the headings folded in it (by their
+        // text) stay folded.
+        keepNoteFolds(old, html) {
+            if (!old || !/data-folded/.test(old)) return html;
+            const txt = h => h.replace(/<[^>]*>/g, '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&nbsp;/g, ' ').trim();
+            const folded = new Set();
+            old.replace(/<(h[1-6])\b[^>]*data-folded="true"[^>]*>([\s\S]*?)<\/\1>/g, (m, tag, inner) => { folded.add(txt(inner)); return m; });
+            if (!folded.size) return html;
+            return html.replace(/<(h[1-6])((?:(?!data-folded)[^>])*)>([\s\S]*?)<\/\1>/g, (m, tag, attrs, inner) => (folded.has(txt(inner)) ? `<${tag}${attrs} data-folded="true">${inner}</${tag}>` : m));
+        },
         critUpdateNotesTab() {
             if (this._critView || this._bakPreview || !Array.isArray(this.notesTabs)) return;
             const NAME = '🎯 Global criteria';
@@ -434,24 +498,27 @@
             const t = this.getActiveNotesTarget && this.getActiveNotesTarget();
             if (t && t.tabId === tab.id && t.editor && t.editor.ui.focusTracker.isFocused) return;
             const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-            const live = arr => (Array.isArray(arr) ? arr : []).filter(x => x && (!this.isPlaceholderNodeData(x) && plainName(x.name).trim() || x._nodePhotoUrl));
+            // (An unnamed new node - "New Node" - isn't listed.)
+            const fresh = x => /^new node$/i.test(plainName(x && x.name).trim());
+            const live = arr => (Array.isArray(arr) ? arr : []).filter(x => x && !fresh(x) && (!this.isPlaceholderNodeData(x) && plainName(x.name).trim() || x._nodePhotoUrl));
             const bullets = arr => live(arr).map(x => `<li>${esc(plainName(x.name).trim() || '(picture)')}${list(x.children)}</li>`).join('');
             const list = arr => (live(arr).length ? `<ul>${bullets(arr)}</ul>` : '');
             const hosts = [];
             const walk = (n) => {
                 if (!n || typeof n !== 'object' || n._critG || n._critId) return;
-                if (n !== this.rootData && this.critHasContent(n)) hosts.push(n);
+                if (n !== this.rootData && !fresh(n) && this.critHasContent(n)) hosts.push(n);
                 const kids = n._critOn ? n._critSaved : n._kbColView ? n._kbColSaved : n.children;
                 (Array.isArray(kids) ? kids : []).forEach(walk);
             };
             walk(this.rootData);
-            (this.criteriaOptions || []).forEach((o) => { if (o && (o.name || '').trim()) hosts.push(o); });
-            const html = this.criteria.map((c) => {
+            (this.criteriaOptions || []).forEach((o) => { if (o && (o.name || '').trim() && !fresh(o)) hosts.push(o); });
+            let html = this.criteria.map((c) => {
                 const items = hosts.filter(h => live(h._crit && h._crit[c.id]).length || ((this.criteriaOptions || []).includes(h) && this.critShowsUnder(h, c.id)))
                     // (Ideas from the morph matrix go straight under the criterion.)
                     .map(h => (h.id === 'vm-host' ? bullets(h._crit && h._crit[c.id]) : `<li>${esc(plainName(h.name).trim() || '(no name)')}${list(h._crit && h._crit[c.id])}</li>`)).join('');
-                return `<h4>${esc(c.name)}</h4>${items ? `<ul>${items}</ul>` : '<p>(nothing under it yet)</p>'}`;
+                return `<h4>${esc(c.name)}</h4>${items ? `<ul>${items}</ul>` : ''}`;
             }).join('') + '<p><i>Written from the flowchart\'s criteria - edit them there.</i></p>';
+            html = this.keepNoteFolds(tab.content, html);
             if (tab.content === html) return;
             tab.content = html;
             try { if (typeof this.refreshEmbeddedEditors === 'function') this.refreshEmbeddedEditors(); } catch (e) { /* drawn next time */ }
@@ -1417,11 +1484,7 @@
         try { this.paintCritGlobal(); } catch (e) { /* drawn next time */ }
         // The criteria note follows (a moment later, once, not on every redraw).
         clearTimeout(this._critNoteTimer);
-        this._critNoteTimer = setTimeout(() => {
-            try { this.critUpdateNotesTab(); } catch (e) { console.error('Criteria note:', e); }
-            // Its Kanban counterpart (kanban.js).
-            try { if (typeof this.kbUpdateCritNotesTab === 'function') this.kbUpdateCritNotesTab(); } catch (e) { console.error('Kanban criteria note:', e); }
-        }, 600);
+        this._critNoteTimer = setTimeout(() => { try { this.critUpdateNotesTab(); } catch (e) { console.error('Criteria note:', e); } }, 600);
         this.paintCritPicks();
         this.updateCritBanner();
         if (this._critView) this.hideCritScaffold();
@@ -1615,60 +1678,6 @@
         if (app.selectedNode && !document.querySelector('.radial-add-btn-layer')) app.refreshRadialButtons();
         if (picks.size > 1) app.showNotification(`${picks.size} nodes picked - 🎯 on one of them shows their criteria side by side. Esc clears.`, 3500);
     }, true);
-    // Shift + drag on empty chart space: a rectangle, and every node it
-    // touches is picked (added to what's picked already), as if each was
-    // Shift + clicked. Kept from the chart's pan, which would otherwise take
-    // the drag.
-    document.addEventListener('mousedown', (e) => {
-        const app = window.__flowchartApp;
-        if (!app || app._critView || !e.shiftKey || e.button !== 0 || typeof d3 === 'undefined') return;
-        const svg = e.target && e.target.closest && e.target.closest('#flowchart svg');
-        if (!svg || e.target.closest('#flowchart g.node, .radial-add-btn-layer, .fold-arrow-btn')) return;
-        e.preventDefault();
-        e.stopPropagation();
-        const x0 = e.clientX;
-        const y0 = e.clientY;
-        const box = document.createElement('div');
-        box.className = 'flow-rect-select';
-        box.style.cssText = 'position:fixed;z-index:3000;pointer-events:none;border:1.5px dashed var(--accent, #00a67e);background:rgba(0,166,126,0.12);border-radius:3px;display:none;';
-        document.body.appendChild(box);
-        let r = null;
-        const move = (ev) => {
-            const x1 = ev.clientX;
-            const y1 = ev.clientY;
-            r = { left: Math.min(x0, x1), top: Math.min(y0, y1), right: Math.max(x0, x1), bottom: Math.max(y0, y1) };
-            if (r.right - r.left < 4 && r.bottom - r.top < 4) { box.style.display = 'none'; return; }
-            Object.assign(box.style, { display: 'block', left: r.left + 'px', top: r.top + 'px', width: (r.right - r.left) + 'px', height: (r.bottom - r.top) + 'px' });
-        };
-        const up = () => {
-            window.removeEventListener('mousemove', move, true);
-            window.removeEventListener('mouseup', up, true);
-            box.remove();
-            // Its click (empty space) would let go of the picks: not this one.
-            app._critShiftDown = true;
-            setTimeout(() => { app._critShiftDown = false; }, 300);
-            if (!r || (r.right - r.left < 4 && r.bottom - r.top < 4)) return;
-            if (!app._critPicks) app._critPicks = new Set();
-            const picks = app._critPicks;
-            if (!picks.size && app.selectedNode && app.selectedNode.data && app.selectedNode.parent) picks.add(app.selectedNode.data);
-            let added = 0;
-            d3.selectAll('#flowchart g.node').each(function (d) {
-                if (!d || !d.data || !d.parent || d._hidden || app.isPlaceholderNodeData(d.data)) return;
-                for (let a = d; a; a = a.parent) if (a.data && a.data._critG) return;
-                const shape = this.querySelector(':scope > rect') || this;
-                const b = shape.getBoundingClientRect();
-                if (!b.width && !b.height) return;
-                if (b.right < r.left || b.left > r.right || b.bottom < r.top || b.top > r.bottom) return;
-                if (!picks.has(d.data)) { picks.add(d.data); added++; }
-            });
-            app.paintCritPicks();
-            if (app.selectedNode && !document.querySelector('.radial-add-btn-layer')) app.refreshRadialButtons();
-            if (added) app.showNotification(`${picks.size} nodes picked - the node menu's delete and highlight act on all of them; 🎯 shows their criteria side by side. Esc clears.`, 3500);
-        };
-        window.addEventListener('mousemove', move, true);
-        window.addEventListener('mouseup', up, true);
-    }, true);
-
     // ... and the rest of that Shift + click goes nowhere either.
     ['pointerup', 'mouseup', 'click', 'dblclick'].forEach((type) => {
         document.addEventListener(type, (e) => {

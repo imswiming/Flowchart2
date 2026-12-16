@@ -34,6 +34,31 @@
     const BACKUP_EVERY = 30 * 60000;
     const BACKUPS_KEPT = 30;
 
+    // ----- The offline copy of the app -----
+    // Ticked in the popup, the folder also gets the app itself, in flowchart-app/,
+    // with "Open Flowchart (offline).html" beside it: opened from the disk, it runs
+    // without the website (or GitHub, or a connection). Each time the website is
+    // opened with the folder connected and it's a newer version than the copy,
+    // the copy is replaced - so it follows every update. The offline copy, once
+    // pointed at the same folder, saves its flowcharts there like the website
+    // does, and the website (checking the folder every 15 seconds) takes them in.
+    const OFFLINE_DIR = 'flowchart-app';
+    const OFFLINE_OPEN = 'Open Flowchart (offline).html';
+    const OFFLINE_KEY = 'flowchart-offline-copy';
+    const OFFLINE_EXTRA = [
+        'cloud-config.js', 'manifest.webmanifest', 'vendor/fonts/fraunces-OFL.txt',
+        'icons/apple-touch-icon.png', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png',
+        'help-images/layout-controls.svg', 'help-images/node-colors.svg', 'help-images/panels.svg',
+        'help-images/saving-sharing.svg', 'help-images/tree-building.svg'
+    ];
+    const isOfflineCopy = () => location.protocol === 'file:';
+    const offlineWanted = () => { try { return localStorage.getItem(OFFLINE_KEY) === '1'; } catch (e) { return false; } };
+    const LAUNCHER_HTML = `<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Flowchart (offline)</title>
+<meta http-equiv="refresh" content="0; url=${OFFLINE_DIR}/index.html"></head>
+<body style="font-family:sans-serif"><p>Opening the offline Flowchart... <a href="${OFFLINE_DIR}/index.html">Open it</a></p></body></html>
+`;
+
     // ----- A small key/value store of its own (the folder handle and what each file held) -----
     let dbPromise = null;
     const openDb = () => dbPromise || (dbPromise = new Promise((resolve) => {
@@ -147,6 +172,69 @@
     };
 
     const methods = {
+        // ----- The offline copy (see the top of this file) -----
+        // The app's files: those the service worker keeps (sw.js's lists, so a
+        // file added there is copied too), and a few more.
+        async offlineFileList() {
+            const sw = await (await fetch('sw.js', { cache: 'no-cache' })).text();
+            const listOf = (name) => {
+                const m = new RegExp(`const ${name} = \\[([\\s\\S]*?)\\];`).exec(sw);
+                return m ? Array.from(m[1].matchAll(/'([^']+)'/g)).map(x => x[1]) : [];
+            };
+            const cache = (/const CACHE_NAME = '([^']+)'/.exec(sw) || [])[1] || '';
+            const files = [...new Set([...listOf('IMMUTABLE'), ...listOf('REFRESHED'), ...OFFLINE_EXTRA])].filter(f => f && f !== './' && !/^\.\.|^\//.test(f));
+            if (!files.includes('index.html')) throw new Error('the list of the app\'s files could not be read');
+            return { files, version: `${window.APP_VERSION || 'dev'} ${cache}` };
+        },
+        async offlineCopyVersion() {
+            try {
+                const dir = await this._lf.handle.getDirectoryHandle(OFFLINE_DIR);
+                return (await (await (await dir.getFileHandle('offline-version.txt')).getFile()).text()).trim();
+            } catch (e) { return ''; }
+        },
+        // Writes (or brings up to date) the copy. force: even when it's the same version.
+        async writeOfflineCopy(force) {
+            if (isOfflineCopy() || !this.folderConnected() || (!offlineWanted() && !force)) return false;
+            if (this._offlineBusy) return this._offlineBusy;
+            const lf = this._lf;
+            this._offlineBusy = (async () => {
+                try {
+                    const { files, version } = await this.offlineFileList();
+                    if (!force && (await this.offlineCopyVersion()) === version) return true;
+                    // Everything fetched first: a copy is never left half old, half new.
+                    const got = await Promise.all(files.map(async (f) => {
+                        const res = await fetch(f, { cache: 'no-cache' });
+                        if (!res.ok) throw new Error(`${f}: ${res.status}`);
+                        return [f, await res.blob()];
+                    }));
+                    const root = await lf.handle.getDirectoryHandle(OFFLINE_DIR, { create: true });
+                    for (const [f, blob] of got) {
+                        const parts = f.split('/');
+                        let dir = root;
+                        for (const p of parts.slice(0, -1)) dir = await dir.getDirectoryHandle(p, { create: true });
+                        await writeFile(dir, parts[parts.length - 1], blob);
+                    }
+                    await writeFile(root, 'offline-version.txt', version + '\n');
+                    await writeFile(lf.handle, OFFLINE_OPEN, LAUNCHER_HTML);
+                    this._offlineState = { ok: true, version, at: Date.now() };
+                    return true;
+                } catch (err) {
+                    console.error('Offline copy failed:', err);
+                    this._offlineState = { ok: false, error: err.message || String(err) };
+                    return false;
+                } finally {
+                    this._offlineBusy = null;
+                    this.renderLocalFolderPopup();
+                }
+            })();
+            return this._offlineBusy;
+        },
+        offlineCopyAfterSync() {
+            if (this._offlineChecked || isOfflineCopy() || !offlineWanted() || !this.folderConnected()) return;
+            this._offlineChecked = true;
+            this.writeOfflineCopy(false);
+        },
+
         // ----- Start-up -----
         setupLocalFolder() {
             const open = () => this.showLocalFolderPopup();
@@ -160,7 +248,7 @@
             if (!supported()) return;
             (async () => {
                 const handle = await kvGet('handle');
-                if (!handle) return;
+                if (!handle) { if (isOfflineCopy()) setTimeout(() => this.showLocalFolderPopup(), 800); return; }
                 const state = (await kvGet('state')) || {};
                 let perm = 'prompt';
                 try { perm = await handle.queryPermission({ mode: 'readwrite' }); } catch (err) { /* treat as prompt */ }
@@ -237,6 +325,7 @@
                 if (!same) await kvSet('state', { files: {} });
                 clearTimeout(this._lf && this._lf.timer);
                 this._lf = this.newFolderState(handle, same ? this._lf.files : {}, 'granted');
+                this._offlineChecked = false;
                 this.hideFolderReconnect();
                 this.watchLocalFolder();
                 this.setFolderStatus('Connected. Saving...');
@@ -331,7 +420,7 @@
             lf.busy = (async () => {
                 try {
                     const ok = await this.folderSyncOnce(lf);
-                    if (ok) { lf.lastSync = Date.now(); lf.lastError = ''; }
+                    if (ok) { lf.lastSync = Date.now(); lf.lastError = ''; setTimeout(() => this.offlineCopyAfterSync(), 2000); }
                     return ok;
                 } catch (err) {
                     console.error('Folder sync failed:', err);
@@ -692,6 +781,7 @@
 .lf-table th:first-child, .lf-table td:first-child { text-align: left; overflow-wrap: anywhere; }
 .lf-table input[disabled] { opacity: 0.4; }
 .lf-folder-name { font-weight: bold; overflow-wrap: anywhere; }
+.lf-offline { margin-top: 8px; padding-top: 8px; border-top: 1px solid rgba(128,128,128,0.25); display: flex; flex-direction: column; gap: 4px; align-items: flex-start; }
 `;
             document.head.appendChild(st);
         },
@@ -728,6 +818,37 @@
             const n = Object.keys(lf.files).length;
             const when = lf.lastSync ? new Date(lf.lastSync).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '';
             el.textContent = lf.lastError ? `Last save failed: ${lf.lastError}` : `${n} flowchart file${n === 1 ? '' : 's'}${when ? ` - checked ${when}` : ''}.`;
+        },
+
+        offlineCopySection(el, button) {
+            const box = el('div', 'cs-text lf-offline');
+            if (isOfflineCopy()) {
+                box.append(el('div', 'lf-folder-name', '💻 This is the offline copy'));
+                box.append(el('p', 'cs-small cs-muted', `Version ${window.APP_VERSION || '?'}. It runs from the disk - no website or connection needed. ` +
+                    (this._lf ? 'Your changes are saved in this folder, and the website takes them in when it\'s open with the same folder. ' : 'Choose the folder this copy is in (the one with flowcharts/ in it) to open your flowcharts and save changes there - the website, connected to the same folder, takes them in. ') +
+                    'It\'s updated whenever the website is opened with that folder connected.'));
+                return box;
+            }
+            const lab = el('label', 'cs-small');
+            const cb = el('input');
+            cb.type = 'checkbox';
+            cb.checked = offlineWanted();
+            cb.disabled = !this.folderConnected();
+            cb.addEventListener('change', async () => {
+                try { localStorage.setItem(OFFLINE_KEY, cb.checked ? '1' : '0'); } catch (e) { /* storage blocked */ }
+                if (cb.checked) { this._offlineState = { busy: true }; this.renderLocalFolderPopup(); await this.writeOfflineCopy(false); }
+                else this.renderLocalFolderPopup();
+            });
+            lab.append(cb, document.createTextNode(' 💻 Keep an offline copy of the app in this folder'));
+            box.append(lab);
+            const st = this._offlineState;
+            let text = 'Open "' + OFFLINE_OPEN + '" in the folder to use the app without the website (or a connection). It\'s updated each time the website opens with a newer version, and changes made in it come back here through the folder.';
+            if (st && st.busy) text = 'Writing the offline copy...';
+            else if (st && st.ok) text = `Offline copy up to date (${st.version.split(' ')[0]}). Open "${OFFLINE_OPEN}" in the folder; there, choose this same folder once to open your flowcharts.`;
+            else if (st && st.error) text = 'The offline copy could not be written: ' + st.error;
+            if (offlineWanted() || st) box.append(el('div', 'cs-small cs-muted', text));
+            if (offlineWanted() && this.folderConnected()) box.append(button('Write it again now', 'cs-small-btn', async () => { this._offlineState = { busy: true }; this.renderLocalFolderPopup(); await this.writeOfflineCopy(true); }));
+            return box;
         },
 
         renderLocalFolderPopup() {
@@ -769,6 +890,7 @@
                 }));
                 if (lf) row.append(button('Disconnect', 'cs-danger', () => this.disconnectLocalFolder(), 'Stop using the folder (its files are left as they are)'));
                 pop.append(row);
+                pop.append(this.offlineCopySection(el, button));
                 const status = el('div', 'cs-status');
                 status.id = 'lf-status';
                 pop.append(status);

@@ -25,5 +25,8 @@ and every error / `console.error`. One line per action:
    Downloads folder. Ask the user to do this if there's no folder log.
 3. **In the browser**: `window.flowchartActionLog.text()` in the console.
 
+For the state rather than the steps, ☰ More > "🐞 Copy debug log" (debuglog.js)
+copies the app version, open view, recent console errors and the live data.
+
 Read the lines just before the problem: which action, on which node, and what the
 undo / redo counts did. Then reproduce those steps in the preview.

@@ -869,6 +869,7 @@ class FlowchartViewer {
         this.hamburgerTogglePlaceholdersBtn = document.getElementById('hamburger-toggle-placeholders');
 
         // AI Export/Import
+        window.__flowApp = this; // for the debug log (debuglog.js)
         this.aiExportBtn = document.getElementById('ai-export-btn');
         this.aiImportBtn = document.getElementById('ai-import-btn');
 
@@ -7275,7 +7276,7 @@ class FlowchartViewer {
             // the page - that makes the browser drop the finger). Judged on the
             // layout, with a dead zone near each tab's edges and a short pause
             // between swaps so the row doesn't flicker.
-            const others = pinnedTabs().filter(t => t !== tabEl && t.dataset.group === tabEl.dataset.group);
+            const others = pinnedTabs().filter(t => t !== tabEl);
             tabEl.style.transform = '';
             const now = Date.now();
             const hit = now - lastSwapAt < 90 ? null : others.find((t) => {
@@ -7396,23 +7397,26 @@ class FlowchartViewer {
             entries.push({ scope: this._activeNotesScope, tab: active, pinned: false });
         }
 
-        // Tabs the app writes itself (Kanban, Gantt, the criteria and morph
-        // notes) come first, then a divider line, then the person's own notes.
-        // Kept in their saved order within each group.
-        const made = entries.filter(e => this.isMadeNotesTab(e.scope, e.tab));
-        const own = entries.filter(e => !made.includes(e));
-        const shown = e => !(typeof this.isHiddenNotesTab === 'function' && this.isHiddenNotesTab(e.tab));
-        const ordered = made.filter(shown).length && own.filter(shown).length
-            ? [...made, { divider: true }, ...own] : [...made, ...own];
+        // Tool tabs (🎯 criteria, 🧩 morph, a Gantt's notes, ... - a name that
+        // starts with a symbol) first; a divider; then the plain notes, global
+        // (🌐) and this flowchart's.
+        const isTool = ({ scope, tab }) => (this.gantt && this.gantt.notesTabId === tab.id)
+            || (scope !== 'global' && /^[^\p{L}\p{N}\s]/u.test(String(tab.name || '').trim()));
+        const tools = entries.filter(isTool);
+        const plain = entries.filter(e => !isTool(e));
+        entries.length = 0;
+        entries.push(...tools);
+        if (tools.length && plain.length) entries.push({ divider: true });
+        entries.push(...plain);
 
-        ordered.forEach((entry) => {
-            if (entry.divider) {
+        entries.forEach(({ scope, tab, pinned, divider }) => {
+            if (divider) {
                 const d = document.createElement('div');
                 d.className = 'notes-tab-divider';
+                d.setAttribute('role', 'separator');
                 bar.appendChild(d);
                 return;
             }
-            const { scope, tab, pinned } = entry;
             // A card's own notes (kanban.js) are a hidden tab: never in the bar.
             if (typeof this.isHiddenNotesTab === 'function' && this.isHiddenNotesTab(tab)) return;
             const isActive = `${scope}:${tab.id}` === activeKey;
@@ -7426,8 +7430,6 @@ class FlowchartViewer {
             // and the bar is rebuilt between the two taps.)
             const tabKey = `${scope}:${tab.id}`;
             tabEl.dataset.key = tabKey;
-            // Dragging reorders within its own side of the divider only.
-            tabEl.dataset.group = made.includes(entry) ? 'made' : 'own';
             tabEl.addEventListener('click', (e) => {
                 if (e.target.closest('.matrix-tab-delete-btn') || e.target.tagName === 'INPUT') return;
                 // The click that ends a hold-and-drag reorder isn't a tap.
@@ -7473,16 +7475,6 @@ class FlowchartViewer {
         bar.appendChild(addBtn);
 
         return bar;
-    }
-
-    // A note tab the app writes and keeps up to date itself, not one the
-    // person made: the Kanban and Gantt notes, and the tabs signed with a
-    // "Written from ..." line (the criteria, Kanban criteria and morph notes).
-    isMadeNotesTab(scope, tab) {
-        if (!tab || scope === 'global') return false;
-        if (this.kanban && (tab.id === this.kanban.notesTabId || tab.id === this.kanban.cardTabId)) return true;
-        if (this.gantt && tab.id === this.gantt.notesTabId) return true;
-        return /<p><i>Written from [^<]*- edit them there\.<\/i><\/p>\s*$/.test(tab.content || '');
     }
 
     // Lightweight refresh of just the tab bar - switching/adding/deleting/
@@ -10803,6 +10795,21 @@ class FlowchartViewer {
         this.autosave();
     }
 
+    // A pasted picture: on the node itself, its text (if any) kept.
+    setNodePhotoKeepText(nodeOrData, dataUrl) {
+        const d = (nodeOrData && nodeOrData.data) ? nodeOrData : { data: nodeOrData };
+        const data = d.data;
+        const hasText = (data.name || '').trim() !== '' && !this.isPlaceholderNodeData(data);
+        if (!hasText) { this.setNodePhotoOnly(d, dataUrl); return; }
+        this.pushUndo();
+        data._nodePhotoUrl = dataUrl;
+        delete data._nodePhotoIsDrawing;
+        this.updateSimplifyPrefixes(d3.hierarchy(this.rootData));
+        if (this.resyncMorphRows()) this.renderMorphPanel();
+        this.renderFlowchart(this.rootData);
+        this.autosave();
+    }
+
     // Where a picture goes when it's pasted, taken from the camera button, or
     // drawn from a node's drawing button: an EMPTY node (no text) takes it
     // whole - the picture fills the node - while a node that has text gets it
@@ -10850,8 +10857,9 @@ class FlowchartViewer {
             const reader = new FileReader();
             reader.onload = async () => {
                 const dataUrl = await this.compressImageDataUrl(reader.result);
-                const where = this.addPictureToNode(node, dataUrl);
-                this.showNotification(where === 'child' ? 'Photo added as a child of the node.' : 'Photo added to node.');
+                // Into the node itself (its text kept, the picture with it).
+                this.setNodePhotoKeepText(node, dataUrl);
+                this.showNotification('Photo added to node.');
             };
             reader.readAsDataURL(blob);
         });
@@ -13645,11 +13653,11 @@ class FlowchartViewer {
             if (_kbGroup) out._kbGroup = true;
             // Bullets from the card notes have been drawn under this node (kanban.js).
             if (_kbBl) out._kbBl = true;
-            // A card's criterion nodes and the "Criteria nodes" parent holding
-            // them (kanban.js) - without these they come back as plain nodes,
-            // which the board then takes for new checklist items.
+            // One of a card's own criterion nodes (the 💡 button, kanban.js) -
+            // without this it comes back as a plain node and becomes a checklist item.
             if (node._cardCrit) out._cardCrit = node._cardCrit;
-            if (node._cardCritHead) out._cardCritHead = true;
+            if (node._cardCritG) out._cardCritG = true;
+            if (node._cardCritL) out._cardCritL = node._cardCritL;
             if (_colParent && typeof _colParent === 'object' && Object.keys(_colParent).length) out._colParent = _colParent;
             if (_colTrees && typeof _colTrees === 'object') {
                 const trees = {};
@@ -14869,11 +14877,12 @@ class FlowchartViewer {
             // is what shows it.
             if (this.isPlaceholderNodeData(d.data)) return (typeof window.flowThemePlaceholderStroke === 'function' && window.flowThemePlaceholderStroke(d.parent)) || '#8a93a3';
             // Highlighted (node menu): a bright orange outline.
-            if (d.data._hl) return NODE_HIGHLIGHT;
+            // ... and a card's own (local) criterion (kanban.js) has the same rim.
+            if (d.data._hl || d.data._cardCritL) return NODE_HIGHLIGHT;
             return mixWithWhite(nodeDisplayColor(d.data.color, d.data), 0.32);
         })
-        .attr('stroke-width', d => (d.data._hl && !this.isPlaceholderNodeData(d.data) ? '3.5px' : '1.5px'))
-        .classed('node-hl', d => !!d.data._hl);
+        .attr('stroke-width', d => ((d.data._hl || d.data._cardCritL) && !this.isPlaceholderNodeData(d.data) ? '3.5px' : '1.5px'))
+        .classed('node-hl', d => !!(d.data._hl || d.data._cardCritL));
 
         node.append('text')
         .attr('text-anchor', 'middle')
@@ -15325,6 +15334,11 @@ class FlowchartViewer {
         if (typeof self.criteriaRowButton === 'function') {
             const b = self.criteriaRowButton(targetDatum);
             if (b) deleteRowBtns.push(...(Array.isArray(b) ? b : [b]));
+        }
+        // 💡: the node as an idea under every criterion (kanban.js).
+        if (typeof self.nodeIdeaButton === 'function') {
+            const ib = self.nodeIdeaButton(targetDatum);
+            if (ib) deleteRowBtns.push(ib);
         }
         if (critLock && critLock.keep) {
             for (let i = deleteRowBtns.length - 1; i >= 0; i--) {

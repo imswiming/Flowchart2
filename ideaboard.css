@@ -212,7 +212,7 @@ html.theme-paper body {
 .ib-pugh-cell.own { background: color-mix(in srgb, var(--ib-crit) 7%, transparent); }
 .ib-score { flex: none; min-width: 52px; height: 36px; padding: 0 12px; border: 1px solid var(--ib-line); border-radius: 18px; background: var(--ib-surface-2); color: var(--ib-text); font: inherit; font-size: 22px; font-weight: 700; line-height: 1; cursor: pointer; }
 .ib-score:hover { border-color: var(--ib-sel); }
-.ib-score.best { background: var(--ib-accent); border-color: var(--ib-accent); color: #fff; }
+.ib-score.best { background: #3f8f5a; border-color: #3f8f5a; color: #fff; }
 .ib-score.none { color: var(--ib-sub); font-weight: 400; }
 .ib-pugh-tot, .ib-pugh-totlabel { position: absolute; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; justify-content: center; background: var(--ib-surface-2); }
 .ib-pugh-totlabel { align-items: flex-start; padding-left: 28px; font-family: var(--ib-head-font); font-size: 24px; font-weight: 700; border-right: 2px solid var(--ib-line); }
@@ -232,7 +232,7 @@ html.theme-paper body {
 .ib-pugh, .ib-pugh-head { position: absolute; }
 /* No edge along the top: the ideas stand above the table. */
 .ib-pugh-table { border-radius: 4px; clip-path: inset(0 -24px -24px -24px); }
-.ib-pugh-addcol { position: absolute; box-sizing: border-box; display: flex; align-items: flex-start; justify-content: center; background: transparent; border: 0; border-left: 1px solid var(--ib-line); color: var(--ib-sub); font-size: 24px; line-height: 1; cursor: pointer; }
+.ib-pugh-addcol { position: absolute; box-sizing: border-box; display: flex; align-items: center; justify-content: center; background: transparent; border: 0; border-left: 1px solid var(--ib-line); color: var(--ib-sub); font-size: 34px; line-height: 1; cursor: pointer; }
 .ib-pugh-addcol:hover { background: var(--ib-surface-2); color: var(--ib-crit); }
 .ib-th-idea.picking { cursor: pointer; }
 .ib-th-idea.picked { outline: calc(5px * var(--inv, 1)) solid var(--ib-sel); outline-offset: calc(2px * var(--inv, 1)); border-radius: 4px; }
@@ -342,34 +342,34 @@ body.ib-ranking #reflection-panel { display: none !important; }
 /* Pugh: the weights' column, between the criteria and the ideas */
 .ib-pugh-wthead, .ib-pugh-wtcell { position: absolute; box-sizing: border-box; display: flex; align-items: center; justify-content: center; }
 .ib-pugh-wthead { align-items: flex-end; padding-bottom: 14px; font-size: 15px; font-weight: 600; color: var(--ib-sub); }
-.ib-pugh-wtcell { border-right: 2px solid var(--ib-line); background: var(--ib-surface-2); }
-.ib-pugh-wt { min-width: 64px; height: 40px; padding: 0 10px; border: 1px solid var(--ib-line); border-radius: 8px; background: var(--ib-surface); color: var(--ib-text); font: inherit; font-size: 20px; font-weight: 600; cursor: pointer; }
+.ib-pugh-wtcell { border-right: 2px solid var(--ib-line); background: color-mix(in srgb, var(--ib-surface-2) 40%, var(--ib-surface)); }
+.ib-pugh-wt { min-width: 52px; height: 40px; padding: 0 8px; border: 1px solid var(--ib-line); border-radius: 8px; background: var(--ib-surface); color: var(--ib-text); font: inherit; font-size: 20px; font-weight: 600; cursor: pointer; }
 .ib-pugh-wt:hover { border-color: var(--ib-sel); color: var(--ib-sel); }
-.ib-pugh-wt.ib-on { background: var(--ib-text); color: var(--ib-surface); }
+.ib-pugh-wt.ib-on { background: color-mix(in srgb, var(--ib-accent) 16%, var(--ib-surface)); border-color: color-mix(in srgb, var(--ib-accent) 55%, var(--ib-line)); color: var(--ib-text); font-weight: 700; }
 /* Rank: only while the mouse is over its criterion (always on touch screens) */
 .ib-pugh-rank { opacity: 0; transition: opacity 0.12s; }
 .ib-pugh .ib-rowlabel:hover .ib-pugh-rank, .ib-pugh-rank:focus-visible { opacity: 1; }
 @media (hover: none) { .ib-pugh-rank { opacity: 1; } }
 /* An idea in the middle of its column (its fold button over the top) */
-.ib-pugh-fold.col { justify-content: center; padding: 44px 14px 14px; }
-.ib-pugh-fold.col > .ib-btn { position: absolute; top: 6px; left: 50%; transform: translateX(-50%); }
+.ib-pugh-fold.col { justify-content: center; padding: 14px; }
+.ib-pugh-fold.col > .ib-btn { position: absolute; top: 20px; left: 50%; transform: translateX(-50%); z-index: 1; }
 .ib-pugh-fold.col > .ib-th { flex: none; height: 100%; }
 
 /* The morph matrices as tabs along the top of the matrix, its title row (vmCanvasTabs).
    Bottom-left at the matrix's top-left corner; scaled up as the view zooms out so
    the 30px text never gets smaller than about 15px on screen. */
-.ib-cvtabs { position: absolute; display: flex; align-items: flex-end; gap: 6px; white-space: nowrap; transform-origin: 0 100%; transform: translateY(-100%) scale(max(1, calc(var(--inv, 1) * 0.5))); }
-.ib-cvtab { display: inline-flex; align-items: baseline; gap: 10px; padding: 6px 18px 8px; border: 0; border-bottom: 4px solid transparent; border-radius: 10px 10px 0 0; background: transparent; color: var(--ib-sub); font-family: var(--ib-head-font); font-size: 24px; font-weight: 600; cursor: pointer; max-width: 900px; }
+.ib-cvtabs { display: flex; align-items: flex-end; gap: 2px; white-space: nowrap; overflow-x: auto; max-width: 60vw; scrollbar-width: thin; }
+.ib-cvtab { display: inline-flex; align-items: baseline; gap: 8px; padding: 4px 10px 5px; border: 0; border-bottom: 3px solid transparent; border-radius: 8px 8px 0 0; background: transparent; color: var(--ib-sub); font-family: var(--ib-head-font); font-size: 14px; font-weight: 600; cursor: pointer; max-width: 320px; }
 .ib-cvtab > span { overflow: hidden; text-overflow: ellipsis; }
 .ib-cvtab:hover { color: var(--ib-text); background: color-mix(in srgb, var(--ib-text) 6%, transparent); }
-.ib-cvtab.on { color: var(--ib-text); font-size: 30px; font-weight: 700; border-bottom-color: var(--ib-crit); cursor: default; }
+.ib-cvtab.on { color: var(--ib-text); font-size: 15px; font-weight: 700; border-bottom-color: var(--ib-crit); cursor: default; }
 .ib-cvtab.on:hover { background: transparent; }
 .ib-cvtab.gone > span { font-style: italic; opacity: 0.7; }
 .ib-cvtab-x { font-family: var(--ib-font); font-size: 0.6em; opacity: 0; color: var(--ib-sub); cursor: pointer; }
 .ib-cvtab:hover .ib-cvtab-x { opacity: 0.7; }
 .ib-cvtab-x:hover { opacity: 1 !important; color: #e5533d; }
 @media (hover: none) { .ib-cvtab-x { opacity: 0.6; } }
-.ib-cvtab.add { font-family: var(--ib-font); font-size: 26px; padding: 4px 14px 8px; }
+.ib-cvtab.add { font-family: var(--ib-font); font-size: 18px; padding: 0 10px 3px; }
 
 /* A criterion's sub-rows: what's under it in the flowchart, indented under it */
 .ib-row.sub { background: color-mix(in srgb, var(--ib-crit) 4%, var(--ib-surface)); }
@@ -384,3 +384,157 @@ body.ib-ranking #reflection-panel { display: none !important; }
 /* The Pugh matrix's title, in the top-left corner of its box; a line under the ideas' row. */
 .ib-pugh-title { position: absolute; box-sizing: border-box; display: flex; align-items: flex-end; padding: 0 24px 12px; line-height: 1; font-family: var(--ib-head-font); font-size: 30px; font-weight: 700; color: var(--ib-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
 .ib-pugh-headline { position: absolute; background: var(--ib-line); }
+
+/* A Kanban card's own criterion in its Pugh matrix: blue, like its node. */
+.ib-rowlabel.ib-pugh-local span { color: #0c66e4; }
+.ib-rowlabel.ib-pugh-local { box-shadow: inset 4px 0 0 #0c66e4; }
+/* The morph row that pasted pictures go into (the one last clicked). */
+.ib-row.on { background: var(--ib-row-on); box-shadow: inset 0 0 0 2px var(--ib-accent); }
+/* Pugh matrix: the tick box on each idea, for ranking a selection. */
+.ib-pugh-tick { position: absolute; top: 8px; right: 8px; width: 24px; height: 24px; padding: 0; border-radius: 6px; border: 1.5px solid var(--ib-line, #c9c4b4); background: transparent; color: #fff; font-size: 15px; line-height: 20px; cursor: pointer; z-index: 3; }
+.ib-pugh-tick.on { background: var(--ib-accent); border-color: var(--ib-accent); }
+.ib-pugh-selcol { box-shadow: none; }
+/* A text idea's empty picture box (🖼 / 🎨) shows only while the mouse is over
+   the idea (or it's selected); otherwise it's just the text box. */
+.ib-item:not(:hover):not(.ib-sel) > .ib-note-pic.empty { display: none; }
+/* A folded morph row: a thin strip with its name and how many ideas it hides. */
+.ib-rowlabel.folded { flex-direction: row; align-items: center; gap: 10px; }
+.ib-rowlabel .ib-foldcount { font-size: 12px; color: var(--ib-sub); font-weight: 500; white-space: nowrap; }
+/* Morph matrix: an idea's delete button, top right while the mouse is over it. */
+.ib-delbtn { position: absolute; top: -12px; right: -12px; width: 26px; height: 26px; padding: 0; border-radius: 50%; border: 1px solid var(--ib-line); background: var(--ib-surface); color: var(--ib-text); font-size: 14px; line-height: 24px; cursor: pointer; display: none; z-index: 5; box-shadow: 0 2px 6px var(--ib-shadow); }
+.ib-item:hover > .ib-delbtn { display: block; }
+.ib-delbtn:hover { background: #e75480; border-color: #e75480; color: #fff; }
+/* An assumption's row: pink, like its node. */
+.ib-rowlabel.assump { border-left-color: #e75480; background: rgba(231, 84, 128, 0.12); }
+.ib-rowlabel.assump > span { color: #c2185b; }
+.ib-th-pick { cursor: pointer; }
+.ib-pugh-selcol .ib-th-idea { outline: none; }
+/* The morph matrix's outer corners: rounded. */
+.ib-row.first { border-top-left-radius: 12px; border-top-right-radius: 12px; }
+.ib-row.last { border-bottom-left-radius: 12px; border-bottom-right-radius: 12px; }
+.ib-rowlabel.first { border-top-left-radius: 12px; }
+.ib-rowlabel.last { border-bottom-left-radius: 12px; }
+.ib-pugh-hovfold:hover > .ib-btn { opacity: 1; }
+.ib-score-edit { width: 64px; min-width: 0; text-align: center; cursor: text; outline: none; border-color: var(--ib-sel) !important; box-shadow: 0 0 0 3px color-mix(in srgb, var(--ib-sel) 30%, transparent); }
+.ib-pugh-wt.ib-score-edit { width: 52px; }
+.ib-rowlabel.ib-pugh-rowsel { box-shadow: inset 0 0 0 3px var(--ib-accent); background: color-mix(in srgb, var(--ib-accent) 14%, var(--ib-surface)); }
+.ib-rank-btns .ib-rank-better { background: #1f9d55; border-color: #1f9d55; color: #fff; }
+.ib-rank-btns .ib-rank-worse { background: #d64545; border-color: #d64545; color: #fff; }
+.ib-rank-btns .ib-rank-better:hover { background: #18864a; }
+.ib-rank-btns .ib-rank-worse:hover { background: #bb3a3a; }
+.ib-rank-note { display: block; box-sizing: border-box; width: calc(100% - 28px); margin: 10px 14px 0; min-height: 52px; padding: 8px 10px; border: 1px solid var(--ib-line); border-radius: 10px; background: var(--ib-surface); color: var(--ib-text); font: inherit; font-size: 14px; resize: vertical; }
+.ib-rank-note:focus { outline: none; border-color: var(--ib-sel); }
+.ib-cmp-badge { position: absolute; top: 6px; right: 8px; border: 0; background: transparent; font-size: 16px; cursor: pointer; padding: 2px 4px; border-radius: 6px; color: var(--ib-sub); }
+.ib-cmp-badge:hover { background: color-mix(in srgb, var(--ib-text) 8%, transparent); }
+.ib-cmp-pop { display: flex; flex-direction: column; gap: 8px; padding: 12px; width: 320px; max-height: 60vh; overflow: auto; }
+.ib-cmp-row { display: flex; flex-direction: column; gap: 3px; }
+.ib-cmp-row textarea { font: inherit; font-size: 13px; padding: 6px 8px; border: 1px solid var(--ib-line); border-radius: 8px; background: var(--ib-surface); color: var(--ib-text); resize: vertical; }
+.ib-rowlabel { overflow: hidden; }
+.ib-rowlabel > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; flex: 0 1 auto; min-height: 0; }
+.ib-rowlabel > span.ib-lab-m { font-size: 0.82em; }
+.ib-rowlabel > span.ib-lab-l { font-size: 0.7em; -webkit-line-clamp: 5; }
+.ib-rowlabel > span.ib-lab-xl { font-size: 0.6em; -webkit-line-clamp: 6; }
+.ib-rowlabel > span.ib-lab-edit { display: block; -webkit-line-clamp: unset; overflow: visible; outline: 2px solid var(--ib-sel); outline-offset: 2px; border-radius: 4px; cursor: text; background: var(--ib-surface); }
+.ib-pugh-selframe { position: absolute; box-sizing: border-box; border: 3px solid var(--ib-accent); border-radius: 12px; background: color-mix(in srgb, var(--ib-accent) 8%, transparent); z-index: 2; }
+.ib-pugh-rowpick { cursor: pointer; }
+.ib-addmx-menu { max-height: 70vh; overflow-y: auto; min-width: 240px; }
+.ib-addmx-menu button { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 360px; }
+.ib-menu-sep { margin: 6px 4px 2px; padding-top: 6px; border-top: 1px solid var(--ib-line); font-size: 12px; font-weight: 700; color: var(--ib-sub); }
+.ib-menu-sub { padding: 4px 10px 2px; font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--ib-sub); }
+.ib-cvtab .ib-cvtab-x { opacity: 0.35; }
+.ib-pugh-tools .ib-crit-del { opacity: 0; transition: opacity 0.12s; }
+.ib-pugh .ib-rowlabel:hover .ib-crit-del, .ib-crit-del:focus-visible { opacity: 1; }
+@media (hover: none) { .ib-pugh-tools .ib-crit-del { opacity: 1; } }
+.ib-crit-del:hover { color: #d64545; }
+.ib-pugh-addrows { position: absolute; box-sizing: border-box; border-left: 1px solid var(--ib-line); pointer-events: none; }
+/* Pass / fail checks and the datum */
+.ib-score.ib-gate.pass { background: #3f8f5a; color: #fff; border-color: #3f8f5a; }
+.ib-score.ib-gate.fail { background: #d64545; color: #fff; border-color: #d64545; }
+.ib-gate-wt { font: inherit; font-size: 12px; color: var(--ib-sub); text-align: center; line-height: 1.2; padding: 4px; border: 1px dashed var(--ib-line); border-radius: 8px; background: transparent; cursor: pointer; }
+.ib-gate-wt:hover { border-color: var(--ib-sel); color: var(--ib-sel); }
+.ib-rowlabel.ib-gate-row > span { font-style: italic; }
+.ib-pugh-tools .ib-gate-tgl { opacity: 0; transition: opacity 0.12s; }
+.ib-pugh .ib-rowlabel:hover .ib-gate-tgl, .ib-gate-tgl:focus-visible { opacity: 1; }
+@media (hover: none) { .ib-pugh-tools .ib-gate-tgl { opacity: 1; } }
+.ib-pugh-cell.ib-pugh-failcol { opacity: 0.45; }
+.ib-pugh-colbtns { position: absolute; top: 20px; left: 0; right: 0; display: flex; justify-content: center; gap: 4px; z-index: 2; }
+.ib-pugh-colbtns .ib-datum-tgl { opacity: 0; transition: opacity 0.12s; }
+.ib-pugh-fold.col:hover .ib-datum-tgl, .ib-datum-tgl.ib-on, .ib-datum-tgl:focus-visible { opacity: 1; }
+@media (hover: none) { .ib-pugh-colbtns .ib-datum-tgl { opacity: 1; } }
+.ib-pugh-coltags { position: absolute; bottom: 4px; left: 0; right: 0; display: flex; justify-content: center; gap: 4px; pointer-events: none; }
+.ib-tag-datum, .ib-tag-fail { font-size: 11px; padding: 1px 6px; border-radius: 8px; }
+.ib-tag-datum { background: var(--ib-crit, #6b8f6b); color: #fff; }
+.ib-tag-fail { background: #d64545; color: #fff; }
+.ib-score.ib-datum-0 { cursor: default; }
+.ib-score.ib-datum-0:hover { border-color: var(--ib-line); }
+.ib-pugh-hovfold:hover .ib-pugh-colbtns .ib-btn, .ib-pugh-fold.col:hover .ib-pugh-colbtns .ib-datum-tgl, .ib-pugh-fold.col .ib-pugh-colbtns .ib-datum-tgl.ib-on { opacity: 1; }
+.ib-pugh-fold.col.ib-datum-on .ib-th { outline: 2px dashed var(--ib-crit, #6b8f6b); outline-offset: 2px; }
+/* Ranking on the Pugh matrix: the row, the baseline and the compared column, their trees */
+.ib-rank-rowhl { position: absolute; box-sizing: border-box; z-index: 3; border: 3px solid var(--ib-sel); border-radius: 8px; background: color-mix(in srgb, var(--ib-sel) 10%, transparent); }
+.ib-rank-colhl { position: absolute; box-sizing: border-box; z-index: 3; border: 3px solid; border-radius: 12px; }
+.ib-rank-colhl.base { border-color: #6b7a8f; background: color-mix(in srgb, #6b7a8f 8%, transparent); }
+.ib-rank-colhl.cmp { border-color: #d98a1c; background: color-mix(in srgb, #d98a1c 8%, transparent); }
+.ib-rank-coltag { padding: 1px 8px; border-radius: 8px; font-size: 12px; color: #fff; white-space: nowrap; }
+.ib-rank-colhl .ib-rank-coltag { position: absolute; top: -12px; left: 50%; transform: translateX(-50%); }
+.ib-rank-colhl.base .ib-rank-coltag, .ib-rank-tree.base .ib-rank-coltag { background: #6b7a8f; }
+.ib-rank-colhl.cmp .ib-rank-coltag, .ib-rank-tree.cmp .ib-rank-coltag { background: #d98a1c; }
+.ib-rank-trees { position: absolute; display: flex; flex-direction: column; gap: 14px; align-items: flex-start; }
+.ib-rank-treerow { display: flex; flex-direction: column; gap: 24px; align-items: center; }
+.ib-rank-treerow > .ib-rank-treemid { align-self: center; padding: 0; }
+.ib-rank-treeline { display: flex; flex-wrap: nowrap; align-items: center; gap: 10px; white-space: nowrap; }
+.ib-rank-treeline .ib-btn { font-size: 17px; padding: 8px 14px; }
+.ib-rank-treeline .ib-rank-is { font-size: 18px; font-weight: 600; color: var(--ib-sub); }
+.ib-rank-treeline .ib-rank-worse { background: #d64545; border-color: #d64545; color: #fff; }
+.ib-rank-treeline .ib-rank-better { background: #2e9b57; border-color: #2e9b57; color: #fff; }
+.ib-rank-treeline .ib-rank-wrtname { font-size: 18px; }
+.ib-rank-tree { width: 380px; max-height: 900px; overflow: auto; box-sizing: border-box; padding: 14px 16px; border: 3px solid; border-radius: 12px; background: var(--ib-surface, #fff); color: var(--ib-text); font-size: 15px; }
+.ib-rank-tree.base { border-color: #6b7a8f; }
+.ib-rank-tree.cmp { border-color: #d98a1c; }
+.ib-rank-treehead { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin-bottom: 8px; }
+.ib-rank-treehead b { font-size: 17px; }
+.ib-tree-ul { margin: 0; padding-left: 18px; }
+.ib-tree-ul .ib-tree-ul { margin-top: 3px; }
+.ib-tree-li { margin: 3px 0; line-height: 1.35; }
+.ib-tree-li.assump > span { color: #c0397a; }
+.ib-tree-pic { display: block; max-width: 140px; max-height: 100px; margin: 4px 0; border-radius: 6px; }
+.ib-tree-none { color: var(--ib-sub); font-style: italic; }
+.ib-btn.ib-gate-tgl.ib-on, .ib-btn.ib-datum-tgl.ib-on { background: color-mix(in srgb, var(--ib-accent) 16%, var(--ib-surface)); border-color: color-mix(in srgb, var(--ib-accent) 55%, var(--ib-line)); color: var(--ib-text); }
+.ib-score.neg { background: #d64545; border-color: #d64545; color: #fff; }
+/* The results row under the Pugh matrix */
+.ib-pugh-res, .ib-pugh-reslabel { position: absolute; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; }
+.ib-pugh-reslabel { font-size: 15px; font-weight: 600; color: var(--ib-sub); }
+.ib-res-num { min-width: 60px; padding: 4px 12px; border: 2px solid var(--ib-line); border-radius: 18px; background: var(--ib-surface); color: var(--ib-text); font-size: 22px; font-weight: 800; text-align: center; box-sizing: border-box; }
+.ib-res-num.best { background: #3f8f5a; border-color: #3f8f5a; color: #fff; }
+.ib-res-num.neg { color: #d64545; border-color: color-mix(in srgb, #d64545 50%, var(--ib-line)); }
+.ib-pugh-res small { font-size: 12px; color: var(--ib-sub); }
+.ib-pugh-res.fails .ib-res-num { opacity: 0.45; text-decoration: line-through; }
+.ib-pugh-res.fails small { color: #d64545; }
+.ib-rank-q .ib-rank-crit { display: block; font-size: 13px; color: var(--ib-sub); margin-bottom: 2px; }
+.ib-rank-q .ib-rank-cmpname { color: #d98a1c; }
+.ib-rank-q.ib-rank-than { padding: 8px 14px 4px; }
+.ib-rank-q .ib-rank-basename { color: var(--ib-text); }
+.ib-rank-treemid { display: flex; flex-direction: column; align-items: center; gap: 12px; align-self: center; padding: 0 6px; }
+.ib-rank-wrtline { text-align: center; font-size: 16px; }
+.ib-rank-treemid .ib-btn { font-size: 17px; padding: 10px 14px; }
+.ib-rank-treemid .ib-rank-is { text-align: center; font-size: 18px; font-weight: 600; color: var(--ib-sub); }
+.ib-rank-treemid .ib-rank-worse { background: #d64545; border-color: #d64545; color: #fff; }
+.ib-rank-treemid .ib-rank-better { background: #2e9b57; border-color: #2e9b57; color: #fff; }
+.ib-rank-q .ib-rank-wrt { color: var(--ib-sub); }
+.ib-rank-wrtname { display: inline-block; padding: 1px 8px; border-radius: 8px; background: #ffcc00; color: #2b2200; }
+.ib-rank-wrtname.local { background: #0c66e4; color: #fff; }
+.ib-rank-q .ib-rank-basename { color: #6b7a8f; }
+.ib-rank-wrtbox { display: flex; flex-direction: column; align-items: center; gap: 6px; margin-top: 18px; text-align: center; font-size: 16px; color: var(--ib-sub); }
+.ib-rank-wrtbox b { font-size: 18px; line-height: 1.25; }
+/* An option's own picture on its ranking card. */
+.ib-rank-optpic { display: block; max-width: 100%; max-height: 160px; margin: 4px 0 8px; border-radius: 6px; object-fit: contain; }
+/* The ranking comparison: cards or thumbnails. */
+.ib-rank-viewtgl { display: flex; gap: 4px; }
+.ib-rank-viewtgl .ib-btn.ib-on { background: color-mix(in srgb, var(--ib-accent) 16%, transparent); border-color: var(--ib-accent); color: inherit; }
+.ib-rank-thumbcard { display: flex; flex-direction: column; align-items: center; }
+.ib-rank-thumbcard .ib-rank-treehead { align-self: flex-start; }
+.ib-rank-thumbcard { width: 280px; }
+.ib-rank-thumb.ib-th { flex: none; width: 240px; height: 240px; margin-top: 6px; }
+.ib-rank-thumb .ib-th-text { font-size: 17px; font-weight: 600; }
+/* A card option's picture in its morph row label. */
+.ib-rowlabel.ib-haspic { gap: 8px; padding-top: 12px; padding-bottom: 12px; }
+.ib-rowpic { flex: 1 1 0; min-height: 0; width: 100%; object-fit: contain; border-radius: 6px; }
