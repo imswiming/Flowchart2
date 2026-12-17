@@ -174,7 +174,7 @@ html.theme-paper #view-letter-bar .zoom-btn.active::after { color: #ffffff; }
    to children out of sight, the nearest one's name in its colour. */
 #edge-hints .edge-hint { position: fixed; z-index: 850; display: flex; align-items: center; justify-content: center; width: 22px; height: 18px; border-radius: 5px; font: 700 12px system-ui, -apple-system, 'Segoe UI', Arial, sans-serif; line-height: 1; cursor: pointer; opacity: 0; transition: opacity 0.12s; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18); background: #48bb6c; color: #fff; }
 /* (Hidden until the mouse is over it; a wider spot to find it by, around the box.) */
-#edge-hints .edge-hint::before { content: ''; position: absolute; inset: -10px -14px; }
+#edge-hints .edge-hint::before { content: ''; position: absolute; inset: -26px -34px; border-radius: 50%; }
 #edge-hints .edge-hint:hover { opacity: 1; transform: scale(1.12); }
 #edge-hints .edge-hint.edge-hint-left { transform: scaleX(-1); }
 #edge-hints .edge-hint.edge-hint-left:hover { transform: scale(-1.12, 1.12); }

@@ -1302,6 +1302,47 @@
     // out of sight, a small box at that edge, on the line, with the nearest one's name (in
     // its colour). Clicking it brings that node into view.
     let hintBox = null;
+    // Clicking one: the chart slides across so that node sits at the left of the view (just
+    // right of the Notes panel, if it's open there), at the same height.
+    const focusLeft = (d) => {
+        const app = appOf();
+        const fp = document.getElementById('flowchart-panel');
+        const svg = d3.select('#flowchart svg');
+        if (!d || !app || !fp || svg.empty() || !app._zoomBehavior) return;
+        const view = fp.getBoundingClientRect();
+        let left = view.left;
+        const np = document.getElementById('reflection-panel');
+        if (np && np.offsetWidth && getComputedStyle(np).visibility !== 'hidden') {
+            const r = np.getBoundingClientRect();
+            if (r.right > left && r.left <= view.left + 4 && r.height > view.height / 2) left = r.right;
+        }
+        const t = d3.zoomTransform(svg.node());
+        const k = t.k;
+        // (Its box as drawn, so the gap to the left is the same for any node.)
+        const g = nodeEl(d);
+        const rect = g && g.querySelector(':scope > rect');
+        const boxLeft = rect ? rect.getBoundingClientRect().left : view.left + t.x + (d.x - (d._boxWidth || 140) / 2) * k;
+        const x = t.x + (left + 40 - boxLeft);
+        // (A smooth slide: only the chart's group moves each frame - cheap - and the
+        // view is set for real, with the chain and lines redrawn, once at the end.)
+        const grp = document.querySelector('#flowchart g');
+        const end = d3.zoomIdentity.translate(x, t.y).scale(k);
+        if (!grp || Math.abs(x - t.x) < 2) { svg.call(app._zoomBehavior.transform, end); return; }
+        if (focusLeft.raf) cancelAnimationFrame(focusLeft.raf);
+        const ms = 380, t0 = performance.now();
+        const ease = (u) => (u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2);
+        const step = (now) => {
+            const u = Math.min(1, (now - t0) / ms);
+            if (u < 1) {
+                grp.setAttribute('transform', `translate(${t.x + (x - t.x) * ease(u)},${t.y}) scale(${k})`);
+                focusLeft.raf = requestAnimationFrame(step);
+            } else {
+                focusLeft.raf = 0;
+                svg.call(app._zoomBehavior.transform, end);
+            }
+        };
+        focusLeft.raf = requestAnimationFrame(step);
+    };
     const edgeHints = () => {
         const app = appOf();
         const fp = document.getElementById('flowchart-panel');
@@ -1359,7 +1400,7 @@
             const r0 = reach.get(Math.round(w.y));
             if (r0 && (w.side > 0 ? r0.hi > right - 60 : r0.lo < left + 60)) return;
             let b = kids[n++];
-            if (!b) { b = document.createElement('div'); b.className = 'edge-hint'; hintBox.appendChild(b); b.addEventListener('click', () => { try { if (b.__d) app.ensureNodeInView(b.__d, 90); } catch (e) { /* fine */ } }); }
+            if (!b) { b = document.createElement('div'); b.className = 'edge-hint'; hintBox.appendChild(b); b.addEventListener('click', () => { try { focusLeft(b.__d); } catch (e) { /* fine */ } }); }
             b.__d = w.d;
             const name = (w.d.data && w.d.data.name) || '';
             // (Just an arrow, in the node's colour; its name on hover.)
