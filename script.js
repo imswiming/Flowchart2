@@ -3792,7 +3792,25 @@ class FlowchartViewer {
     // source/target line up) for the main hierarchy links. Pulled out into its own
     // method so updateStickyAncestors can redraw a link using an adjusted (sticky)
     // endpoint instead of a node's true position, using the exact same path shape.
-    computeLinkPathD(sourceX, sourceY, targetX, targetY, cornerRadius = 10) {
+    // A small gap between a line and the boxes it joins (as in the parents' chain).
+    linkEnds(d) {
+        if (!d || !d.source || !d.target) return null;
+        const GAP = 4;
+        const off = v => (v == null ? 0 : v - Math.round(v / 10) * 10);
+        if (this.orientation === 'LR') {
+            // (Out of the box's right side, into the next one's left.)
+            const ws = (d.source._boxWidth || this.NODE_WIDTH) / 2;
+            const wt = (d.target._boxWidth || this.NODE_WIDTH) / 2;
+            return { from: ws + GAP + off(d.source.x), to: wt + GAP - off(d.target.x) };
+        }
+        const s = d.source._bottomExtent;
+        const t = d.target._topExtent;
+        if (s == null || t == null) return null;
+        // (The lines' ends are rounded to tens, the boxes are not: measured from the rounded end.)
+        return { from: s + GAP + off(d.source.y), to: t + GAP - off(d.target.y) };
+    }
+
+    computeLinkPathD(sourceX, sourceY, targetX, targetY, cornerRadius = 10, ends = null) {
         if (this.orientation === 'LR') {
             // Any link whose source and target sit at the same height gets a plain
             // horizontal line. This covers a lone child, an odd-count symmetric middle
@@ -3802,13 +3820,23 @@ class FlowchartViewer {
             // up/down curve pair that appeared when sourceY and targetY were nearly
             // equal but not treated as a straight case.
             const isStraightLink = Math.abs(sourceY - targetY) < 1;
+            const dir = Math.sign(targetX - sourceX) || 1;
+            const connectionX = Math.round((sourceX + dir * 80) / 10) * 10;
+            // (Trimmed short of the boxes - never past the corners.)
+            if (ends) {
+                const x0 = sourceX + dir * ends.from;
+                const x1 = targetX - dir * ends.to;
+                if (isStraightLink) { if ((x1 - x0) * dir > 0) { sourceX = x0; targetX = x1; } }
+                else {
+                    if ((connectionX - dir * cornerRadius - x0) * dir >= 0) sourceX = x0;
+                    if ((x1 - (connectionX + dir * cornerRadius)) * dir >= 0) targetX = x1;
+                }
+            }
 
             if (isStraightLink) {
                 return `M ${sourceX},${sourceY} L ${targetX},${targetY}`;
             }
 
-            const dir = Math.sign(targetX - sourceX) || 1;
-            const connectionX = Math.round((sourceX + dir * 80) / 10) * 10;
             if (Math.abs(targetY - sourceY) < cornerRadius * 2) {
                 return `M ${sourceX},${sourceY} L ${connectionX - dir * cornerRadius},${sourceY} C ${connectionX},${sourceY} ${connectionX},${targetY} ${connectionX + dir * cornerRadius},${targetY} L ${targetX},${targetY}`;
             }
@@ -3826,10 +3854,20 @@ class FlowchartViewer {
         }
 
         const dir = Math.sign(targetX - sourceX) || 1;
+        const connectionY = Math.round((targetY - 80) / 10) * 10;
+        // (Trimmed short of the boxes - never past the corners.)
+        if (ends) {
+            const y0 = sourceY + ends.from;
+            const y1 = targetY - ends.to;
+            if (sourceX === targetX) { if (y1 > y0) { sourceY = y0; targetY = y1; } }
+            else {
+                if (y0 <= connectionY - cornerRadius) sourceY = y0;
+                if (y1 >= connectionY + cornerRadius) targetY = y1;
+            }
+        }
         if (sourceX === targetX) {
             return `M ${sourceX},${sourceY} L ${targetX},${targetY}`;
         }
-        const connectionY = Math.round((targetY - 80) / 10) * 10;
         // A short step sideways (under a parent pinned to the edge, say): one smooth S,
         // not two corners overlapping in a kink.
         if (Math.abs(targetX - sourceX) < cornerRadius * 2) {
@@ -4031,13 +4069,70 @@ class FlowchartViewer {
 
         const self = this;
         g.selectAll('path.link:not(.custom-link)').each(function (d) {
+            const before = this.getAttribute('d');
             set(this, 'd', isLR
                 ? self.computeLinkPathD(
                     snap10(d.source.x), snap10(d.source._stickyRenderPos),
-                    snap10(d.target.x), snap10(d.target._stickyRenderPos))
+                    snap10(d.target.x), snap10(d.target._stickyRenderPos), 10, self.linkEnds(d))
                 : self.computeLinkPathD(
                     snap10(d.source._stickyRenderPos), snap10(d.source.y),
-                    snap10(d.target._stickyRenderPos), snap10(d.target.y)));
+                    snap10(d.target._stickyRenderPos), snap10(d.target.y), 10, self.linkEnds(d)));
+            if (this.getAttribute('d') !== before) self._linksDirty = true;
+        });
+        this.dedupeLinkTrunks();
+    }
+
+    // A parent's lines to its children each run down from it, so the stretch they share
+    // (down from the parent, and along to each side) was drawn once per child, looking
+    // heavier above the fork than below. Each stretch is drawn once now: by the line to
+    // the farthest child on each side (one of them taking the part down from the parent),
+    // the others starting only where they turn off down to their own child. Run again
+    // when the lines move or some are hidden (so a hidden one never takes a stretch with it).
+    dedupeLinkTrunks() {
+        // (Only when a line moved, or some were hidden or shown: not every frame of a pan.)
+        if (this._linksDirty === false) return;
+        this._linksDirty = false;
+        const groups = new Map();
+        d3.selectAll('#flowchart path.link:not(.custom-link)').each(function (l) {
+            if (!l || !l.source) return;
+            const hidden = this.classList.contains('sticky-hidden') || this.style.display === 'none';
+            if (hidden) { if (this.style.strokeDasharray) this.style.strokeDasharray = ''; return; }
+            // (Lines cut off at the parents' chain, and ones not, each share only among themselves.)
+            let key = groups.get(l.source);
+            if (!key) { key = { cut: [], whole: [] }; groups.set(l.source, key); }
+            (this.classList.contains('sticky-clipped') ? key.cut : key.whole).push(this);
+        });
+        const lists = [];
+        groups.forEach((k) => { if (k.cut.length) lists.push(k.cut); if (k.whole.length) lists.push(k.whole); });
+        lists.forEach((els) => {
+            const info = els.map((el) => {
+                const dd = el.getAttribute('d') || '';
+                const cmds = (dd.match(/[MLQC]/g) || []).join('');
+                const n = (dd.match(/-?\d+(?:\.\d+)?/g) || []).map(Number);
+                if (n.length < 4) return null;
+                const x0 = n[0], y0 = n[1], x1 = n[2], y1 = n[3];
+                const tx = n[n.length - 2], ty = n[n.length - 1];
+                // (The trunk runs down, or across in the left-to-right layout.)
+                const down = Math.abs(x1 - x0) < 0.01;
+                const off = down ? tx - x0 : ty - y0;
+                const trunk = Math.hypot(x1 - x0, y1 - y0);
+                let r = 10;
+                if (cmds === 'MLQLQL') r = down ? Math.abs(n[6] - n[4]) : Math.abs(n[7] - n[5]);
+                return { el, cmds, off, side: cmds === 'ML' ? 0 : Math.sign(off), trunk, r };
+            }).filter(Boolean);
+            if (info.length < 2) { info.forEach(i => { if (i.el.style.strokeDasharray) i.el.style.strokeDasharray = ''; }); return; }
+            const far = {};
+            info.forEach((i) => { if (i.side && (!far[i.side] || Math.abs(i.off) > Math.abs(far[i.side].off))) far[i.side] = i; });
+            const trunkOwner = info.find(i => i.side === 0) || far[1] || far[-1];
+            info.forEach((i) => {
+                let skip = 0;
+                if (i.side === 0) skip = i === trunkOwner ? 0 : i.trunk;
+                else if (far[i.side] === i || i.cmds !== 'MLQLQL') skip = i === trunkOwner ? 0 : i.trunk;
+                // (Down from the parent, round its corner, and along to where it turns off.)
+                else skip = i.trunk + 1.1478 * i.r + Math.max(0, Math.abs(i.off) - 2 * i.r);
+                const v = skip > 0.5 ? `0 ${skip.toFixed(2)} 1000000` : '';
+                if (i.el.style.strokeDasharray !== v) i.el.style.strokeDasharray = v;
+            });
         });
     }
 
@@ -14662,8 +14757,10 @@ class FlowchartViewer {
             .attr('class', 'link')
             .attr('d', d => {
                 const snap10 = v => Math.round(v / 10) * 10;
-                return this.computeLinkPathD(snap10(d.source.x), snap10(d.source.y), snap10(d.target.x), snap10(d.target.y), cornerRadius);
+                return this.computeLinkPathD(snap10(d.source.x), snap10(d.source.y), snap10(d.target.x), snap10(d.target.y), cornerRadius, this.linkEnds(d));
             });
+        this._linksDirty = true;
+        this.dedupeLinkTrunks();
 
         if (this.customConnections.length > 0) {
             const nodeMap = new Map();

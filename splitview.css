@@ -145,7 +145,7 @@ html.theme-paper .split-divider:hover, html.theme-paper .split-divider.dragging 
 #sticky-chain { position: fixed; z-index: 900; align-items: center; max-width: 60vw; overflow: hidden; padding: 5px; border-radius: 10px; background: var(--panel-bg, #1b2330); }
 html.theme-paper #sticky-chain { background: #f3eddf; }
 #sticky-chain .sticky-node { flex: 0 1 auto; min-width: 0; max-width: 170px; padding: 6px 12px; border-radius: 6px; background: #48bb6c; color: #fff; font: 600 12px system-ui, -apple-system, 'Segoe UI', Arial, sans-serif; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
-#sticky-chain .sticky-node.sticky-more { background: transparent !important; color: var(--text); cursor: default; padding: 6px 4px; }
+#sticky-chain .sticky-node.sticky-more { background: rgb(250, 249, 240); border: 1.2px dashed rgb(181, 183, 160); color: #6b6f5e; cursor: default; display: flex; align-items: center; justify-content: center; box-sizing: border-box; }
 #sticky-chain .sticky-link { flex: 0 0 16px; height: 2px; background: #8a8a8a; }
 /* Paper theme: the toolbar's slate buttons take white letters, like its icons. */
 html.theme-paper :is(#top-flow-btn, #top-kanban-btn, #top-board-btn, #top-vmorph-btn, #top-split-btn, #top-notes-btn)::after { color: #ffffff; }
@@ -153,9 +153,14 @@ html.theme-paper :is(#top-flow-btn, #top-kanban-btn, #top-board-btn, #top-vmorph
 #sticky-chain-line { position: fixed; left: 0; top: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: 899; overflow: visible; }
 #sticky-chain-line path { fill: none; stroke: #8a8a8a; stroke-width: 1.5; }
 #flowchart g.node.sticky-hidden { visibility: hidden; }
-#flowchart svg.sticky-clipping .link { clip-path: url(#sticky-clip); }
+#flowchart svg.sticky-clipping .link.sticky-clipped { clip-path: url(#sticky-clip); }
 #sticky-chain.sticky-left { flex-direction: row-reverse; }
 
 /* A chain box sized as its node: the name centred, wrapping like the node's. */
 #sticky-chain .sticky-node.sticky-sized { flex: 0 0 auto; display: flex; align-items: center; justify-content: center; text-align: center; white-space: normal; line-height: 1.15; box-sizing: border-box; overflow: hidden; }
 #flowchart .link.sticky-hidden { visibility: hidden; }
+/* The pinned second row under the chain: each box over its own column. */
+#sticky-row { position: fixed; left: 0; top: 0; width: 0; height: 0; z-index: 900; }
+#sticky-row .sticky-node { position: fixed; display: flex; align-items: center; justify-content: center; text-align: center; white-space: normal; line-height: 1.15; box-sizing: border-box; overflow: hidden; cursor: pointer; font-family: system-ui, -apple-system, 'Segoe UI', Arial, sans-serif; }
+/* The view buttons F K M B (N) in a group of their own at the bottom right. */
+#view-letter-bar { position: absolute; right: 20px; bottom: 64px; z-index: 2600; display: flex; flex-direction: column; gap: 5px; }
