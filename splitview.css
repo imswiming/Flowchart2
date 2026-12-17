@@ -147,8 +147,13 @@ html.theme-paper #sticky-chain { background: #f3eddf; }
 #sticky-chain .sticky-node { flex: 0 1 auto; min-width: 0; max-width: 170px; padding: 6px 12px; border-radius: 6px; background: #48bb6c; color: #fff; font: 600 12px system-ui, -apple-system, 'Segoe UI', Arial, sans-serif; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
 #sticky-chain .sticky-node.sticky-more { background: rgb(250, 249, 240); border: 1.2px dashed rgb(181, 183, 160); color: #6b6f5e; cursor: default; display: flex; align-items: center; justify-content: center; box-sizing: border-box; }
 #sticky-chain .sticky-link { flex: 0 0 16px; height: 2px; background: #8a8a8a; }
-/* Paper theme: the toolbar's slate buttons take white letters, like its icons. */
-html.theme-paper :is(#top-flow-btn, #top-kanban-btn, #top-board-btn, #top-vmorph-btn, #top-split-btn, #top-notes-btn)::after { color: #ffffff; }
+/* Paper theme: the letter buttons light, like the paper's other round buttons and tabs
+   (cream with a tan edge, dark letters); the open view's in green. */
+html.theme-paper #view-letter-bar .zoom-btn { background: #ece5d6 !important; border: 1px solid #cfc4a9 !important; box-shadow: 0 1px 2px rgba(90, 75, 45, 0.16) !important; }
+html.theme-paper #view-letter-bar .zoom-btn:hover { background: #e0d7c3 !important; }
+html.theme-paper #view-letter-bar .zoom-btn.active { background: #6f8f6b !important; border-color: #6f8f6b !important; }
+html.theme-paper :is(#top-flow-btn, #top-kanban-btn, #top-board-btn, #top-vmorph-btn, #top-split-btn, #top-notes-btn)::after { color: #33302a; }
+html.theme-paper #view-letter-bar .zoom-btn.active::after { color: #ffffff; }
 /* The line from the sticky chain's last parent down to the node under it. */
 #sticky-chain-line { position: fixed; left: 0; top: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: 899; overflow: visible; }
 #sticky-chain-line path { fill: none; stroke: #8a8a8a; stroke-width: 1.5; }
