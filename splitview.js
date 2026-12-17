@@ -1298,8 +1298,94 @@
         });
     };
 
+    // Hints for the next node: where a line runs off the side of the screen to children
+    // out of sight, a small box at that edge, on the line, with the nearest one's name (in
+    // its colour). Clicking it brings that node into view.
+    let hintBox = null;
+    const edgeHints = () => {
+        const app = appOf();
+        const fp = document.getElementById('flowchart-panel');
+        const svg = document.querySelector('#flowchart svg');
+        const mobile = window.matchMedia('(max-width: 600px)').matches;
+        const on = !!(app && fp && svg && !mobile && app.orientation !== 'LR' && !app._kanbanMode && !app._ganttMode && !app._ibMode && fp.offsetWidth);
+        if (!hintBox) { hintBox = document.createElement('div'); hintBox.id = 'edge-hints'; document.body.appendChild(hintBox); }
+        if (!on) { if (hintBox.childElementCount) hintBox.innerHTML = ''; return; }
+        const view = fp.getBoundingClientRect();
+        let left = view.left;
+        const np = document.getElementById('reflection-panel');
+        if (np && np.offsetWidth && getComputedStyle(np).visibility !== 'hidden') {
+            const r = np.getBoundingClientRect();
+            if (r.right > left && r.left <= view.left + 4 && r.height > view.height / 2) left = r.right;
+        }
+        const right = view.right - 56;
+        const top = Math.max(view.top, chain && chain.style.display !== 'none' ? chain.getBoundingClientRect().bottom + 6 : view.top);
+        const clipping = svg.classList.contains('sticky-clipping');
+        const cr = svg.querySelector('#sticky-clip rect');
+        const k = (app.transform && app.transform.k) || 1;
+        // (One hint for each crossing and side: the nearest child past that edge.)
+        const want = new Map();
+        document.querySelectorAll('#flowchart path.link:not(.custom-link)').forEach((el) => {
+            const l = el.__data__;
+            if (!l || !l.target || el.classList.contains('sticky-hidden')) return;
+            const dd = el.getAttribute('d') || '';
+            const q = /Q\s*(-?[\d.]+)[ ,]+(-?[\d.]+)\s+(-?[\d.]+)[ ,]+(-?[\d.]+)/.exec(dd);
+            if (!q) return;
+            const m = el.getScreenCTM();
+            if (!m) return;
+            const y = (+q[2]) * m.d + m.f;
+            if (y < top + 4 || y > view.bottom - 10) return;
+            if (clipping && el.classList.contains('sticky-clipped') && cr && y < (+cr.getAttribute('y')) * m.d + m.f) return;
+            const tx = l.target.x * m.a + m.e;
+            const sx = (+q[1]) * m.a + m.e;
+            const side = tx > right ? 1 : tx < left ? -1 : 0;
+            if (!side) return;
+            // (The line itself on screen, not the parent's column off the same side.)
+            if ((side === 1 && sx > right) || (side === -1 && sx < left)) return;
+            const key = `${Math.round(y)}|${side}`;
+            const was = want.get(key);
+            // (And how many are out of sight that way: "…" after the name when more than one.)
+            if (!was || Math.abs(tx - sx) < Math.abs(was.tx - sx)) want.set(key, { d: l.target, y, side, tx, count: (was ? was.count : 0) + 1 });
+            else was.count++;
+        });
+        const kids = [...hintBox.children];
+        let n = 0;
+        want.forEach((w) => {
+            let b = kids[n++];
+            if (!b) { b = document.createElement('div'); b.className = 'edge-hint'; hintBox.appendChild(b); b.addEventListener('click', () => { try { if (b.__d) app.ensureNodeInView(b.__d, 90); } catch (e) { /* fine */ } }); }
+            b.__d = w.d;
+            const name = (w.d.data && w.d.data.name) || '';
+            // (The name shortened to fit; the "…" for more, and the arrow, always shown.)
+            const more = w.count > 1 && name ? '…' : '';
+            const key = `${w.side}|${name}|${more}`;
+            if (b.__key !== key) {
+                b.__key = key;
+                b.innerHTML = '';
+                const sp = (t, c) => { const e = document.createElement('span'); e.textContent = t; if (c) e.className = c; b.appendChild(e); };
+                if (w.side < 0) sp('‹', 'eh-arrow');
+                sp(name || '…', 'eh-name');
+                if (more) sp(more, 'eh-more');
+                if (w.side > 0) sp('›', 'eh-arrow');
+            }
+            b.title = name ? `${name} - show it` : 'More this way';
+            const g = nodeEl(w.d);
+            const rect = g && g.querySelector(':scope > rect');
+            const fill = rect ? getComputedStyle(rect).fill : '';
+            const empty = !name || !fill || fill === 'none' || fill === 'rgb(250, 249, 240)';
+            b.classList.toggle('edge-hint-empty', empty);
+            b.style.background = empty ? '' : fill;
+            b.style.color = empty ? '' : (darkText(fill) ? '#1d2b22' : '#ffffff');
+            b.style.fontSize = `${Math.max(10, Math.min(13, 11 * k))}px`;
+            b.style.display = '';
+            const r = b.getBoundingClientRect();
+            const x = w.side > 0 ? right - 6 - r.width : left + 6;
+            b.style.left = `${Math.round(x)}px`;
+            b.style.top = `${Math.round(w.y - r.height / 2)}px`;
+        });
+        for (let i = n; i < kids.length; i++) kids[i].remove();
+    };
+
     let queued = false;
-    const soon = () => { if (queued) return; queued = true; requestAnimationFrame(() => { queued = false; try { place(); updateChain(); } catch (e) { window.__stickyChainError = e; /* next time (kept for the debug log) */ } }); };
+    const soon = () => { if (queued) return; queued = true; requestAnimationFrame(() => { queued = false; try { place(); updateChain(); } catch (e) { window.__stickyChainError = e; /* next time (kept for the debug log) */ } try { edgeHints(); } catch (e) { window.__stickyChainError = e; } }); };
     let lastT = '';
     const start = () => {
         soon();
@@ -1307,8 +1393,8 @@
         // A view drawn again, or Notes opened / closed.
         // (Not the class and style changes on the chart's boxes and lines - the chain's own,
         // each frame of a pan, and the chart's as it pans - which drew it all a second time.)
-        const own = (n) => n.nodeType === 1 && (n.closest('#flowchart svg') || n.closest('#sticky-chain') || n.closest('#sticky-chain-line') || n.closest('#sticky-row'));
-        const mine = (n) => n.nodeType === 1 && (n.closest('#sticky-chain') || n.closest('#sticky-chain-line') || n.closest('#sticky-row'));
+        const own = (n) => n.nodeType === 1 && (n.closest('#flowchart svg') || n.closest('#sticky-chain') || n.closest('#sticky-chain-line') || n.closest('#sticky-row') || n.closest('#edge-hints'));
+        const mine = (n) => n.nodeType === 1 && (n.closest('#sticky-chain') || n.closest('#sticky-chain-line') || n.closest('#sticky-row') || n.closest('#edge-hints'));
         // (Nor the class the chart's panel takes while it pans.)
         const panning = r => r.type === 'attributes' && r.attributeName === 'class' && r.target.id === 'flowchart-panel';
         new MutationObserver((recs) => { if (recs.some(r => !panning(r) && !(r.type === 'attributes' ? own(r.target) : mine(r.target)))) soon(); }).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['style', 'class'] });
@@ -1316,7 +1402,7 @@
         // lagged behind a fast drag, the line's corner coming apart from the chart's).
         let hooked = null;
         let framed = false;
-        const inFrame = () => { if (framed) return; framed = true; requestAnimationFrame(() => { framed = false; try { updateChain(); } catch (e) { window.__stickyChainError = e; /* next time (kept for the debug log) */ } }); };
+        const inFrame = () => { if (framed) return; framed = true; requestAnimationFrame(() => { framed = false; try { updateChain(); } catch (e) { window.__stickyChainError = e; /* next time (kept for the debug log) */ } try { edgeHints(); } catch (e) { window.__stickyChainError = e; } }); };
         setInterval(() => {
             const app = appOf();
             const zb = app && app._zoomBehavior;
