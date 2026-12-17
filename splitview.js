@@ -1367,7 +1367,7 @@
             b.style.color = empty ? '' : (darkText(fill) ? '#1d2b22' : '#ffffff');
             b.style.display = '';
             const r = b.getBoundingClientRect();
-            const x = w.side > 0 ? right - 6 - r.width : left + 6;
+            const x = w.side > 0 ? right - 24 - r.width : left + 24;
             b.style.left = `${Math.round(x)}px`;
             b.style.top = `${Math.round(w.y - r.height / 2)}px`;
         });
