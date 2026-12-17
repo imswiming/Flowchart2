@@ -179,3 +179,4 @@ html.theme-paper #view-letter-bar .zoom-btn.active::after { color: #ffffff; }
 #edge-hints .edge-hint.edge-hint-left { transform: scaleX(-1); }
 #edge-hints .edge-hint.edge-hint-left:hover { transform: scale(-1.12, 1.12); }
 #edge-hints .edge-hint.edge-hint-empty { background: rgb(181, 183, 160); color: #fff; }
+#flowchart svg.fly-notext text { display: none; }
