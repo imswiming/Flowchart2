@@ -3395,7 +3395,8 @@
             const YELLOW = '#ffcc00';
             let g = kids.find(x => x && x._cardCritG);
             if (!g) {
-                g = { name: 'Criteria', color: YELLOW, _cardCritG: true, children: [] };
+                // (Folded: the criteria open only when asked for.)
+                g = { name: 'Criteria', color: YELLOW, _cardCritG: true, _collapsed: true, children: [] };
                 const last = kids[kids.length - 1];
                 const at = last && this.isPlaceholderNodeData(last) ? kids.length - 1 : kids.length;
                 kids.splice(at, 0, g);
@@ -5476,6 +5477,17 @@
         // The flowchart branch is brought up to date (names and layout as this
         // version draws them).
         if (this.kanban && this.kanban.cards.length) { try { this.syncKanbanFlow(); } catch (e) { console.error('Kanban branch:', e); } }
+        // Every card's Criteria node starts folded when a flowchart is opened (once
+        // per flowchart per visit - not again when it's updated from elsewhere).
+        try {
+            if (!this._kbCritFolded) this._kbCritFolded = new Set();
+            if (this.kanban && !this._kbCritFolded.has(this.currentSlotIndex)) {
+                this._kbCritFolded.add(this.currentSlotIndex);
+                let folded = 0;
+                this.kbCardCritGroups().forEach(({ g }) => { if (!g._collapsed) { g._collapsed = true; folded++; } });
+                if (folded && this.rootData && !this._critView) this.renderFlowchart(this.rootData);
+            }
+        } catch (e) { console.error('Folding card criteria:', e); }
         this._kbCardSigs = null;
         if (this.kanban) { this.kbStampCards(true); this.kbShareNewLinks(true); }
         try { this.kbShowCardTab(); } catch (e) { /* drawn with the notes */ }
