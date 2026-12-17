@@ -575,6 +575,9 @@
         const [r, g, b] = m.map(Number);
         return (0.299 * r + 0.587 * g + 0.114 * b) > 165;
     };
+    // A pinned copy's lettering: the colour the node's own text is drawn in (so it
+    // reads the same as the node), or by the fill when that isn't known.
+    const textColor = (nodeText, fill) => (nodeText && nodeText !== 'none' ? nodeText : (darkText(fill) ? '#1d2b22' : '#ffffff'));
     const updateChain = () => {
         els.fresh = false;
         if (!chain) return;
@@ -641,11 +644,13 @@
                     const fill = rect ? getComputedStyle(rect).fill : '';
                     // Its size as drawn at this zoom, so the chain's box matches it.
                     const sc = rect && rect.getScreenCTM() ? rect.getScreenCTM().a : 1;
-                    const txt = e && e.el.querySelector('text');
+                    // (The node's own name, not a button's text drawn inside it.)
+                    const txt = e && (e.el.querySelector(':scope > text') || e.el.querySelector('text'));
                     const fs = txt ? (parseFloat(getComputedStyle(txt).fontSize) || 12) * sc : 12;
                     const rx = rect ? (parseFloat(rect.getAttribute('rx')) || 6) * sc : 6;
                     const fw = txt ? getComputedStyle(txt).fontWeight : '600';
-                    got.push({ d: p, name, fill, w: e.r.width, h: e.r.height, fs, rx, fw });
+                    const tc = txt ? getComputedStyle(txt).fill : '';
+                    got.push({ d: p, name, fill, w: e.r.width, h: e.r.height, fs, rx, fw, tc });
                 }
                 if (got.length && tgt && onScreen(tgt.r)) { list = got; target = tgt; break; }
             }
@@ -789,7 +794,7 @@
             items.forEach((x) => {
                 const d = x.el.__data__;
                 const rect = x.el.querySelector(':scope > rect') || x.el.querySelector('rect');
-                const txt = x.el.querySelector('text');
+                const txt = x.el.querySelector(':scope > text') || x.el.querySelector('text');
                 const sc = rect && rect.getScreenCTM() ? rect.getScreenCTM().a : 1;
                 const fill = rect ? getComputedStyle(rect).fill : '';
                 const b = document.createElement('div');
@@ -798,7 +803,7 @@
                 b.title = `${b.textContent} - show it`;
                 const fs = txt ? (parseFloat(getComputedStyle(txt).fontSize) || 12) * sc : 12;
                 Object.assign(b.style, { width: `${x.r.width}px`, height: `${x.r.height}px`, fontSize: `${fs}px`, fontWeight: txt ? getComputedStyle(txt).fontWeight : '600', borderRadius: `${(rect ? parseFloat(rect.getAttribute('rx')) || 6 : 6) * sc}px`, padding: `0 ${Math.max(2, fs * 0.5)}px` });
-                if (fill && fill !== 'none') { b.style.background = fill; b.style.color = darkText(fill) ? '#1d2b22' : '#ffffff'; }
+                if (fill && fill !== 'none') { b.style.background = fill; b.style.color = textColor(txt ? getComputedStyle(txt).fill : '', fill); }
                 b.addEventListener('click', () => { try { app.ensureNodeInView(d, 90); } catch (e) { /* fine */ } });
                 rowEl.appendChild(b);
             });
@@ -1292,7 +1297,8 @@
                 Object.assign(b.style, { width: `${x.w}px`, height: `${x.h}px`, maxWidth: 'none', fontSize: `${x.fs}px`, fontWeight: x.fw, borderRadius: `${x.rx}px`, padding: `0 ${Math.max(2, x.fs * 0.5)}px` });
                 b.classList.add('sticky-sized');
             }
-            if (x.fill && x.fill !== 'none') { b.style.background = x.fill; b.style.color = darkText(x.fill) ? '#1d2b22' : '#ffffff'; }
+            // The node's own text colour (white on the paper theme's light blue too), else by the fill.
+            if (x.fill && x.fill !== 'none') { b.style.background = x.fill; b.style.color = textColor(x.tc, x.fill); }
             b.addEventListener('click', () => { try { app.ensureNodeInView(x.d, 90); } catch (e) { /* fine */ } });
             chain.appendChild(b);
         });
