@@ -1298,7 +1298,7 @@
         });
     };
 
-    // Hints for the next node: where a line runs off the right of the screen to children
+    // Hints for the next node: where a line runs off the side of the screen to children
     // out of sight, a small box at that edge, on the line, with the nearest one's name (in
     // its colour). Clicking it brings that node into view.
     let hintBox = null;
@@ -1324,6 +1324,7 @@
         const k = (app.transform && app.transform.k) || 1;
         // (One hint for each crossing and side: the nearest child past that edge.)
         const want = new Map();
+        const reach = new Map();
         document.querySelectorAll('#flowchart path.link:not(.custom-link)').forEach((el) => {
             const l = el.__data__;
             if (!l || !l.target || el.classList.contains('sticky-hidden')) return;
@@ -1337,10 +1338,11 @@
             if (clipping && el.classList.contains('sticky-clipped') && cr && y < (+cr.getAttribute('y')) * m.d + m.f) return;
             const tx = l.target.x * m.a + m.e;
             const sx = (+q[1]) * m.a + m.e;
-            // (Only on the right side, and only for a node with none of its box on screen.)
+            // (Only for a node with none of its box on screen.)
             const half = ((l.target._boxWidth || 0) / 2) * m.a;
-            const side = tx - half > right ? 1 : 0;
-            if (!side) return;
+            const side = tx - half > right ? 1 : tx + half < left ? -1 : 0;
+            // (A child on screen on the same crossing: how far its box reaches, each way.)
+            if (!side) { const yk = Math.round(y); const r0 = reach.get(yk) || { lo: Infinity, hi: -Infinity }; r0.lo = Math.min(r0.lo, tx - half); r0.hi = Math.max(r0.hi, tx + half); reach.set(yk, r0); return; }
             // (The line itself on screen, not the parent's column off the same side.)
             if ((side === 1 && sx > right) || (side === -1 && sx < left)) return;
             const key = `${Math.round(y)}|${side}`;
@@ -1352,6 +1354,10 @@
         const kids = [...hintBox.children];
         let n = 0;
         want.forEach((w) => {
+            // (No arrow where a node on screen on that line reaches past it: there the line
+            // ends at that node.)
+            const r0 = reach.get(Math.round(w.y));
+            if (r0 && (w.side > 0 ? r0.hi > right - 60 : r0.lo < left + 60)) return;
             let b = kids[n++];
             if (!b) { b = document.createElement('div'); b.className = 'edge-hint'; hintBox.appendChild(b); b.addEventListener('click', () => { try { if (b.__d) app.ensureNodeInView(b.__d, 90); } catch (e) { /* fine */ } }); }
             b.__d = w.d;
@@ -1364,8 +1370,9 @@
             const fill = rect ? getComputedStyle(rect).fill : '';
             const empty = !name || !fill || fill === 'none' || fill === 'rgb(250, 249, 240)';
             b.classList.toggle('edge-hint-empty', empty);
+            b.classList.toggle('edge-hint-left', w.side < 0);
             b.style.background = empty ? '' : fill;
-            b.style.color = empty ? '' : (darkText(fill) ? '#1d2b22' : '#ffffff');
+            b.style.color = '#ffffff';
             b.style.display = '';
             const r = b.getBoundingClientRect();
             const x = w.side > 0 ? right - 24 - r.width : left + 24;
