@@ -1321,7 +1321,10 @@
         // (Its box as drawn, so the gap to the left is the same for any node.)
         const g = nodeEl(d);
         const rect = g && g.querySelector(':scope > rect');
-        const boxLeft = rect ? rect.getBoundingClientRect().left : view.left + t.x + (d.x - (d._boxWidth || 140) / 2) * k;
+        // (From where the layout puts it - the box as drawn can be moved, docked or slid.)
+        const bw = rect ? (+rect.getAttribute('width') || d._boxWidth || 140) : (d._boxWidth || 140);
+        const bx = rect && rect.getAttribute('x') != null ? +rect.getAttribute('x') : -bw / 2;
+        const boxLeft = view.left + t.x + (d.x + bx) * k;
         const x = t.x + (left + 40 - boxLeft);
         // (A smooth fly: only the chart's group moves each frame - cheap - and the
         // view is set for real, with the chain and lines redrawn, once at the end.)
