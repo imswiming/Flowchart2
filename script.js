@@ -1970,6 +1970,7 @@ class FlowchartViewer {
             ['cloud-sync-known-remote-at', 'flowchart-global-notes-known-remote-at', 'flowchart-global-notes-base',
                 'flowchart-global-notes-media-base', 'flowchart-notes-bases', 'cloud-sync-base-list'].forEach(k => localStorage.removeItem(k));
             this._lastPushedDataJson = null;
+            this._lastPushedViewKey = null;
             this._uploadedImageHashes = new Set();
         }
         // A different Sync ID than this device was last synced with: forget the old
@@ -1978,6 +1979,7 @@ class FlowchartViewer {
             ['cloud-sync-known-remote-at', 'flowchart-global-notes-known-remote-at', 'flowchart-global-notes-base',
                 'flowchart-global-notes-media-base', 'flowchart-notes-bases', 'cloud-sync-base-list'].forEach(k => localStorage.removeItem(k));
             this._lastPushedDataJson = null;
+            this._lastPushedViewKey = null;
             this._uploadedImageHashes = new Set();
         }
         this.cloudProjectUrl = url;
@@ -2130,7 +2132,9 @@ class FlowchartViewer {
             // Skip the main-row upload entirely if the (now image-free) payload is
             // identical to what was last pushed - the ~2s debounce can fire on
             // things like a blur event that didn't change any data.
-            if (dataJson === this._lastPushedDataJson) {
+            // (Nor when only this device's pan / zoom changed: that's not sent on its own.)
+            const viewKey = this.cloudCompareKey(strippedList);
+            if (dataJson === this._lastPushedDataJson || (this._lastPushedViewKey && viewKey === this._lastPushedViewKey)) {
                 this._cloudSyncInFlight = false;
                 this.updateCloudSyncStatus('synced');
                 return true;
@@ -2173,6 +2177,7 @@ class FlowchartViewer {
             this._syncedThisSession = true;
             this.saveNotesBasesFromList(this.flowchartList);
             this._lastPushedDataJson = dataJson;
+            this._lastPushedViewKey = viewKey;
             // (Only when it's different from what went up last - a reload sends it
             // again without anything having changed.)
             let h = 0;
@@ -2314,6 +2319,7 @@ class FlowchartViewer {
                     this._applyingRemote = true;
                     this.flowchartList = this.withSharedFlowcharts(merged.list);
                     this._lastPushedDataJson = JSON.stringify({ flowchartList: remoteList.map(i => ({ title: i.title, data: i.data })) });
+                    this._lastPushedViewKey = this.cloudCompareKey(remoteList);
                     this.saveFlowchartList();
                     localStorage.setItem('cloud-sync-known-remote-at', String(remoteUpdatedAt));
                     // If this device's own changes were merged in, the cloud row doesn't
@@ -2442,6 +2448,19 @@ class FlowchartViewer {
         }
     }
 
+    // The list as compared for "anything new to send?": without each flowchart's pan
+    // and zoom (its "transform"), which is this device's own view and never taken
+    // from another device (mergeData's localKeys). Counting it made two open devices
+    // push to each other for ever: each kept its own view when merging the other's
+    // copy, so its list always differed from the cloud's, so it pushed, so the other
+    // pulled ("Synced latest changes from another device"), reloaded and did the same.
+    cloudCompareKey(list) {
+        return JSON.stringify((list || []).map(i => ({
+            title: i && i.title,
+            data: String((i && i.data) || '').replace(/"transform":\s*\{[^{}]*\}/g, '"transform":null'),
+        })));
+    }
+
     // Flowcharts are matched by title. One added here or there is kept; one removed
     // on a side is dropped only if the other side left it untouched; the rest are
     // merged flowchart by flowchart (mergeFlowchartItem). Returns the new list and
@@ -2491,8 +2510,8 @@ class FlowchartViewer {
             return { title, data: R.get(title).data };
         });
 
-        const stripList = items => JSON.stringify(items.map(i => ({ title: i.title, data: this.stripImagesFromDataString(i.data || '').stripped })));
-        const remoteJson = JSON.stringify((remoteList || []).map(i => ({ title: i.title, data: i.data })));
+        const stripList = items => this.cloudCompareKey(items.map(i => ({ title: i.title, data: this.stripImagesFromDataString(i.data || '').stripped })));
+        const remoteJson = this.cloudCompareKey((remoteList || []).map(i => ({ title: i.title, data: i.data })));
         return { list, changedFromRemote: stripList(list) !== remoteJson };
     }
 
@@ -3790,6 +3809,9 @@ class FlowchartViewer {
 
             const dir = Math.sign(targetX - sourceX) || 1;
             const connectionX = Math.round((sourceX + dir * 80) / 10) * 10;
+            if (Math.abs(targetY - sourceY) < cornerRadius * 2) {
+                return `M ${sourceX},${sourceY} L ${connectionX - dir * cornerRadius},${sourceY} C ${connectionX},${sourceY} ${connectionX},${targetY} ${connectionX + dir * cornerRadius},${targetY} L ${targetX},${targetY}`;
+            }
             const yDirection = sourceY < targetY ? 1 : -1;
             const curveStartY = sourceY + yDirection * cornerRadius;
             const curveEndY = targetY - yDirection * cornerRadius;
@@ -3808,6 +3830,11 @@ class FlowchartViewer {
             return `M ${sourceX},${sourceY} L ${targetX},${targetY}`;
         }
         const connectionY = Math.round((targetY - 80) / 10) * 10;
+        // A short step sideways (under a parent pinned to the edge, say): one smooth S,
+        // not two corners overlapping in a kink.
+        if (Math.abs(targetX - sourceX) < cornerRadius * 2) {
+            return `M ${sourceX},${sourceY} L ${sourceX},${connectionY - cornerRadius} C ${sourceX},${connectionY} ${targetX},${connectionY} ${targetX},${connectionY + cornerRadius} L ${targetX},${targetY}`;
+        }
         return `
             M ${sourceX},${sourceY}
             L ${sourceX},${connectionY - cornerRadius}
@@ -3970,6 +3997,25 @@ class FlowchartViewer {
                 d._stickyRenderPos = getPos(d);
                 d._docked = false;
             }
+        });
+
+        // An empty placeholder moves along with its docked sibling (the nearest real one
+        // before it), keeping its usual gap, instead of being run over by it - until the
+        // sibling lets go.
+        root.each(d => {
+            const kids = d.children || [];
+            if (kids.length < 2) return;
+            const sorted = kids.slice().sort((p, q) => getPos(p) - getPos(q));
+            let lead = null;
+            sorted.forEach(c => {
+                if (!this.isEmptyIndentedNode(c)) { lead = c; return; }
+                if (!lead || !lead._docked) return;
+                const follow = lead._stickyRenderPos + (getPos(c) - getPos(lead));
+                if (follow > c._stickyRenderPos) {
+                    c._stickyRenderPos = follow;
+                    c._effectiveScreenPos = follow * k + t;
+                }
+            });
         });
 
         const snap10 = v => Math.round(v / 10) * 10;

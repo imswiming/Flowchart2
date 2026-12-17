@@ -463,41 +463,35 @@
     else setTimeout(start, 0);
 })();
 
-// The view buttons (F Flowchart, K Kanban, M Morph, B Boards, N Notes) are on screen in
-// every view, in a row next to the Notes panel: first in the open view's own
-// top bar (the Kanban board's, the Gantt chart's, an idea view's - in split
-// screen the first view's; last when Notes is on the right), or on the
-// flowchart just outside the Notes panel's top right corner (top left with
-// Notes closed). (S, split screen, stays on the
-// toolbar on the right.)
+// The view buttons F Flowchart, K Kanban, M Morph, B Boards (and N Notes,
+// only while Notes is hidden) sit at the bottom of the toolbar on the right,
+// shown as letters (splitview.css).
+//
+// Sticky parents: on the flowchart, the parents of the top node on screen that
+// are scrolled off show as a chain at the top, hanging just right of that
+// node's line - its parent first, then on up the tree to the right, joined by
+// lines. Clicking one brings it into view.
 (function () {
-    const IDS = ['top-kanban-btn', 'top-vmorph-btn', 'top-board-btn', 'top-notes-btn'];
-    const BARS = [['kanban-view', '.kb-top'], ['gantt-view', '.gantt-toolbar'], ['ib-board-view', ':scope > .ib-bar'], ['ib-morph-view', ':scope > .ib-bar']];
-    let row = null;
+    const IDS = ['top-flow-btn', 'top-kanban-btn', 'top-vmorph-btn', 'top-board-btn', 'top-notes-btn'];
+    let chain = null;
+    const appOf = () => window.__flowApp || window.__flowchartApp;
     const shown = (el) => {
         if (!el) return false;
         const r = el.getBoundingClientRect();
         return r.width > 0 && r.height > 0 && getComputedStyle(el).display !== 'none';
     };
-    const panelBox = () => {
-        const p = document.getElementById('reflection-panel');
-        if (!p || !shown(p) || getComputedStyle(p).visibility === 'hidden') return null;
-        const r = p.getBoundingClientRect();
-        // Beside the chart (not a strip along the bottom, not the whole screen).
-        if (r.width < 40 || r.height < 120 || r.right <= 0 || r.left >= window.innerWidth || r.width > window.innerWidth * 0.9) return null;
-        return r;
-    };
     // F: back to the flowchart from whichever view is open.
+    let flowEl = null;
     const flowBtn = () => {
-        let f = document.getElementById('top-flow-btn');
-        if (f) return f;
+        let f = flowEl || document.getElementById('top-flow-btn');
+        if (f) return (flowEl = f);
         f = document.createElement('div');
         f.className = 'zoom-btn';
         f.id = 'top-flow-btn';
         f.title = 'Flowchart';
         f.setAttribute('role', 'button');
         f.addEventListener('click', () => {
-            const app = window.__flowApp || window.__flowchartApp;
+            const app = appOf();
             if (!app) return;
             try {
                 if (app._kanbanMode && typeof app.toggleKanbanMode === 'function') app.toggleKanbanMode(false);
@@ -505,53 +499,454 @@
                 if (app._ibMode && typeof app.toggleIdeaView === 'function') app.toggleIdeaView(app._ibMode, false);
             } catch (e) { console.error('Back to the flowchart:', e); }
         });
+        flowEl = f;
         return f;
     };
     const place = () => {
-        if (!row) { row = document.createElement('div'); row.id = 'view-letter-row'; row.appendChild(flowBtn()); }
-        IDS.forEach((id) => { const b = document.getElementById(id); if (b && b.parentElement !== row) row.appendChild(b); });
+        flowBtn();
+        const bar = document.querySelector('.zoom-controls') || (document.getElementById('top-kanban-btn') || {}).parentElement;
+        if (bar) {
+            // At the bottom of the toolbar, in order (moved only when out of place).
+            const btns = IDS.map(id => (id === 'top-flow-btn' ? flowBtn() : document.getElementById(id))).filter(Boolean);
+            const tail = Array.from(bar.children).slice(-btns.length);
+            if (btns.some((b, i) => tail[i] !== b)) btns.forEach(b => bar.appendChild(b));
+        }
         // N only while Notes is hidden (it's the way to open it).
         const nb = document.getElementById('top-notes-btn');
         const np = document.getElementById('reflection-panel');
         const notesShown = !!(np && shown(np) && getComputedStyle(np).visibility !== 'hidden');
         if (nb && nb.classList.contains('vl-hide') !== notesShown) nb.classList.toggle('vl-hide', notesShown);
-        let bar = null;
-        for (const [viewId, sel] of BARS) {
-            const v = document.getElementById(viewId);
-            if (!shown(v)) continue;
-            const b = v.querySelector(sel);
-            if (shown(b)) { bar = b; break; }
+        if (!chain) { chain = document.createElement('div'); chain.id = 'sticky-chain'; chain.style.display = 'none'; document.body.appendChild(chain); }
+    };
+
+    const CHAIN_TOP = 48; // the chain's distance from the top
+    let chainKey = '';
+    const plainName = n => String((n && n.name) || '').replace(/(\s*\(Simplify\?\))+\s*$/, '').replace(/^Assumption:\s*/, '').replace(/[\u2060-\u2064\u200b]/g, '').trim();
+    const darkText = (fill) => {
+        const m = String(fill || '').match(/\d+(\.\d+)?/g);
+        if (!m || m.length < 3) return false;
+        const [r, g, b] = m.map(Number);
+        return (0.299 * r + 0.587 * g + 0.114 * b) > 165;
+    };
+    const updateChain = () => {
+        if (!chain) return;
+        const app = appOf();
+        const fp = document.getElementById('flowchart-panel');
+        const onFlow = app && !app._kanbanMode && !app._ganttMode && !app._ibMode && typeof d3 !== 'undefined';
+        let list = [];
+        let target = null;
+        if (onFlow && fp) {
+            const view = fp.getBoundingClientRect();
+            // The chain's strip at the top (down to just below it) is its own: a node up
+            // there counts as scrolled off - it joins the chain - and the chain's line
+            // always goes down to a node below it.
+            const coverTop = view.top + CHAIN_TOP + (chain.offsetHeight || 34) + 26;
+            const els = new Map();
+            const boxes = [];
+            d3.selectAll('#flowchart g.node').each(function (d) {
+                if (!d || !d.data) return;
+                // The node's own box (its group also holds its fold button and the like).
+                const box = this.querySelector(':scope > rect') || this.querySelector('rect') || this;
+                const r = box.getBoundingClientRect();
+                els.set(d, { el: this, r });
+                // (Wholly on screen at the left: not one cut off at a side.)
+                const mid = (r.left + r.right) / 2;
+                // (Not an empty placeholder box.)
+                const ph = !plainName(d.data) || (app.isPlaceholderNodeData && app.isPlaceholderNodeData(d.data));
+                if (!ph && r.width && r.top >= coverTop && r.top < view.bottom && r.left >= view.left - 4 && mid < view.right - 50) boxes.push({ d, r, mid });
+            });
+            boxes.sort((x, y) => (Math.round(x.r.top / 8) - Math.round(y.r.top / 8)) || (x.r.left - y.r.left));
+            // Only parents scrolled up off the top (or under the chain's line) go in it -
+            // not ones off to a side - and its line goes to a node on screen: the first
+            // node from the top that has such parents, and whose way up is on screen.
+            // (Above: off the top, or up in the chain's strip.)
+            const above = r => !r || r.top < coverTop;
+            const onScreen = r => r && (r.left + r.right) / 2 > view.left + 4 && (r.left + r.right) / 2 < view.right - 50 && r.top >= coverTop;
+            for (const first of boxes) {
+                const got = [];
+                let tgt = null;
+                let below = first.d;
+                for (let p = first.d.parent; p; below = p, p = p.parent) {
+                    const e = els.get(p);
+                    const name = plainName(p.data);
+                    if (!name || (app.isPlaceholderNodeData && app.isPlaceholderNodeData(p.data))) continue;
+                    if (!above(e && e.r)) break; // the rest of the way up is on screen (or beside it)
+                    if (!got.length) tgt = els.get(below);
+                    const rect = e && e.el.querySelector('rect');
+                    const fill = rect ? getComputedStyle(rect).fill : '';
+                    // Its size as drawn at this zoom, so the chain's box matches it.
+                    const sc = rect && rect.getScreenCTM() ? rect.getScreenCTM().a : 1;
+                    const txt = e && e.el.querySelector('text');
+                    const fs = txt ? (parseFloat(getComputedStyle(txt).fontSize) || 12) * sc : 12;
+                    const rx = rect ? (parseFloat(rect.getAttribute('rx')) || 6) * sc : 6;
+                    const fw = txt ? getComputedStyle(txt).fontWeight : '600';
+                    got.push({ d: p, name, fill, w: e.r.width, h: e.r.height, fs, rx, fw });
+                }
+                if (got.length && tgt && onScreen(tgt.r)) { list = got; target = tgt; break; }
+            }
         }
-        if (bar) {
-            // At the bar's end next to the Notes panel: its start, or its end with Notes on the right.
-            const p = panelBox();
-            const atEnd = !!(p && p.left > window.innerWidth / 2);
-            if (atEnd) { if (row.parentElement !== bar || bar.lastElementChild !== row) bar.appendChild(row); } else if (row.parentElement !== bar || bar.firstElementChild !== row) bar.insertBefore(row, bar.firstElementChild);
-            if (row.classList.contains('bar-end') !== atEnd) row.classList.toggle('bar-end', atEnd);
-            if (!row.classList.contains('in-bar')) row.classList.add('in-bar');
-            if (row.style.top || row.style.left || row.style.right) { row.style.top = row.style.left = row.style.right = ''; }
+        if (list.length > 6) list = list.slice(0, 5).concat([{ more: true }]);
+        const key = list.map(x => (x.more ? '…' : `${x.name}|${x.fill}|${Math.round(x.w)}|${Math.round(x.h)}|${x.fs.toFixed(1)}`)).join('>');
+        if (key !== chainKey) buildChain(list, key, app);
+        const par = list.length && list[0].d ? d3.selectAll('#flowchart g.node').filter(x => x === list[0].d).node() : null;
+        // The parent's other children on screen: the chain's line reaches them too.
+        // (Every parent in the chain: its other children, off its own box in the chain.)
+        const sibs = [];
+        if (list.length && list[0].d && par) {
+            const boxesEls = chain.querySelectorAll('.sticky-node:not(.sticky-more)');
+            const chained = new Set(list.filter(x => x.d).map(x => x.d));
+            list.forEach((x, i) => {
+                if (!x.d || !boxesEls[i]) return;
+                // (Its own column, where its lines to its children carry on below the chain.)
+                const own = d3.selectAll('#flowchart g.node').filter(n => n === x.d).node();
+                if (own) sibs.push({ el: own, box: boxesEls[i], column: true });
+                (x.d.children || []).forEach((c) => {
+                    if (!c || chained.has(c) || (target && target.el.__data__ === c)) return;
+                    const el = d3.selectAll('#flowchart g.node').filter(n => n === c).node();
+                    if (el) sibs.push({ el, box: boxesEls[i] });
+                });
+            });
+        }
+        drawLine(list.length ? target : null, par, sibs);
+        // The parents in the chain: their own nodes peeking in at the top are hidden (the chain shows them).
+        const inChain = new Set(list.filter(x => x.d).map(x => x.d));
+        // And anything else up in the chain's strip (an empty stub peeking out below it).
+        const cb = list.length && chain.style.display !== 'none' ? chain.getBoundingClientRect() : null;
+        const under = (el) => {
+            if (!cb || !cb.width) return false;
+            const bx = el.querySelector(':scope > rect') || el.querySelector('rect');
+            const r = bx ? bx.getBoundingClientRect() : null;
+            // (Anything up in the chain's strip, down to where the chart's lines are cut off:
+            // gone the moment it gets there.)
+            return !!r && r.width > 0 && r.top < cb.bottom + 24;
+        };
+        if (typeof d3 !== 'undefined') {
+            const hidden = new Set();
+            d3.selectAll('#flowchart g.node').each(function (d) {
+                const hide = inChain.has(d) || under(this);
+                if (hide) hidden.add(d);
+                if (this.classList.contains('sticky-hidden') !== hide) this.classList.toggle('sticky-hidden', hide);
+            });
+            // (And the line into a hidden node: nothing left over below the chain.)
+            d3.selectAll('#flowchart .link').each(function (l) {
+                const hide = !!(l && hidden.has(l.target));
+                if (this.classList.contains('sticky-hidden') !== hide) this.classList.toggle('sticky-hidden', hide);
+            });
+        }
+    };
+    // A line from the chain's last parent down to the node on screen under it.
+    let lineSvg = null;
+    const drawLine = (target, parentEl, sibs = []) => {
+        if (!lineSvg) {
+            lineSvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+            lineSvg.id = 'sticky-chain-line';
+            lineSvg.appendChild(document.createElementNS('http://www.w3.org/2000/svg', 'path'));
+            document.body.appendChild(lineSvg);
+        }
+        const path = lineSvg.firstChild;
+        const first = chain && chain.style.display !== 'none' ? chain.querySelector('.sticky-node:not(.sticky-more)') : null;
+        const fp = document.getElementById('flowchart-panel');
+        if (!target || !first || !fp) { if (path.getAttribute('d')) path.setAttribute('d', ''); clipLinks(null); return; }
+        const view = fp.getBoundingClientRect();
+        // As thick as the chart's own lines at this zoom (and the joins between the boxes).
+        const lk0 = document.querySelector('#flowchart .link');
+        if (lk0) {
+            const m0 = lk0.getScreenCTM();
+            const sw = Math.max(0.5, (parseFloat(getComputedStyle(lk0).strokeWidth) || 1.5) * (m0 ? Math.hypot(m0.a, m0.b) : 1));
+            const swS = `${sw.toFixed(2)}px`;
+            if (path.style.strokeWidth !== swS) path.style.strokeWidth = swS;
+            chain.querySelectorAll('.sticky-link').forEach((j) => { if (j.style.height !== swS) j.style.height = swS; });
+            const col = getComputedStyle(lk0).stroke;
+            if (col && col !== 'none' && path.style.stroke !== col) path.style.stroke = col;
+        }
+        // The node's own box (not its fold button), and its x the way the chart's links have it.
+        const box = target.el.querySelector(':scope > rect') || target.el.querySelector('rect') || target.el;
+        const t = box.getBoundingClientRect();
+        // Into the nearest parent's own column, where its links start (they're cut off at the
+        // chain's line, see clipLinks) - or, with that off screen, down into the node itself.
+        const pbox = parentEl && (parentEl.querySelector(':scope > rect') || parentEl.querySelector('rect'));
+        const pr = pbox && pbox.getBoundingClientRect();
+        const pmid = pr ? pr.left + pr.width / 2 : null;
+        // (Not when the node's own line across from the parent's column is cut off behind
+        // the chain: then straight down into the node's column, or it would end in mid air.)
+        const crossesBelow = (() => {
+            const lk = target && d3.selectAll('#flowchart .link').filter(l => l && l.target === target.el.__data__).node();
+            if (!lk) return true;
+            const q = /Q\s*(-?[\d.]+)[ ,]+(-?[\d.]+)/.exec(lk.getAttribute('d') || '');
+            const m = lk.getScreenCTM();
+            if (!q || !m) return true; // a straight line: the parent's column is the node's
+            return (+q[2]) * m.d + m.f - 10 * m.d > view.top + CHAIN_TOP + (chain.offsetHeight || 34) + 2;
+        })();
+        const viaParent = crossesBelow && pmid !== null && pmid > view.left + 4 && pmid < view.right - 50;
+        const x2 = viaParent ? pmid : t.left + t.width / 2;
+        // The chain hangs at the top just right of the node's line, its parent nearest the
+        // line - or, with no room on the right (clear of the toolbar), just left of the
+        // line the other way round, its parent still nearest.
+        const w = chain.offsetWidth;
+        // (Clear of the node itself when it's up in the chain's strip.)
+        const high = t.top < view.top + 88;
+        const gapR = high ? Math.max(28, t.right - x2 + 12) : 28;
+        const gapL = high ? Math.max(28, x2 - t.left + 12) : 28;
+        const fitsRight = x2 + gapR + w <= view.right - 56;
+        const left = Math.round(fitsRight ? x2 + gapR : Math.max(view.left + 8, x2 - gapL - w));
+        const top = Math.round(view.top + CHAIN_TOP);
+        if (chain.classList.contains('sticky-left') === fitsRight) chain.classList.toggle('sticky-left', !fitsRight);
+        if (chain.style.left !== `${left}px`) chain.style.left = `${left}px`;
+        if (chain.style.top !== `${top}px`) chain.style.top = `${top}px`;
+        if (chain.style.right) chain.style.right = '';
+        const a = first.getBoundingClientRect();
+        const x1 = fitsRight ? a.left : a.right;
+        const y1 = a.top + a.height / 2;
+        const y2 = t.top;
+        // The chart's lines are cut off below the whole chain (its boxes are as tall as the
+        // nodes), and this one's lines run on down to meet them there.
+        const chainL = chain.getBoundingClientRect();
+        const cutY = chainL.bottom + 12;
+        // (The chart's own lines start a little lower, where this one's corners into them end.)
+        // Where a line's crossing below the chain turns (screen y of its first corner), or null.
+        const crossTop = (lk) => {
+            const q = lk && /Q\s*(-?[\d.]+)[ ,]+(-?[\d.]+)/.exec(lk.getAttribute('d') || '');
+            const m = lk && lk.getScreenCTM();
+            return q && m ? (+q[2]) * m.d + m.f - 10 * m.d : null;
+        };
+        // (A crossing anywhere below the chain is the chart's own to draw.)
+        const crossShows = lk => { const y = crossTop(lk); return y === null || y > chainL.bottom + 2; };
+        // The chart's lines start a little lower than the chain's crossing, where its corners
+        // into them end - but never below the top of a crossing of the chart's own.
+        let clipY = cutY + 9;
+        const members = new Set(sibs.filter(x => x.column).map(x => x.el.__data__));
+        d3.selectAll('#flowchart .link').each(function (l) {
+            if (!l || !members.has(l.source)) return;
+            const y = crossTop(this);
+            if (y !== null && y > chainL.bottom + 2) clipY = Math.min(clipY, y - 0.5);
+        });
+        clipLinks(clipY);
+        // Where a child's own line shows again below the cut (past its hidden corner): the
+        // chain's line ends there, not overlapping it (doubled, it looked thicker).
+        const visStart = (lk) => {
+            const y = crossTop(lk);
+            const m = lk && lk.getScreenCTM();
+            return y === null || !m ? clipY : Math.max(clipY, y + 20 * m.d);
+        };
+        const linkTo = d => d3.selectAll('#flowchart .link').filter(l => l && l.target === d).node();
+        // Branches to the parent's other children on screen, off the same line: across
+        // from the chain's nearer end, or on from the line into the column, then down
+        // into each one's own (cut-off) line.
+        const branches = (mainX = null) => {
+            const groups = new Map();
+            // How far down each one's line goes: to the child's box (its own line may only
+            // start below its own corner), or past a hidden node's box to its lines below.
+            const endAt = new Map();
+            sibs.forEach(({ el, box, column }) => {
+                const bx = (el.querySelector(':scope > rect') || el.querySelector('rect') || el).getBoundingClientRect();
+                const mx = bx.left + bx.width / 2;
+                if (!(bx.width && mx > view.left + 4 && mx < view.right - 50)) return;
+                if (column) {
+                    // Only with a line of its own below the chain: to a child down there that
+                    // isn't in the chain, crossing below it.
+                    const d0 = el.__data__;
+                    const goes = ((d0 && d0.children) || []).some((c) => {
+                        if (sibs.some(sb => sb.column && sb.el.__data__ === c)) return false;
+                        const ce = d3.selectAll('#flowchart g.node').filter(n => n === c).node();
+                        const cr = ce && (ce.querySelector(':scope > rect') || ce).getBoundingClientRect();
+                        if (!cr || cr.top < cutY + 12) return false;
+                        const lk = d3.selectAll('#flowchart .link').filter(l => l && l.target === c).node();
+                        return !lk || crossShows(lk);
+                    });
+                    if (!goes) return;
+                    if (mainX !== null && box === first && Math.abs(mx - mainX) < 3) return;
+                    if (!groups.has(box)) groups.set(box, []);
+                    groups.get(box).push(mx);
+                    endAt.set(mx, Math.max(clipY, bx.bottom));
+                    return;
+                }
+                // Up behind the chain itself: only for its lines below (to its own children).
+                if (bx.top < cutY + 12 && !((el.__data__ && el.__data__.children) || []).length) return;
+                // (Only where the child's own line across is cut off: one that crosses lower
+                // down, below the chain, is still drawn by the chart.)
+                const lk = d3.selectAll('#flowchart .link').filter(l => l && l.target === el.__data__).node();
+                if (lk && bx.top >= cutY + 12 && crossShows(lk)) return;
+                if (!groups.has(box)) groups.set(box, []);
+                groups.get(box).push(mx);
+                endAt.set(mx, bx.top < cutY + 12 ? Math.max(clipY, bx.bottom) : Math.min(bx.top, visStart(lk)));
+            });
+            const endOf = x => endAt.get(x) || clipY;
+            let out = '';
+            groups.forEach((all, box) => {
+                const a = box.getBoundingClientRect();
+                // (One whose line is under the parent's box: straight down from the box there,
+                // not a little jog sideways.)
+                const underBox = x => x > a.left + 4 && x < a.right - 4;
+                all.filter(underBox).forEach((x) => { out += ` M${x},${a.bottom} L${x},${endOf(x)}`; });
+                let xs = all.filter(x => !underBox(x));
+                // (A later parent's child beyond the main line, on its far side: over the top of
+                // the chain and down, not across the main line.)
+                if (mainX !== null && box !== first) {
+                    const bc = a.left + a.width / 2;
+                    const beyond = x => (bc > mainX ? x < mainX - 2 : x > mainX + 2);
+                    const over = xs.filter(beyond);
+                    xs = xs.filter(x => !beyond(x));
+                    if (over.length) {
+                        const yt = chainL.top - 12;
+                        const dirn = over[0] < bc ? -1 : 1;
+                        const far = dirn < 0 ? Math.min(...over) : Math.max(...over);
+                        const ro = 8;
+                        out += ` M${bc},${a.top} L${bc},${yt + ro} Q${bc},${yt} ${bc + dirn * ro},${yt} L${far - dirn * ro},${yt} Q${far},${yt} ${far},${yt + ro} L${far},${endOf(far)}`;
+                        over.filter(x => x !== far).forEach((x) => { out += ` M${x},${yt} L${x},${endOf(x)}`; });
+                    }
+                }
+                if (!xs.length) return;
+                // Across just below the chain from an origin, square where lines go both ways,
+                // rounded into each child's line at the far ends.
+                const yc = cutY;
+                const fan = (o, pts, roundStart = false) => {
+                    const rr = 8;
+                    const rightX = pts.filter(x => x > o + 2).sort((p, q) => p - q);
+                    const leftX = pts.filter(x => x < o - 2).sort((p, q) => q - p);
+                    const side = (lst, dirn) => {
+                        if (!lst.length) return;
+                        const far = lst[lst.length - 1];
+                        const r2 = Math.min(rr, Math.abs(far - o) / 2);
+                        // (Off a line that carries on down: a rounded corner, like the chart's own.)
+                        const r0 = roundStart ? Math.min(rr, Math.abs(far - o) / 2) : 0;
+                        out += r0 ? ` M${o},${yc - r0} Q${o},${yc} ${o + dirn * r0},${yc}` : ` M${o},${yc}`;
+                        out += ` L${far - dirn * r2},${yc} Q${far},${yc} ${far},${yc + r2} L${far},${endOf(far)}`;
+                        lst.slice(0, -1).forEach((x) => { out += ` M${x},${yc} L${x},${endOf(x)}`; });
+                    };
+                    side(rightX, 1);
+                    side(leftX, -1);
+                };
+                const fx = a.left + a.width / 2;
+                // The first parent's line comes down at mainX: its side's children come off
+                // that line; the rest from under the box.
+                let fromBox = xs;
+                if (mainX !== null && box === first) {
+                    const mainSide = mainX < fx ? (x => x < fx) : (x => x > fx);
+                    const offMain = xs.filter(mainSide);
+                    fromBox = xs.filter(x => !mainSide(x));
+                    if (offMain.length) fan(mainX, offMain, true);
+                }
+                if (!fromBox.length) return;
+                const rr = Math.max(0, Math.min(8, (yc - a.bottom) / 2));
+                const dir = fromBox.every(x => x > fx) ? 1 : fromBox.every(x => x < fx) ? -1 : 0;
+                if (dir) {
+                    // Down from the box and round into the crossing.
+                    const far = dir > 0 ? Math.max(...fromBox) : Math.min(...fromBox);
+                    const r2 = Math.min(rr, Math.abs(far - fx) / 2);
+                    out += ` M${fx},${a.bottom} L${fx},${yc - r2} Q${fx},${yc} ${fx + dir * r2},${yc}`;
+                    fan(fx + dir * r2, fromBox);
+                } else {
+                    out += ` M${fx},${a.bottom} L${fx},${yc}`;
+                    fan(fx, fromBox);
+                }
+            });
+            return out;
+        };
+        // The node up level with the chain: straight into its side.
+        if (t.top < y1 + 6) {
+            const xe = fitsRight ? t.right : t.left;
+            const ds = Math.abs(xe - x1) < 2 ? '' : `M${x1},${y1} L${xe},${y1}`;
+            const ds2 = ds + branches(null);
+            if (path.getAttribute('d') !== ds2) path.setAttribute('d', ds2);
             return;
         }
-        // The flowchart: just outside the Notes panel's top right corner (top left with Notes closed).
-        if (row.parentElement !== document.body) document.body.appendChild(row);
-        if (row.classList.contains('in-bar')) row.classList.remove('in-bar');
-        const r = panelBox();
-        const onRight = r && r.left > window.innerWidth / 2;
-        const top = `${Math.round(r ? r.top + 8 : 8)}px`;
-        const left = onRight ? '' : `${Math.round(r ? r.right + 8 : 8)}px`;
-        const right = onRight ? `${Math.round(window.innerWidth - r.left + 8)}px` : '';
-        if (row.style.top !== top) row.style.top = top;
-        if (row.style.left !== left) row.style.left = left;
-        if (row.style.right !== right) row.style.right = right;
+        if (viaParent) {
+            // Across and turning down into the parent's column (its own link carries on down
+            // from the parent's bottom edge, which may be just below the top).
+            const rr = Math.max(0, Math.min(10, Math.abs(x1 - x2) / 2));
+            const dirp = x2 >= x1 ? 1 : -1;
+            const dp = Math.abs(x2 - x1) < 2 ? '' : `M${x1},${y1} L${x2 - dirp * rr},${y1} Q${x2},${y1} ${x2},${y1 + rr} L${x2},${Math.max(y1 + rr + 2, pr.bottom, clipY + 1)}`;
+            const dp2 = dp + branches(x2);
+            if (path.getAttribute('d') !== dp2) path.setAttribute('d', dp2);
+            return;
+        }
+        // From the chain's first parent across to the node's line, then down into its top.
+        const rad = Math.max(0, Math.min(12, Math.abs(x1 - x2) / 2, (y2 - y1) / 2));
+        const dir = x2 >= x1 ? 1 : -1;
+        const d = Math.abs(x2 - x1) < 2
+            ? `M${x1},${y1} L${x2},${y2}`
+            : `M${x1},${y1} L${x2 - dir * rad},${y1} Q${x2},${y1} ${x2},${y1 + rad} L${x2},${Math.min(y2, Math.max(y1 + rad + 1, visStart(linkTo(target.el.__data__))))}`;
+        const d2 = d + branches(x2);
+        if (path.getAttribute('d') !== d2) path.setAttribute('d', d2);
     };
+    // While the chain shows, the chart's link lines stop at its line: nothing runs on
+    // up past it to the top edge (those parents are in the chain).
+    const clipLinks = (screenY) => {
+        const svg = document.querySelector('#flowchart svg');
+        const link = svg && svg.querySelector('.link');
+        if (!svg) return;
+        const on = screenY !== null && !!link;
+        if (svg.classList.contains('sticky-clipping') !== !!on) svg.classList.toggle('sticky-clipping', !!on);
+        if (!on) return;
+        const NS = 'http://www.w3.org/2000/svg';
+        let cp = svg.querySelector('#sticky-clip');
+        if (!cp) {
+            let defs = svg.querySelector('defs');
+            if (!defs) { defs = document.createElementNS(NS, 'defs'); svg.insertBefore(defs, svg.firstChild); }
+            cp = document.createElementNS(NS, 'clipPath');
+            cp.id = 'sticky-clip';
+            cp.setAttribute('clipPathUnits', 'userSpaceOnUse');
+            const r = document.createElementNS(NS, 'rect');
+            r.setAttribute('x', '-1000000');
+            r.setAttribute('width', '2000000');
+            r.setAttribute('height', '2000000');
+            cp.appendChild(r);
+            defs.appendChild(cp);
+        }
+        // The links are drawn in the zoomed group: the line's height in its units (as drawn on screen).
+        const m = link.getScreenCTM();
+        if (!m) return;
+        const y = (screenY - m.f) / (m.d || 1);
+        const rect = cp.firstChild;
+        const v = String(Math.round(y * 100) / 100);
+        if (rect.getAttribute('y') !== v) rect.setAttribute('y', v);
+    };
+    const buildChain = (list, key, app) => {
+        chainKey = key;
+        chain.innerHTML = '';
+        chain.style.display = list.length ? 'flex' : 'none';
+        list.forEach((x, i) => {
+            if (i) chain.appendChild(Object.assign(document.createElement('span'), { className: 'sticky-link' }));
+            const b = document.createElement('div');
+            b.className = 'sticky-node';
+            if (x.more) { b.textContent = '…'; b.classList.add('sticky-more'); chain.appendChild(b); return; }
+            b.textContent = x.name;
+            b.title = `${x.name} - show it`;
+            // The same size, corners and lettering as the node itself.
+            if (x.w && x.h) {
+                Object.assign(b.style, { width: `${x.w}px`, height: `${x.h}px`, maxWidth: 'none', fontSize: `${x.fs}px`, fontWeight: x.fw, borderRadius: `${x.rx}px`, padding: `0 ${Math.max(2, x.fs * 0.5)}px` });
+                b.classList.add('sticky-sized');
+            }
+            if (x.fill && x.fill !== 'none') { b.style.background = x.fill; b.style.color = darkText(x.fill) ? '#1d2b22' : '#ffffff'; }
+            b.addEventListener('click', () => { try { app.ensureNodeInView(x.d, 90); } catch (e) { /* fine */ } });
+            chain.appendChild(b);
+        });
+    };
+
     let queued = false;
-    const soon = () => { if (queued) return; queued = true; requestAnimationFrame(() => { queued = false; try { place(); } catch (e) { /* next time */ } }); };
+    const soon = () => { if (queued) return; queued = true; requestAnimationFrame(() => { queued = false; try { place(); updateChain(); } catch (e) { /* next time */ } }); };
+    let lastT = '';
     const start = () => {
-        place();
+        soon();
         window.addEventListener('resize', soon);
-        // A view drawn again (its bar rebuilt) gets the buttons back at once.
+        // A view drawn again, or Notes opened / closed.
         new MutationObserver(soon).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['style', 'class'] });
-        setInterval(soon, 1000);
+        // The chart panned or zoomed: redrawn in the same frame as the chart (a timer
+        // lagged behind a fast drag, the line's corner coming apart from the chart's).
+        let hooked = null;
+        let framed = false;
+        const inFrame = () => { if (framed) return; framed = true; requestAnimationFrame(() => { framed = false; try { updateChain(); } catch (e) { /* next time */ } }); };
+        setInterval(() => {
+            const app = appOf();
+            const zb = app && app._zoomBehavior;
+            if (zb && hooked !== zb && typeof zb.on === 'function') {
+                // (A listener of its own, beside the chart's.)
+                zb.on('zoom.stickychain', inFrame);
+                hooked = zb;
+            }
+            const t = app && app.transform ? `${app.transform.x}|${app.transform.y}|${app.transform.k}` : '';
+            if (t !== lastT) { lastT = t; soon(); }
+        }, 150);
     };
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => setTimeout(start, 200));
     else setTimeout(start, 200);
