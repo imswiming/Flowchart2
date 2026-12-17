@@ -1337,8 +1337,9 @@
             if (clipping && el.classList.contains('sticky-clipped') && cr && y < (+cr.getAttribute('y')) * m.d + m.f) return;
             const tx = l.target.x * m.a + m.e;
             const sx = (+q[1]) * m.a + m.e;
-            // (Only on the right side.)
-            const side = tx > right ? 1 : 0;
+            // (Only on the right side, and only for a node with none of its box on screen.)
+            const half = ((l.target._boxWidth || 0) / 2) * m.a;
+            const side = tx - half > right ? 1 : 0;
             if (!side) return;
             // (The line itself on screen, not the parent's column off the same side.)
             if ((side === 1 && sx > right) || (side === -1 && sx < left)) return;
