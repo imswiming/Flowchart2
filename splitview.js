@@ -463,7 +463,7 @@
     else setTimeout(start, 0);
 })();
 
-// The view buttons (K Kanban, M Morph, B Boards, N Notes) are on screen in
+// The view buttons (F Flowchart, K Kanban, M Morph, B Boards, N Notes) are on screen in
 // every view, in a row next to the Notes panel: first in the open view's own
 // top bar (the Kanban board's, the Gantt chart's, an idea view's - in split
 // screen the first view's; last when Notes is on the right), or on the
@@ -487,8 +487,28 @@
         if (r.width < 40 || r.height < 120 || r.right <= 0 || r.left >= window.innerWidth || r.width > window.innerWidth * 0.9) return null;
         return r;
     };
+    // F: back to the flowchart from whichever view is open.
+    const flowBtn = () => {
+        let f = document.getElementById('top-flow-btn');
+        if (f) return f;
+        f = document.createElement('div');
+        f.className = 'zoom-btn';
+        f.id = 'top-flow-btn';
+        f.title = 'Flowchart';
+        f.setAttribute('role', 'button');
+        f.addEventListener('click', () => {
+            const app = window.__flowApp || window.__flowchartApp;
+            if (!app) return;
+            try {
+                if (app._kanbanMode && typeof app.toggleKanbanMode === 'function') app.toggleKanbanMode(false);
+                if (app._ganttMode && typeof app.toggleGanttMode === 'function') app.toggleGanttMode(false);
+                if (app._ibMode && typeof app.toggleIdeaView === 'function') app.toggleIdeaView(app._ibMode, false);
+            } catch (e) { console.error('Back to the flowchart:', e); }
+        });
+        return f;
+    };
     const place = () => {
-        if (!row) { row = document.createElement('div'); row.id = 'view-letter-row'; }
+        if (!row) { row = document.createElement('div'); row.id = 'view-letter-row'; row.appendChild(flowBtn()); }
         IDS.forEach((id) => { const b = document.getElementById(id); if (b && b.parentElement !== row) row.appendChild(b); });
         // N only while Notes is hidden (it's the way to open it).
         const nb = document.getElementById('top-notes-btn');

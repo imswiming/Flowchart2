@@ -131,6 +131,7 @@ html.theme-paper .split-divider:hover, html.theme-paper .split-divider.dragging 
 #top-kanban-btn, #top-board-btn, #top-vmorph-btn, #top-split-btn, #top-notes-btn { font-size: 0 !important; }
 :is(#top-kanban-btn, #top-board-btn, #top-vmorph-btn, #top-split-btn, #top-notes-btn) > * { display: none !important; }
 :is(#top-kanban-btn, #top-board-btn, #top-vmorph-btn, #top-split-btn, #top-notes-btn)::after { font-size: 15px; font-weight: 700; line-height: 1; font-family: system-ui, -apple-system, 'Segoe UI', Arial, sans-serif; color: var(--text); }
+#top-flow-btn::after { content: 'F'; font-size: 15px; font-weight: 700; line-height: 1; font-family: system-ui, -apple-system, 'Segoe UI', Arial, sans-serif; color: var(--text); }
 #top-kanban-btn::after { content: 'K'; }
 #top-board-btn::after { content: 'B'; }
 #top-vmorph-btn::after { content: 'M'; }
