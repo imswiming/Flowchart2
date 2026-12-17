@@ -32,11 +32,15 @@
     const kidsOf = n => [].concat(n._critSaved || [], n._kbColSaved || [], n.children || []);
 
     // A card note (HTML) as indented Markdown bullets and lines.
-    const noteText = (html, pad) => {
+    // `ref(type, id)`: the picture's number in the export (P1, P2...), when it's included.
+    const noteText = (html, pad, ref) => {
         if (!html) return [];
         const doc = new DOMParser().parseFromString(`<body>${html}</body>`, 'text/html');
         const out = [];
-        const img = t => t.replace(/\[\[(image|drawing):[^\]]*\]\]/g, '[picture]');
+        const img = t => t.replace(/\[\[(image|drawing):([^\]]*)\]\]/g, (m, type, id) => {
+            const p = ref && ref(type, id);
+            return p ? `[${type === 'drawing' ? 'drawing' : 'picture'} ${p}]` : '[picture]';
+        });
         const walk = (n, depth) => {
             Array.from(n.children).forEach((c) => {
                 const tag = c.tagName;
@@ -56,7 +60,8 @@
     };
 
     // A node tree as an indented outline (empty + nodes and generated groups left out).
-    proto.aiOutline = function (root, skipRoot) {
+    // `pic(node)`: the node's picture's number in the export, when it's included.
+    proto.aiOutline = function (root, skipRoot, pic) {
         const lines = [];
         const tag = (n) => {
             const t = [];
@@ -71,12 +76,13 @@
                 else if (!n._kanban.startsWith('row:')) t.push('Kanban card');
             }
             if (/^Assumption: /.test(String(n.name || ''))) t.push('assumption');
-            if (n._nodePhotoUrl) t.push(n._nodePhotoIsDrawing ? 'drawing' : 'picture');
+            if (n._nodePhotoUrl) { const p = pic && pic(n); t.push(`${n._nodePhotoIsDrawing ? 'drawing' : 'picture'}${p ? ` ${p}` : ''}`); }
             return t.length ? ` _(${t.join(', ')})_` : '';
         };
         const walk = (n, depth) => {
             if (!n || typeof n !== 'object' || n._critG) return;
-            if (this.isPlaceholderNodeData(n) && !n._nodePhotoUrl) return;
+            // An empty + node: left out, but what's under it (e.g. the blank top node every flowchart has) isn't.
+            if (this.isPlaceholderNodeData(n) && !n._nodePhotoUrl) { kidsOf(n).forEach(c => walk(c, depth)); return; }
             const name = clean(n.name);
             if (name || n._nodePhotoUrl) lines.push(`${'  '.repeat(depth)}- ${name || '(no text)'}${tag(n)}`);
             kidsOf(n).forEach(c => walk(c, depth + 1));
@@ -92,6 +98,21 @@
         const L = [];
         const title = (this.flowchartList && this.flowchartList[this.currentSlotIndex] && this.flowchartList[this.currentSlotIndex].title) || 'Flowchart';
         const card = cm && this.kbCard ? this.kbCard(cm.card) : null;
+        // The pictures included (the card's, the matrix's and the open flowchart's),
+        // numbered P1, P2... in the order the text first mentions them; one picture
+        // used in several places keeps one number.
+        const pics = [];
+        const bySrc = new Map();
+        const addPic = (src, label, drawing) => {
+            if (typeof src !== 'string' || !/^(data:image\/|blob:|https?:)/.test(src)) return null;
+            if (!bySrc.has(src)) { pics.push({ n: pics.length + 1, src, label: clean(label), drawing: !!drawing }); bySrc.set(src, pics.length); }
+            return `P${bySrc.get(src)}`;
+        };
+        let noteLabel = '';
+        const noteRef = (type, id) => addPic(typeof this.getNotesMediaSrc === 'function' ? this.getNotesMediaSrc(type, id) : '', noteLabel, type === 'drawing');
+        const notePics = (html, pad, label) => { noteLabel = label; return noteText(html, pad, noteRef); };
+        const nodePic = n => addPic(n._nodePhotoUrl, n.name, n._nodePhotoIsDrawing);
+        this._aiExportPics = pics;
         L.push(`# Design project export for analysis`);
         L.push('');
         L.push(`This is an export from my flowchart / Kanban / morph matrix / Pugh matrix design tool (flowchart "${clean(title)}"${card ? `, Kanban card "${clean(card.title)}"` : ''}). Please read all of it, analyse the design problem, and think about it critically: gaps in the criteria, ideas worth adding, how the options compare, risks and assumptions, and what to do next.`);
@@ -109,12 +130,12 @@
             if (labels.length) L.push(`- Labels: ${labels.join(', ')}`);
             if (card.due) L.push(`- Due: ${card.due}`);
             if (card.blocked) L.push(`- Blocked: ${card.blockReason || 'yes'}`);
-            if (card.desc && String(card.desc).trim()) { L.push('- Description:'); L.push(...noteText(card.desc, '  ')); }
+            if (card.desc && String(card.desc).trim()) { L.push('- Description:'); L.push(...notePics(card.desc, '  ', `${card.title} (description)`)); }
             L.push('');
             L.push('### Checklist (with each item\'s notes)');
             (card.checklist || []).filter(it => String(it.text || '').trim()).forEach((it) => {
                 L.push(`- [${it.done ? 'x' : ' '}] ${clean(it.text)}  \`id: ${it.id}\``);
-                L.push(...noteText(it.note, '    '));
+                L.push(...notePics(it.note, '    ', it.text));
             });
             L.push('');
         }
@@ -136,7 +157,7 @@
                 L.push('### Ideas under each criterion (this card)');
                 withIdeas.forEach((x) => {
                     L.push(`- ${clean(x.name)}`);
-                    (x.children || []).forEach((y) => { if (y && !this.isPlaceholderNodeData(y)) L.push(...this.aiOutline(y).map(l => `  ${l}`)); });
+                    (x.children || []).forEach((y) => { if (y && !this.isPlaceholderNodeData(y)) L.push(...this.aiOutline(y, false, nodePic).map(l => `  ${l}`)); });
                 });
             }
         } else if (Array.isArray(this.criteriaOptions) && this.criteriaOptions.length) {
@@ -167,7 +188,12 @@
             }
         } else {
             const ideas = typeof this.vmActive === 'function' ? this.vmActive() : [];
-            const name = it => (it.picks ? `Combination: ${it.name}` : it.type === 'note' ? clean(it.text) || 'Text' : `Picture${it.text ? `: ${clean(it.text)}` : ''}`);
+            const name = (it) => {
+                if (it.picks) return `Combination: ${it.name}`;
+                if (it.type === 'note') { const p = it.pic && addPic(it.pic, it.text); return `${clean(it.text) || 'Text'}${p ? ` [picture ${p}]` : ''}`; }
+                const p = addPic(it.src, it.text || 'Morph matrix picture');
+                return `Picture${p ? ` ${p}` : ''}${it.text ? `: ${clean(it.text)}` : ''}`;
+            };
             if (!ideas.length || !crits.length) L.push('_(nothing to score yet)_');
             else {
                 L.push(`| Criterion | Weight | ${ideas.map(it => `${cell(name(it))} \`${it.id}\`${this.vmorph.datum === it.id ? ' **(datum)**' : ''}`).join(' | ')} |`);
@@ -200,13 +226,22 @@
             if (!rows.length) L.push('_(empty)_');
             rows.forEach((r, i) => {
                 const ideas = vm.items.filter(it => !it.combo && this.vmRowIndex(it) === i).sort((a, b) => a.x - b.x);
-                L.push(`- **${clean(r.name) || '(no name)'}**${r.sub ? ' (sub-row)' : ''}: ${ideas.length ? ideas.map(it => (it.type === 'note' ? `"${clean(it.text)}"${it.pic ? ' (with picture)' : ''}` : 'picture')).join('; ') : '(no ideas)'}`);
+                const ideaTxt = (it) => {
+                    if (it.type === 'note') { const p = it.pic && addPic(it.pic, it.text || r.name); return `"${clean(it.text)}"${it.pic ? ` (with picture${p ? ` ${p}` : ''})` : ''}`; }
+                    const p = addPic(it.src, `${r.name || 'Morph row'} idea`);
+                    return `picture${p ? ` ${p}` : ''}`;
+                };
+                L.push(`- **${clean(r.name) || '(no name)'}**${r.sub ? ' (sub-row)' : ''}: ${ideas.length ? ideas.map(ideaTxt).join('; ') : '(no ideas)'}`);
             });
             if (vm.combos && vm.combos.length) {
                 L.push('');
                 L.push('### Combinations');
                 vm.combos.forEach((c) => {
-                    const parts = c.picks.map(id => vm.items.find(x => x.id === id)).filter(Boolean).map(it => (it.type === 'note' ? clean(it.text) : 'picture'));
+                    const parts = c.picks.map(id => vm.items.find(x => x.id === id)).filter(Boolean).map((it) => {
+                        if (it.type === 'note') return clean(it.text);
+                        const p = addPic(it.src, 'Morph matrix picture');
+                        return `picture${p ? ` ${p}` : ''}`;
+                    });
                     L.push(`- ${clean(c.name)}: ${parts.join(' + ') || '(nothing picked)'}`);
                 });
             }
@@ -216,7 +251,7 @@
         // The card's own branch in the flowchart.
         if (card && this.kbFindNode) {
             const cn = this.kbFindNode(card.id);
-            if (cn) { L.push('## This card\'s branch in the flowchart'); L.push(...this.aiOutline(cn)); L.push(''); }
+            if (cn) { L.push('## This card\'s branch in the flowchart'); L.push(...this.aiOutline(cn, false, nodePic)); L.push(''); }
         }
 
         // Every flowchart.
@@ -227,10 +262,11 @@
             if (!tree) { try { tree = JSON.parse(f.data || '{}').tree; } catch (e) { tree = null; } }
             L.push('');
             L.push(`### ${clean(f.title) || `Flowchart ${i + 1}`}${live ? ' (open)' : ''}`);
-            const lines = tree ? this.aiOutline(tree) : [];
+            // (The open flowchart's pictures are included; the others' are only mentioned.)
+            const lines = tree ? this.aiOutline(tree, false, live ? nodePic : null) : [];
             L.push(...(lines.length ? lines : ['_(empty)_']));
         });
-        if (!(this.flowchartList || []).length) L.push(...this.aiOutline(this.rootData));
+        if (!(this.flowchartList || []).length) L.push(...this.aiOutline(this.rootData, false, nodePic));
         L.push('');
 
         // How to answer.
@@ -279,7 +315,13 @@
             G.push('5. **All flowcharts** - every node of every flowchart I have, as indented outlines.');
         }
         G.push('');
-        G.push('Pictures and drawings aren\'t included; the export only says where one is.');
+        if (pics.length) {
+            G.push(`**Pictures:** ${pics.length} picture${pics.length === 1 ? ' is' : 's are'} attached with this export, numbered P1 to P${pics.length}. Each one has its number and the name of the node or item it belongs to written in a bar along its top (when they come as one combined image, each tile is labelled the same way). In the text, "[picture P3]" or "_(picture P3)_" marks where picture P3 is. Look at them: they show the actual design (sketches, CAD, prototypes, reference products). Pictures in my other flowcharts aren't included; those just say "picture".`);
+            G.push('');
+            G.push('| Picture | Where it is |');
+            G.push('|---|---|');
+            pics.forEach(p => G.push(`| P${p.n} | ${cell(p.label) || '(no name)'}${p.drawing ? ' (drawing)' : ''} |`));
+        } else G.push('Pictures and drawings aren\'t included; the export only says where one is.');
         G.push('');
         G.push('## How to reply');
         G.push('');
@@ -357,22 +399,147 @@
         return { box, close };
     };
 
+    // ----- The export's pictures, each labelled with its number -----
+    const loadImg = src => new Promise((res, rej) => {
+        const i = new Image();
+        if (!/^data:|^blob:/.test(src)) i.crossOrigin = 'anonymous';
+        i.onload = () => res(i);
+        i.onerror = () => rej(new Error('picture not loaded'));
+        i.src = src;
+    });
+    // The bar along a picture's top: "P3  Node name".
+    const drawBar = (ctx, x, y, w, h, p) => {
+        ctx.fillStyle = '#1d2b22';
+        ctx.fillRect(x, y, w, h);
+        const fs = Math.round(h * 0.56);
+        ctx.font = `700 ${fs}px system-ui, "Segoe UI", Arial, sans-serif`;
+        ctx.textBaseline = 'middle';
+        const tag = `P${p.n}`;
+        ctx.fillStyle = '#ffcc00';
+        ctx.fillText(tag, x + h * 0.35, y + h / 2);
+        const tx = x + h * 0.35 + ctx.measureText(tag).width + h * 0.4;
+        let label = p.label || '';
+        ctx.font = `600 ${fs}px system-ui, "Segoe UI", Arial, sans-serif`;
+        const room = x + w - tx - h * 0.3;
+        if (ctx.measureText(label).width > room) {
+            while (label.length > 1 && ctx.measureText(`${label}…`).width > room) label = label.slice(0, -1);
+            label += '…';
+        }
+        ctx.fillStyle = '#ffffff';
+        ctx.fillText(label, tx, y + h / 2);
+    };
+    const toBlob = (c, type, q) => new Promise(res => c.toBlob(res, type, q));
+    // One picture with its bar, at most 1600px across.
+    const stampPicture = async (p) => {
+        const img = await loadImg(p.src);
+        const s = Math.min(1, 1600 / Math.max(img.naturalWidth, img.naturalHeight));
+        const w = Math.max(360, Math.round(img.naturalWidth * s));
+        const ih = Math.round(img.naturalHeight * w / Math.max(1, img.naturalWidth));
+        const bar = Math.max(30, Math.round(w * 0.045));
+        const c = document.createElement('canvas');
+        c.width = w; c.height = ih + bar;
+        const ctx = c.getContext('2d');
+        ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, c.width, c.height);
+        ctx.drawImage(img, 0, bar, w, ih);
+        drawBar(ctx, 0, 0, w, bar, p);
+        return toBlob(c, 'image/jpeg', 0.9);
+    };
+    // Every picture tiled on one sheet (for one paste), each tile with its bar.
+    const pictureSheet = async (list) => {
+        const imgs = [];
+        for (const p of list) { try { imgs.push({ p, img: await loadImg(p.src) }); } catch (e) { /* left out */ } }
+        if (!imgs.length) return null;
+        const cols = imgs.length === 1 ? 1 : imgs.length <= 4 ? 2 : 3;
+        const tw = cols === 1 ? 1200 : cols === 2 ? 800 : 640;
+        const th = Math.round(tw * 0.75);
+        const bar = Math.max(30, Math.round(tw * 0.05));
+        const gap = 12;
+        const rows = Math.ceil(imgs.length / cols);
+        const c = document.createElement('canvas');
+        c.width = cols * tw + (cols + 1) * gap;
+        c.height = rows * (th + bar) + (rows + 1) * gap;
+        const ctx = c.getContext('2d');
+        ctx.fillStyle = '#d9d9d9'; ctx.fillRect(0, 0, c.width, c.height);
+        imgs.forEach(({ p, img }, i) => {
+            const x = gap + (i % cols) * (tw + gap);
+            const y = gap + Math.floor(i / cols) * (th + bar + gap);
+            ctx.fillStyle = '#ffffff'; ctx.fillRect(x, y + bar, tw, th);
+            const s = Math.min(tw / img.naturalWidth, th / img.naturalHeight);
+            const w = img.naturalWidth * s; const h = img.naturalHeight * s;
+            ctx.drawImage(img, x + (tw - w) / 2, y + bar + (th - h) / 2, w, h);
+            drawBar(ctx, x, y, tw, bar, p);
+        });
+        return toBlob(c, 'image/png');
+    };
+    const download = (blob, name) => {
+        const url = URL.createObjectURL(blob);
+        const a = el('a', { href: url, download: name });
+        document.body.append(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 30000);
+    };
+
     proto.aiExport = function () {
         const text = this.aiExportText();
+        const pics = this._aiExportPics || [];
         const { box, close } = modal('🤖 Export to AI');
         const ta = el('textarea', { class: 'ai-x-text', readonly: 'readonly' });
         ta.value = text;
-        const note = el('div', { class: 'ai-x-note', text: 'Paste this into a Claude session. Its reply can come back in with 📥 Import from AI. Pictures aren\'t included, only that they are there.' });
-        const copy = el('button', { class: 'ib-btn ib-primary', type: 'button', text: '📋 Copy' });
+        const note = el('div', { class: 'ai-x-note', text: pics.length
+            ? `Paste this into a Claude session, with its ${pics.length} picture${pics.length === 1 ? '' : 's'} (P1${pics.length > 1 ? `–P${pics.length}` : ''}, each labelled along its top; the text says where each one is). "📋 Copy all" puts the text and every picture (on one sheet) in one paste; if only the text arrives, paste "🖼 Copy pictures" too. "⬇ Download all" saves the text and each picture as its own file, to drag into the chat together. Claude's reply can come back in with 📥 Import from AI.`
+            : 'Paste this into a Claude session. Its reply can come back in with 📥 Import from AI.' });
+        const flash = (b, t) => { const was = b.textContent; b.textContent = t; setTimeout(() => { b.textContent = was; }, 2500); };
+        let sheet = null;
+        const getSheet = async () => { if (sheet === null) sheet = await pictureSheet(pics); return sheet; };
+        const foot = el('div', { class: 'ib-modal-foot ai-x-foot' });
+        // The text.
+        const copy = el('button', { class: 'ib-btn', type: 'button', text: pics.length ? '📋 Copy text' : '📋 Copy' });
         copy.addEventListener('click', async () => {
-            try { await navigator.clipboard.writeText(text); copy.textContent = '✓ Copied'; } catch (e) { ta.select(); document.execCommand('copy'); copy.textContent = '✓ Copied'; }
+            try { await navigator.clipboard.writeText(text); } catch (e) { ta.select(); document.execCommand('copy'); }
+            flash(copy, '✓ Copied');
         });
-        const dl = el('button', { class: 'ib-btn', type: 'button', text: '⬇ Download .md' });
-        dl.addEventListener('click', () => {
-            const a = el('a', { href: URL.createObjectURL(new Blob([text], { type: 'text/markdown' })), download: 'flowchart-for-ai.md' });
-            document.body.append(a); a.click(); a.remove();
+        const dl = el('button', { class: 'ib-btn', type: 'button', text: pics.length ? '⬇ Download all' : '⬇ Download .md' });
+        dl.addEventListener('click', async () => {
+            download(new Blob([text], { type: 'text/markdown' }), 'flowchart-for-ai.md');
+            let missed = 0;
+            for (const p of pics) {
+                try { download(await stampPicture(p), `P${p.n}.jpg`); } catch (e) { missed++; }
+                await new Promise(r => setTimeout(r, 250));
+            }
+            flash(dl, missed ? `✓ Saved (${missed} picture${missed === 1 ? '' : 's'} couldn't be read)` : '✓ Saved');
         });
-        box.append(note, ta, el('div', { class: 'ib-modal-foot ai-x-foot' }, dl, copy, el('button', { class: 'ib-btn', type: 'button', text: 'Close', onclick: close })));
+        foot.append(dl);
+        if (pics.length) {
+            const pc = el('button', { class: 'ib-btn', type: 'button', text: '🖼 Copy pictures' });
+            pc.addEventListener('click', async () => {
+                try {
+                    const b = await getSheet();
+                    if (!b) { flash(pc, 'The pictures can\'t be read'); return; }
+                    await navigator.clipboard.write([new ClipboardItem({ 'image/png': b })]);
+                    flash(pc, '✓ Copied');
+                } catch (e) { console.error('Copy pictures:', e); flash(pc, 'Not copied - use ⬇ Download all'); }
+            });
+            const all = el('button', { class: 'ib-btn ib-primary', type: 'button', text: '📋 Copy all' });
+            all.addEventListener('click', async () => {
+                try {
+                    const b = await getSheet();
+                    const item = { 'text/plain': new Blob([text], { type: 'text/plain' }) };
+                    if (b) item['image/png'] = b;
+                    await navigator.clipboard.write([new ClipboardItem(item)]);
+                    flash(all, b ? '✓ Copied text + pictures' : '✓ Copied (text only)');
+                } catch (e) {
+                    console.error('Copy all:', e);
+                    try { await navigator.clipboard.writeText(text); flash(all, '✓ Text copied - now 🖼 Copy pictures'); } catch (e2) { flash(all, 'Not copied'); }
+                }
+            });
+            foot.append(copy, pc, all);
+        } else {
+            copy.classList.add('ib-primary');
+            foot.append(copy);
+        }
+        foot.append(el('button', { class: 'ib-btn', type: 'button', text: 'Close', onclick: close }));
+        // A strip of the pictures as they'll be sent.
+        const strip = pics.length ? el('div', { class: 'ai-x-pics' }, pics.map(p => el('figure', { title: p.label }, el('img', { src: p.src, alt: `P${p.n}` }), el('figcaption', { text: `P${p.n} ${p.label}` })))) : null;
+        box.append(note, strip, ta, foot);
         ta.focus();
         ta.select();
     };
@@ -733,6 +900,10 @@
 .ai-x { width: min(820px, 94vw); }
 .ai-x-text { margin: 0 14px; min-height: 240px; max-height: 50vh; resize: vertical; font: 13px/1.45 ui-monospace, Consolas, monospace; padding: 10px; border: 1px solid var(--ib-line); border-radius: 8px; background: var(--ib-surface-2, transparent); color: var(--ib-text); }
 .ai-x-note { margin: 0 14px 10px; font-size: 14px; color: var(--ib-sub); }
+.ai-x-pics { display: flex; gap: 8px; overflow-x: auto; margin: 0 14px 10px; padding-bottom: 4px; }
+.ai-x-pics figure { flex: 0 0 auto; margin: 0; width: 110px; }
+.ai-x-pics img { width: 110px; height: 80px; object-fit: cover; border-radius: 6px; border: 1px solid var(--ib-line); display: block; background: #fff; }
+.ai-x-pics figcaption { font-size: 12px; color: var(--ib-sub); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
 .ai-x-err { white-space: pre-wrap; font-size: 13px; }
 .ai-x-warn { margin: 8px 14px; padding: 8px 10px; border-radius: 8px; background: rgba(231, 84, 128, 0.15); color: var(--ib-text); font-size: 14px; }
 .ai-x-list { overflow: auto; max-height: 34vh; padding: 8px 0; }
