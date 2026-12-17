@@ -1323,34 +1323,21 @@
         const rect = g && g.querySelector(':scope > rect');
         const boxLeft = rect ? rect.getBoundingClientRect().left : view.left + t.x + (d.x - (d._boxWidth || 140) / 2) * k;
         const x = t.x + (left + 40 - boxLeft);
-        // (A smooth fly: only the chart's group moves each frame - cheap - and the
+        // (A smooth slide: only the chart's group moves each frame - cheap - and the
         // view is set for real, with the chain and lines redrawn, once at the end.)
         const grp = document.querySelector('#flowchart g');
         const end = d3.zoomIdentity.translate(x, t.y).scale(k);
         if (!grp || Math.abs(x - t.x) < 2) { svg.call(app._zoomBehavior.transform, end); return; }
         if (focusLeft.raf) cancelAnimationFrame(focusLeft.raf);
-        // (d3's fly: out, across, and back in - the view as centre and width.)
-        const W = fp.clientWidth || view.width, H = fp.clientHeight || view.height;
-        // (A gentler curve than d3's own: not so far out, where the whole tree has to be
-        // drawn each frame.)
-        const fly = d3.interpolateZoom.rho(0.9)([(W / 2 - t.x) / k, (H / 2 - t.y) / k, W / k], [(W / 2 - x) / k, (H / 2 - t.y) / k, W / k]);
-        const ms = Math.max(450, Math.min(1000, fly.duration * 0.7)), t0 = performance.now();
-        // (Eased at the start and the end, steady in between.)
-        const ease = (u) => 0.5 - 0.5 * Math.cos(Math.PI * u);
-        const svgEl = svg.node();
+        const ms = 380, t0 = performance.now();
+        const ease = (u) => (u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2);
         const step = (now) => {
             const u = Math.min(1, (now - t0) / ms);
             if (u < 1) {
-                const [cx, cy, w] = fly(ease(u));
-                const kk = W / w;
-                // (The text, small and gone by in a moment once it zooms out, is left out: drawing it
-                // is most of each frame.)
-                svgEl.classList.toggle('fly-notext', kk < 0.8);
-                grp.setAttribute('transform', `translate(${W / 2 - cx * kk},${H / 2 - cy * kk}) scale(${kk})`);
+                grp.setAttribute('transform', `translate(${t.x + (x - t.x) * ease(u)},${t.y}) scale(${k})`);
                 focusLeft.raf = requestAnimationFrame(step);
             } else {
                 focusLeft.raf = 0;
-                svgEl.classList.remove('fly-notext');
                 svg.call(app._zoomBehavior.transform, end);
             }
         };
