@@ -462,3 +462,77 @@
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => setTimeout(start, 0));
     else setTimeout(start, 0);
 })();
+
+// The view buttons (K Kanban, M Morph, B Boards, N Notes) are on screen in
+// every view, in a row next to the Notes panel: first in the open view's own
+// top bar (the Kanban board's, the Gantt chart's, an idea view's - in split
+// screen the first view's; last when Notes is on the right), or on the
+// flowchart just outside the Notes panel's top right corner (top left with
+// Notes closed). (S, split screen, stays on the
+// toolbar on the right.)
+(function () {
+    const IDS = ['top-kanban-btn', 'top-vmorph-btn', 'top-board-btn', 'top-notes-btn'];
+    const BARS = [['kanban-view', '.kb-top'], ['gantt-view', '.gantt-toolbar'], ['ib-board-view', ':scope > .ib-bar'], ['ib-morph-view', ':scope > .ib-bar']];
+    let row = null;
+    const shown = (el) => {
+        if (!el) return false;
+        const r = el.getBoundingClientRect();
+        return r.width > 0 && r.height > 0 && getComputedStyle(el).display !== 'none';
+    };
+    const panelBox = () => {
+        const p = document.getElementById('reflection-panel');
+        if (!p || !shown(p) || getComputedStyle(p).visibility === 'hidden') return null;
+        const r = p.getBoundingClientRect();
+        // Beside the chart (not a strip along the bottom, not the whole screen).
+        if (r.width < 40 || r.height < 120 || r.right <= 0 || r.left >= window.innerWidth || r.width > window.innerWidth * 0.9) return null;
+        return r;
+    };
+    const place = () => {
+        if (!row) { row = document.createElement('div'); row.id = 'view-letter-row'; }
+        IDS.forEach((id) => { const b = document.getElementById(id); if (b && b.parentElement !== row) row.appendChild(b); });
+        // N only while Notes is hidden (it's the way to open it).
+        const nb = document.getElementById('top-notes-btn');
+        const np = document.getElementById('reflection-panel');
+        const notesShown = !!(np && shown(np) && getComputedStyle(np).visibility !== 'hidden');
+        if (nb && nb.classList.contains('vl-hide') !== notesShown) nb.classList.toggle('vl-hide', notesShown);
+        let bar = null;
+        for (const [viewId, sel] of BARS) {
+            const v = document.getElementById(viewId);
+            if (!shown(v)) continue;
+            const b = v.querySelector(sel);
+            if (shown(b)) { bar = b; break; }
+        }
+        if (bar) {
+            // At the bar's end next to the Notes panel: its start, or its end with Notes on the right.
+            const p = panelBox();
+            const atEnd = !!(p && p.left > window.innerWidth / 2);
+            if (atEnd) { if (row.parentElement !== bar || bar.lastElementChild !== row) bar.appendChild(row); } else if (row.parentElement !== bar || bar.firstElementChild !== row) bar.insertBefore(row, bar.firstElementChild);
+            if (row.classList.contains('bar-end') !== atEnd) row.classList.toggle('bar-end', atEnd);
+            if (!row.classList.contains('in-bar')) row.classList.add('in-bar');
+            if (row.style.top || row.style.left || row.style.right) { row.style.top = row.style.left = row.style.right = ''; }
+            return;
+        }
+        // The flowchart: just outside the Notes panel's top right corner (top left with Notes closed).
+        if (row.parentElement !== document.body) document.body.appendChild(row);
+        if (row.classList.contains('in-bar')) row.classList.remove('in-bar');
+        const r = panelBox();
+        const onRight = r && r.left > window.innerWidth / 2;
+        const top = `${Math.round(r ? r.top + 8 : 8)}px`;
+        const left = onRight ? '' : `${Math.round(r ? r.right + 8 : 8)}px`;
+        const right = onRight ? `${Math.round(window.innerWidth - r.left + 8)}px` : '';
+        if (row.style.top !== top) row.style.top = top;
+        if (row.style.left !== left) row.style.left = left;
+        if (row.style.right !== right) row.style.right = right;
+    };
+    let queued = false;
+    const soon = () => { if (queued) return; queued = true; requestAnimationFrame(() => { queued = false; try { place(); } catch (e) { /* next time */ } }); };
+    const start = () => {
+        place();
+        window.addEventListener('resize', soon);
+        // A view drawn again (its bar rebuilt) gets the buttons back at once.
+        new MutationObserver(soon).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['style', 'class'] });
+        setInterval(soon, 1000);
+    };
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => setTimeout(start, 200));
+    else setTimeout(start, 200);
+})();
