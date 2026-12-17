@@ -1298,7 +1298,7 @@
         });
     };
 
-    // Hints for the next node: where a line runs off the side of the screen to children
+    // Hints for the next node: where a line runs off the right of the screen to children
     // out of sight, a small box at that edge, on the line, with the nearest one's name (in
     // its colour). Clicking it brings that node into view.
     let hintBox = null;
@@ -1337,7 +1337,8 @@
             if (clipping && el.classList.contains('sticky-clipped') && cr && y < (+cr.getAttribute('y')) * m.d + m.f) return;
             const tx = l.target.x * m.a + m.e;
             const sx = (+q[1]) * m.a + m.e;
-            const side = tx > right ? 1 : tx < left ? -1 : 0;
+            // (Only on the right side.)
+            const side = tx > right ? 1 : 0;
             if (!side) return;
             // (The line itself on screen, not the parent's column off the same side.)
             if ((side === 1 && sx > right) || (side === -1 && sx < left)) return;
