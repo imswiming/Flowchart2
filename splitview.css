@@ -172,8 +172,6 @@ html.theme-paper #view-letter-bar .zoom-btn.active::after { color: #ffffff; }
 
 /* Hints for the next node (splitview.js): at the edge, on a line running off the screen
    to children out of sight, the nearest one's name in its colour. */
-#edge-hints .edge-hint { position: fixed; z-index: 850; display: flex; align-items: center; gap: 4px; max-width: 170px; padding: 3px 8px; border-radius: 5px; font: 600 11px system-ui, -apple-system, 'Segoe UI', Arial, sans-serif; line-height: 1.2; white-space: nowrap; cursor: pointer; opacity: 0.92; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18); background: #48bb6c; color: #fff; }
-#edge-hints .edge-hint:hover { opacity: 1; }
+#edge-hints .edge-hint { position: fixed; z-index: 850; display: flex; align-items: center; justify-content: center; width: 22px; height: 18px; border-radius: 5px; font: 700 12px system-ui, -apple-system, 'Segoe UI', Arial, sans-serif; line-height: 1; cursor: pointer; opacity: 0.92; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18); background: #48bb6c; color: #fff; }
+#edge-hints .edge-hint:hover { opacity: 1; transform: scale(1.12); }
 #edge-hints .edge-hint.edge-hint-empty { background: rgb(250, 249, 240); border: 1.2px dashed rgb(181, 183, 160); color: #6b6f5e; box-shadow: none; }
-#edge-hints .eh-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-#edge-hints .eh-more, #edge-hints .eh-arrow { flex: 0 0 auto; }

@@ -1355,19 +1355,9 @@
             if (!b) { b = document.createElement('div'); b.className = 'edge-hint'; hintBox.appendChild(b); b.addEventListener('click', () => { try { if (b.__d) app.ensureNodeInView(b.__d, 90); } catch (e) { /* fine */ } }); }
             b.__d = w.d;
             const name = (w.d.data && w.d.data.name) || '';
-            // (The name shortened to fit; the "…" for more, and the arrow, always shown.)
-            const more = w.count > 1 && name ? '…' : '';
-            const key = `${w.side}|${name}|${more}`;
-            if (b.__key !== key) {
-                b.__key = key;
-                b.innerHTML = '';
-                const sp = (t, c) => { const e = document.createElement('span'); e.textContent = t; if (c) e.className = c; b.appendChild(e); };
-                if (w.side < 0) sp('‹', 'eh-arrow');
-                sp(name || '…', 'eh-name');
-                if (more) sp(more, 'eh-more');
-                if (w.side > 0) sp('›', 'eh-arrow');
-            }
-            b.title = name ? `${name} - show it` : 'More this way';
+            // (Just an arrow, in the node's colour; its name on hover.)
+            if (b.textContent !== '➜') b.textContent = '➜';
+            b.title = (name ? `${name}${w.count > 1 ? ` (+${w.count - 1} more)` : ''} - show it` : 'More this way');
             const g = nodeEl(w.d);
             const rect = g && g.querySelector(':scope > rect');
             const fill = rect ? getComputedStyle(rect).fill : '';
@@ -1375,7 +1365,6 @@
             b.classList.toggle('edge-hint-empty', empty);
             b.style.background = empty ? '' : fill;
             b.style.color = empty ? '' : (darkText(fill) ? '#1d2b22' : '#ffffff');
-            b.style.fontSize = `${Math.max(10, Math.min(13, 11 * k))}px`;
             b.style.display = '';
             const r = b.getBoundingClientRect();
             const x = w.side > 0 ? right - 6 - r.width : left + 6;
