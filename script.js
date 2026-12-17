@@ -1129,6 +1129,9 @@ class FlowchartViewer {
         this.ctrlDragState = null;
         this.skipNextNodeClick = false;
 
+        // A picture dragged onto a node (from any notes, a file, a web page) goes into it.
+        this.initNodePictureDrop();
+
         // Making connection state
         this.isMakingConnection = false;
         this.connectionSourceNode = null;
@@ -10971,6 +10974,89 @@ class FlowchartViewer {
         this.autosave();
     }
 
+    // ----- A picture dragged onto a node -----
+    // From any notes (a picture in the editor), a file from the computer, or a
+    // picture on a web page: dropped on a node it goes into that node (its text
+    // kept), like a pasted one. Listened for on the whole page, so it works on
+    // whatever flowchart is drawn, the split screen's included.
+    initNodePictureDrop() {
+        const nodeAt = (e) => {
+            const t = e.target && e.target.closest ? e.target.closest('g.node') : null;
+            const d = t && t.__data__;
+            return d && d.data && t.closest('svg') ? { el: t, d } : null;
+        };
+        const hasPicture = (dt) => {
+            if (!dt) return false;
+            const types = Array.from(dt.types || []);
+            if (types.includes('Files')) return Array.from(dt.items || []).some(i => i.kind !== 'file' || /^image\//.test(i.type)) || !dt.items;
+            return types.includes('text/html') || types.includes('text/uri-list');
+        };
+        let lit = null;
+        const unlight = () => { if (lit) { lit.classList.remove('node-picture-drop'); lit = null; } };
+        document.addEventListener('dragover', (e) => {
+            const hit = hasPicture(e.dataTransfer) && nodeAt(e);
+            if (!hit) { unlight(); return; }
+            e.preventDefault();
+            // Copy, never move: a "move" makes the notes editor take the picture out of the note.
+            e.dataTransfer.dropEffect = 'copy';
+            if (lit !== hit.el) { unlight(); lit = hit.el; lit.classList.add('node-picture-drop'); }
+        }, true);
+        document.addEventListener('dragleave', (e) => { if (lit && !lit.contains(e.relatedTarget)) unlight(); }, true);
+        document.addEventListener('dragend', unlight, true);
+        document.addEventListener('drop', (e) => {
+            unlight();
+            const hit = hasPicture(e.dataTransfer) && nodeAt(e);
+            if (!hit) return;
+            e.preventDefault();
+            e.stopPropagation();
+            const data = hit.d.data;
+            // Read now: the drop's data is gone once this handler returns.
+            const dt = e.dataTransfer;
+            const dropped = {
+                file: Array.from(dt.files || []).find(f => /^image\//.test(f.type)) || null,
+                html: dt.getData('text/html') || '',
+                uris: dt.getData('text/uri-list') || ''
+            };
+            this.pictureFromDrop(dropped).then((dataUrl) => {
+                if (!dataUrl) { this.showNotification('No picture in what was dropped.'); return; }
+                // (The node as it is now - the chart may have been redrawn meanwhile.)
+                this.setNodePhotoKeepText(data, dataUrl);
+                this.showNotification('Picture added to the node.');
+            }).catch((err) => {
+                console.error('Picture drop failed:', err);
+                this.showNotification('Couldn\'t read that picture (the site may not allow it) - save it and drop the file instead.');
+            });
+        }, true);
+    }
+
+    // The picture in a drop (a file, or an <img> / link from notes or a web
+    // page), as a compressed data URL - null if there's none.
+    async pictureFromDrop({ file, html, uris }) {
+        const toDataUrl = blob => new Promise((resolve, reject) => {
+            const r = new FileReader();
+            r.onload = () => resolve(r.result);
+            r.onerror = reject;
+            r.readAsDataURL(blob);
+        });
+        if (file) return this.compressImageDataUrl(await toDataUrl(file));
+        let src = '';
+        if (html) {
+            const img = new DOMParser().parseFromString(html, 'text/html').querySelector('img[src]');
+            if (img) src = img.getAttribute('src');
+        }
+        if (!src) {
+            const url = (uris || '').split(/\r?\n/).find(l => l && !l.startsWith('#'));
+            if (url && /^(data:image\/|blob:)|\.(png|jpe?g|gif|webp|bmp|svg)(\?|#|$)/i.test(url)) src = url;
+        }
+        if (!src) return null;
+        if (/^data:image\//.test(src)) return this.compressImageDataUrl(src);
+        const res = await fetch(src);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const blob = await res.blob();
+        if (!/^image\//.test(blob.type)) return null;
+        return this.compressImageDataUrl(await toDataUrl(blob));
+    }
+
     // Where a picture goes when it's pasted, taken from the camera button, or
     // drawn from a node's drawing button: an EMPTY node (no text) takes it
     // whole - the picture fills the node - while a node that has text gets it
@@ -11187,8 +11273,9 @@ class FlowchartViewer {
             const reader = new FileReader();
             reader.onload = async () => {
                 const dataUrl = await this.compressImageDataUrl(reader.result);
-                const where = this.addPictureToNode(d, dataUrl);
-                this.showNotification(where === 'child' ? 'Picture added as a child of the node.' : 'Picture added to the node.');
+                // Into the node itself (its text kept), never a new child.
+                this.setNodePhotoKeepText(d, dataUrl);
+                this.showNotification('Picture added to the node.');
             };
             reader.readAsDataURL(file);
         });
@@ -11213,8 +11300,9 @@ class FlowchartViewer {
                     reader.readAsDataURL(blob);
                 });
                 const dataUrl = await this.compressImageDataUrl(rawDataUrl);
-                const where = this.addPictureToNode(d, dataUrl);
-                this.showNotification(where === 'child' ? 'Photo added as a child of the node.' : 'Photo added to node.');
+                // Into the node itself (its text kept), never a new child.
+                this.setNodePhotoKeepText(d, dataUrl);
+                this.showNotification('Photo added to node.');
                 return;
             }
             this.showNotification('No image found on the clipboard - copy an image first.');

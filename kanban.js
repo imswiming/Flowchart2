@@ -4428,6 +4428,18 @@
             // A hand-made node holding cards (a parent added to cards) is a group, not a new card.
             const holdsCards = (n) => !!n._kbGroup || real(n).some(c => c && ((c._kanban && !/^(ck|bl):/.test(c._kanban)) || (!c._kanban && holdsCards(c))));
             const isNew = n => n && !n._kanban && !n._critId && !n._cardCrit && !n._cardCritG && !this.isPlaceholderNodeData(n) && strip(n.name);
+            // A node's picture as a [[image:id]] mark for the card's notes (the same
+            // picture already kept for the notes is used again, not stored twice).
+            const kbNoteImageMark = (url) => {
+                if (!url || typeof this.getNotesMediaMap !== 'function') return '';
+                const map = this.getNotesMediaMap('image', 'chart');
+                let id = Object.keys(map).find(key => map[key] && (map[key].dataUrl || map[key].url) === url);
+                if (!id) {
+                    id = 'i' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+                    map[id] = /^data:/.test(url) ? { dataUrl: url } : { url };
+                }
+                return `[[image:${id}]]`;
+            };
             let changed = false;
             // Bullet nodes under a checklist item go back into the item's note: a renamed one
             // renames its bullet, one added by hand becomes a new bullet (sub-bullet under a
@@ -4527,6 +4539,18 @@
                                 kbSetLiText(b.li, [t].concat(kbMediaMarks(b.text).map(m => m.mark)).join(' '));
                                 dirty = true;
                             }
+                            // A picture put on the node (dropped or pasted): into the
+                            // bullet too, first, so the node and the note show the same.
+                            const marks = kbMediaMarks(b.text);
+                            const first = marks[0] && this.getNotesMediaSrc(marks[0].type, marks[0].id);
+                            if (child._nodePhotoUrl && !child._nodePhotoIsDrawing && child._nodePhotoUrl !== first
+                                && !marks.some(m => this.getNotesMediaSrc(m.type, m.id) === child._nodePhotoUrl)) {
+                                const mark = kbNoteImageMark(child._nodePhotoUrl);
+                                if (mark) {
+                                    kbSetLiText(b.li, [kbWithoutMarks(b.text), mark].concat(marks.map(m => m.mark)).filter(Boolean).join(' '));
+                                    dirty = true;
+                                }
+                            }
                             walk(child, b.kids, `${prefix}${i}.`, b.li);
                         } else if (n._kbBl && !present.has(`${prefix}${i}`)) {
                             kbDropLi(b.li);
@@ -4535,7 +4559,8 @@
                     });
                     let at = list.length;
                     kids.filter(isNew).forEach((c) => {
-                        kbAddLi(container, strip(c.name));
+                        const mark = c._nodePhotoUrl && !c._nodePhotoIsDrawing ? kbNoteImageMark(c._nodePhotoUrl) : '';
+                        kbAddLi(container, [strip(c.name), mark].filter(Boolean).join(' '));
                         c._kanban = `bl:${item.id}:${prefix}${at++}`;
                         dirty = true;
                     });
@@ -4588,6 +4613,13 @@
                         const item = card.checklist.find(x => `ck:${x.id}` === c._kanban);
                         const text = strip(c.name).replace(/^✓\s*/, '');
                         if (item && text && text !== item.text) { item.text = text; changed = true; }
+                        // A picture put on the item's node: at the top of its note
+                        // (once - not again while the note has that picture).
+                        if (item && c._nodePhotoUrl && !c._nodePhotoIsDrawing
+                            && !kbMediaMarks(item.note).some(m => this.getNotesMediaSrc(m.type, m.id) === c._nodePhotoUrl)) {
+                            const mark = kbNoteImageMark(c._nodePhotoUrl);
+                            if (mark) { item.note = `<p>${mark}</p>${item.note || ''}`; changed = true; }
+                        }
                         if (item) pullBullets(item, c);
                     } else if (isNew(c)) {
                         const item = { id: uid('ck'), text: strip(c.name).replace(/^✓\s*/, ''), done: false };
