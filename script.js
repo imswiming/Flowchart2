@@ -4270,10 +4270,13 @@ class FlowchartViewer {
         // (variable) height, so this collapses back to the old constant
         // per-depth spacing - only TB, where the depth axis runs through the
         // variable height, actually changes behavior.
+        // (A box widened for a long word - measureNodeBoxHeights - counts its real
+        // width in LR, so it doesn't eat into the gap to its parent or children.)
         const DEFAULT_EXTENT = orientation === 'LR' ? (this.NODE_WIDTH / 2) : ((18 + 12) / 2);
         const gap = primarySpacing - DEFAULT_EXTENT * 2;
-        const bottomExtent = d => orientation === 'LR' ? (this.NODE_WIDTH / 2) : (d._bottomExtent != null ? d._bottomExtent : DEFAULT_EXTENT);
-        const topExtent = d => orientation === 'LR' ? (this.NODE_WIDTH / 2) : (d._topExtent != null ? d._topExtent : DEFAULT_EXTENT);
+        const halfWidth = d => (d._boxWidth || this.NODE_WIDTH) / 2;
+        const bottomExtent = d => orientation === 'LR' ? halfWidth(d) : (d._bottomExtent != null ? d._bottomExtent : DEFAULT_EXTENT);
+        const topExtent = d => orientation === 'LR' ? halfWidth(d) : (d._topExtent != null ? d._topExtent : DEFAULT_EXTENT);
 
         const assignRow = (node, y) => {
             node.y = y;
@@ -14711,7 +14714,8 @@ class FlowchartViewer {
         this._lastRenderedRoot = root;
 
         this.measureNodeBoxHeights(root);
-        const primarySpacing = this.orientation === 'LR' ? 160 : this.tbVerticalSpacing;
+        // LR: 200 between a parent's and its child's centres - an 80px gap between boxes.
+        const primarySpacing = this.orientation === 'LR' ? 200 : this.tbVerticalSpacing;
 
         if (this.arrangement === 'indented') {
             const secondarySpacing = this.orientation === 'LR' ? this.lrNodeSpacing : this.tbHorizontalSpacing;
