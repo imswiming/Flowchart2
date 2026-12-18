@@ -2041,9 +2041,6 @@
                     // Phone only: the card's notes, opened and focused on this card.
                     el('button', { class: 'kb-card-flow kb-card-note-m', type: 'button', text: '📝', title: 'Edit the note of this card',
                         onclick: (e) => { e.stopPropagation(); this._kbSelected = card.id; this.openKbCardNotes(card.id, { focus: true, force: true }); } }),
-                    // Opens the card's details.
-                    el('button', { class: 'kb-card-flow', type: 'button', text: '✎', title: 'Edit card',
-                        onclick: (e) => { e.stopPropagation(); this._kbSelected = card.id; this.openKanbanCard(card.id); } }),
                     // (Archive is in the card's details - ✎ - not on the card.)
                     // Opens the flowchart on this card's node.
                     el('button', { class: 'kb-card-flow', type: 'button', text: '🌳', title: 'Show this card in the flowchart',
@@ -2054,7 +2051,10 @@
                     // On a shared board: the bubble of whoever last changed it, too.
                     this.kbIsShared() && (card.editedBy || card.createdBy) && (card.editedBy || card.createdBy) !== card.assignee
                         ? (() => { const a = avatar(card.editedBy || card.createdBy, 'sm kb-editor'); a.title = `${card.editedBy ? 'Last changed' : 'Added'} by ${card.editedBy || card.createdBy}`; return a; })() : null,
-                    card.assignee ? avatar(card.assignee) : null)),
+                    card.assignee ? avatar(card.assignee) : null,
+                    // Opens the card's details (at the very right).
+                    el('button', { class: 'kb-card-flow', type: 'button', text: '✎', title: 'Edit card',
+                        onclick: (e) => { e.stopPropagation(); this._kbSelected = card.id; this.openKanbanCard(card.id); } }))),
                 card.category ? el('div', { class: 'kb-card-cat', text: card.category }) : null,
                 // Who issued it and what it's for show on the selected card.
                 card.id === this._kbSelected && (card.issuer || card.purpose)

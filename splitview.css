@@ -125,20 +125,26 @@ html.theme-paper .split-pick, html.theme-paper .split-mini { background: #fdfcf6
 html.theme-paper .split-divider { background: #e0d6c0; }
 html.theme-paper .split-divider:hover, html.theme-paper .split-divider.dragging { background: #6f8f69; }
 
-/* The view buttons show letters instead of icons: K Kanban, B idea Boards,
-   M Morph, S Split screen, N Notes - the same letter whether or not the view
-   is open. The scripts still set their icons; they're hidden here. */
+/* The view buttons show one icon each, the same whether or not the view is open:
+   🌳 flowchart, ♠ Kanban (a card: the playing cards' spade), 🧩 Morph, 🛹 idea Boards,
+   📝 Notes; S Split screen. The scripts still set their own icons; hidden here. */
 #top-kanban-btn, #top-board-btn, #top-vmorph-btn, #top-split-btn, #top-notes-btn { font-size: 0 !important; }
 :is(#top-kanban-btn, #top-board-btn, #top-vmorph-btn, #top-split-btn, #top-notes-btn) > * { display: none !important; }
 :is(#top-kanban-btn, #top-board-btn, #top-vmorph-btn, #top-split-btn, #top-notes-btn)::after { font-size: 15px; font-weight: 700; line-height: 1; font-family: system-ui, -apple-system, 'Segoe UI', Arial, sans-serif; color: var(--text); }
-#top-flow-btn::after { content: 'F'; font-size: 15px; font-weight: 700; line-height: 1; font-family: system-ui, -apple-system, 'Segoe UI', Arial, sans-serif; color: var(--text); }
-#top-kanban-btn::after { content: 'K'; }
-#top-board-btn::after { content: 'B'; }
-#top-vmorph-btn::after { content: 'M'; }
+#top-flow-btn::after { content: '🌳'; font-size: 15px; font-weight: 700; line-height: 1; font-family: system-ui, -apple-system, 'Segoe UI', Arial, sans-serif; color: var(--text); }
+#top-kanban-btn::after { content: '\2660'; }
+#top-board-btn::after { content: '🛹'; }
+#top-vmorph-btn::after { content: '🧩'; }
 #top-split-btn::after { content: 'S'; }
-#top-notes-btn::after { content: 'N'; }
+#top-notes-btn::after { content: '📝'; }
+/* (Icons, not letters: a size that fills the button, in the emoji font.) */
+/* (The spade as plain text, in the theme's text colour: light on dark, dark on paper.) */
+html #top-kanban-btn::after { font-family: 'Segoe UI Symbol', 'DejaVu Sans', system-ui, sans-serif !important; font-size: 19px !important; font-weight: 400 !important; color: var(--text) !important; }
+html.theme-paper #top-kanban-btn::after { color: #33302a !important; }
+html.theme-paper #view-letter-bar .zoom-btn.active#top-kanban-btn::after { color: #ffffff !important; }
+:is(#top-flow-btn, #top-kanban-btn, #top-board-btn, #top-vmorph-btn, #top-notes-btn)::after { font-size: 17px !important; font-family: 'Segoe UI Emoji', 'Apple Color Emoji', 'Noto Color Emoji', sans-serif !important; }
 
-/* F K M B (N) at the bottom of the right toolbar (splitview.js). N only while Notes is hidden. */
+/* 🌳 ♠ 🧩 🛹 (📝) at the bottom of the right toolbar (splitview.js). 📝 only while Notes is hidden. */
 .zoom-btn.vl-hide { display: none !important; }
 
 /* Sticky parents (splitview.js): the scrolled-off parents of the top node, a chain at the top of the flowchart. */
