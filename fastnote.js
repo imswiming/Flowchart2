@@ -602,6 +602,8 @@
         if (!btn) return;
         const pop = document.getElementById('fast-note-pop');
         btn.classList.toggle('fn-hidden', buttonHidden() || !!pop || (isPhone() && (typing() || keyboardUp())));
+        // (Hidden from the menu: the view buttons above it move down into its place - splitview.css.)
+        document.body.classList.toggle('fast-note-off', buttonHidden());
     }
     const setup = () => {
         if (document.getElementById('fast-note-btn')) return;

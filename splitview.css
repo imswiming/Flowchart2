@@ -184,6 +184,8 @@ html.theme-paper #view-letter-bar .zoom-btn.active::after { color: #ffffff; }
 #sticky-row .sticky-node { position: fixed; display: flex; align-items: center; justify-content: center; text-align: center; white-space: normal; line-height: 1.15; box-sizing: border-box; overflow: hidden; cursor: pointer; font-family: system-ui, -apple-system, 'Segoe UI', Arial, sans-serif; }
 /* The view buttons F K M B (N) in a group of their own at the bottom right. */
 #view-letter-bar { position: absolute; right: 20px; bottom: 64px; z-index: 2600; display: flex; flex-direction: column; gap: 5px; }
+/* The quick note button hidden (fastnote.js): down into its place. */
+body.fast-note-off #view-letter-bar { bottom: 18px; }
 
 /* Hints for the next node (splitview.js): at the edge, on a line running off the screen
    to children out of sight, the nearest one's name in its colour. */
