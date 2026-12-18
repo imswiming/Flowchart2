@@ -649,7 +649,10 @@ body.kb-card-notes .nt-card-check { display: inline-flex !important; }
 .kb-card.highlighted.selected { box-shadow: 0 0 0 4px #e2b203, 0 0 0 6px var(--kb-blue); }
 .kb-lk-thumb { width: 34px; height: 26px; object-fit: cover; border-radius: 3px; vertical-align: middle; margin-right: 6px; }
 .kb-hl-btn { display: none; }
-.kb-card.selected .kb-hl-btn, .kb-card.highlighted .kb-hl-btn { display: inline-block; }
+.kb-card.selected .kb-hl-btn, .kb-card.highlighted .kb-hl-btn { display: inline-flex; align-items: center; justify-content: center; }
+/* The highlight button: a yellow square (filled while the card is highlighted). */
+.kb-hl-btn::before { content: ''; display: block; width: 11px; height: 11px; border-radius: 2px; border: 1.5px solid #d9a800; background: rgba(255, 204, 0, 0.35); box-sizing: border-box; }
+.kb-card.highlighted .kb-hl-btn::before { background: #ffcc00; border-color: #c99a00; }
 
 /* Links list, right of the board. */
 .kb-board-wrap { position: relative; }

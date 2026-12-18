@@ -2035,7 +2035,8 @@
                     el('div', { class: 'kb-card-title', text: card.title }),
                     el('div', { class: 'kb-card-tools' },
                     // Highlights the card (shown on the selected card, and on highlighted ones).
-                    el('button', { class: 'kb-card-flow kb-hl-btn', type: 'button', text: '🖍', title: card.highlight ? 'Remove the highlight' : 'Highlight this card',
+                    // (A yellow square: the pen looked too like the ✎ Edit button beside it.)
+                    el('button', { class: 'kb-card-flow kb-hl-btn', type: 'button', title: card.highlight ? 'Remove the highlight' : 'Highlight this card', 'aria-label': card.highlight ? 'Remove the highlight' : 'Highlight this card',
                         onclick: (e) => { e.stopPropagation(); card.highlight = !card.highlight; this.kanbanChanged(); } }),
                     // Phone only: the card's notes, opened and focused on this card.
                     el('button', { class: 'kb-card-flow kb-card-note-m', type: 'button', text: '📝', title: 'Edit the note of this card',
@@ -2043,8 +2044,7 @@
                     // Opens the card's details.
                     el('button', { class: 'kb-card-flow', type: 'button', text: '✎', title: 'Edit card',
                         onclick: (e) => { e.stopPropagation(); this._kbSelected = card.id; this.openKanbanCard(card.id); } }),
-                    el('button', { class: 'kb-card-flow', type: 'button', text: '🗄', title: 'Archive: off the board, everything kept',
-                        onclick: (e) => { e.stopPropagation(); this.archiveKanbanCard(card.id); } }),
+                    // (Archive is in the card's details - ✎ - not on the card.)
                     // Opens the flowchart on this card's node.
                     el('button', { class: 'kb-card-flow', type: 'button', text: '🌳', title: 'Show this card in the flowchart',
                         onclick: (e) => { e.stopPropagation(); this.showKanbanCardInFlowchart(card.id); } }),
