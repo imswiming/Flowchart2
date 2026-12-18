@@ -3838,8 +3838,13 @@ class FlowchartViewer {
         const s = d.source._bottomExtent;
         const t = d.target._topExtent;
         if (s == null || t == null) return null;
+        // The line joining the siblings sits halfway between the parent and the tops of its
+        // children - above the tallest one's top (a picture or a long name), not across it.
+        // (Ordinary boxes: 15 high above their middle, so 80 as before.)
+        const kids = (d.source.children || []).filter(c => !c._hidden);
+        const maxTop = Math.max(t, ...kids.map(c => (c._topExtent != null ? c._topExtent : 15)));
         // (The lines' ends are rounded to tens, the boxes are not: measured from the rounded end.)
-        return { from: s + GAP + off(d.source.y), to: t + GAP - off(d.target.y) };
+        return { from: s + GAP + off(d.source.y), to: t + GAP - off(d.target.y), bus: Math.max(80, maxTop + 65) };
     }
 
     computeLinkPathD(sourceX, sourceY, targetX, targetY, cornerRadius = 10, ends = null) {
@@ -3886,7 +3891,7 @@ class FlowchartViewer {
         }
 
         const dir = Math.sign(targetX - sourceX) || 1;
-        const connectionY = Math.round((targetY - 80) / 10) * 10;
+        const connectionY = Math.round((targetY - ((ends && ends.bus) || 80)) / 10) * 10;
         // (Trimmed short of the boxes - never past the corners.)
         if (ends) {
             const y0 = sourceY + ends.from;
