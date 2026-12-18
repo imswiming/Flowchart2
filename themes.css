@@ -101,13 +101,11 @@ html.theme-paper .reset-view-btn { background: #ece6d8 !important; border-color:
 html.theme-paper .reset-view-btn:hover { filter: brightness(0.96); }
 
 html.theme-paper :is(#top-share-btn, #share-btn, #hamburger-share) { filter: none; }
-/* The toolbar's 👥 drawn light on the blue (the filter on the people only, not the button). */
-html.theme-paper #top-share-btn { font-size: 0 !important; }
-html.theme-paper #top-share-btn::after { content: '👥'; font-size: 15px; line-height: 1; filter: grayscale(1) invert(1) brightness(1.15); }
 
 /* Icon column: slate */
-html.theme-paper .zoom-btn { background: #93a6b7 !important; border-color: #8296a7 !important; color: #fff; }
-html.theme-paper .zoom-btn:hover { background: #a3b4c3 !important; }
+/* The same cream buttons as the view bar (splitview.css): fill, border, shadow; dark icons. */
+html.theme-paper .zoom-btn { background: #ece5d6 !important; border: 1px solid #cfc4a9 !important; box-shadow: 0 1px 2px rgba(90, 75, 45, 0.16) !important; color: #33302a; }
+html.theme-paper .zoom-btn:hover { background: #e0d7c3 !important; }
 
 /* Sync status */
 html.theme-paper #cloud-sync-status { color: #262622 !important; }
