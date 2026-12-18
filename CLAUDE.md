@@ -30,3 +30,20 @@ copies the app version, open view, recent console errors and the live data.
 
 Read the lines just before the problem: which action, on which node, and what the
 undo / redo counts did. Then reproduce those steps in the preview.
+
+## When the user reports lag or freezes: read the lag log
+
+`perflog.js` records every stall (the page unable to respond for 150ms or more) on
+every device, with why: the code that ran (Chrome's long-animation-frame report:
+function, file, forced layout), the app's own steps then (`app: renderFlowchart 1.9s`),
+the view and the last action. Plus one `start-up:` line per visit. One line each:
+
+    2026-12-19 00:06:06.287 [yvvsz] Chrome on Android (Pixel 8) 412x915 #0947ea · stall 2.1s · why: ... · app: renderFlowchart 1.9s · view notes · 1012 nodes drawn
+
+All devices in one place: each device writes its own Cloud Sync row,
+`<sync id>::perflog::<device id>`. Merged, in time order:
+
+1. **The 📁 Folder's `logs/lag-all-devices.log`**: rewritten every 5 minutes while the
+   site is open on a computer with a folder connected.
+2. **A download**: ☰ More > "🐢 Lag log (all devices)" saves `flowchart-lag-log-YYYY-MM-DD.txt`.
+3. **In the browser**: `await window.flowchartLagLog.allDevices()`.

@@ -14,7 +14,7 @@
 // Only this site's own files are touched - cloud sync calls and anything else
 // go straight to the network.
 
-const CACHE_NAME = 'flowchart-v209';
+const CACHE_NAME = 'flowchart-v210';
 
 const IMMUTABLE = [
     'd3.v7.min.js',
@@ -52,6 +52,7 @@ const REFRESHED = [
     'aiexchange.js',
     'debuglog.js',
     'actionlog.js',
+    'perflog.js',
 ];
 
 const notifyClients = async (message, navigate) => {
