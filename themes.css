@@ -103,8 +103,8 @@ html.theme-paper .reset-view-btn:hover { filter: brightness(0.96); }
 html.theme-paper :is(#top-share-btn, #share-btn, #hamburger-share) { filter: none; }
 
 /* Icon column: slate */
-html.theme-paper .zoom-btn { background: #64788a !important; border-color: #56697a !important; color: #fff; }
-html.theme-paper .zoom-btn:hover { background: #718698 !important; }
+html.theme-paper .zoom-btn { background: #93a6b7 !important; border-color: #8296a7 !important; color: #fff; }
+html.theme-paper .zoom-btn:hover { background: #a3b4c3 !important; }
 
 /* Sync status */
 html.theme-paper #cloud-sync-status { color: #262622 !important; }

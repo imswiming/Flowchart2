@@ -168,6 +168,8 @@ html.theme-paper #view-letter-bar .zoom-btn { background: #ece5d6 !important; bo
 html.theme-paper #view-letter-bar .zoom-btn:hover { background: #e0d7c3 !important; }
 html.theme-paper #view-letter-bar .zoom-btn.active { background: #6f8f6b !important; border-color: #6f8f6b !important; }
 html.theme-paper :is(#top-flow-btn, #top-kanban-btn, #top-board-btn, #top-vmorph-btn, #top-split-btn, #top-notes-btn)::after { color: #33302a; }
+/* (The S of Split screen sits on the toolbar's blue, not the view bar: white.) */
+html.theme-paper .zoom-controls #top-split-btn::after { color: #ffffff; }
 html.theme-paper #view-letter-bar .zoom-btn.active::after { color: #ffffff; }
 /* The line from the sticky chain's last parent down to the node under it. */
 #sticky-chain-line { position: fixed; left: 0; top: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: 899; overflow: visible; }
