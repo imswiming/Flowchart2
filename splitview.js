@@ -558,6 +558,15 @@
     let chainHPerK = 0;
     // Where the chain's strip ends (screen y): a node whose top is above it is up in the strip.
     let stripY = 0;
+    // Where a box's row starts on screen: the top an ordinary box there would have. A tall
+    // box (a picture, a long name) is centred on its row, so its own top rises well above
+    // its siblings' - judged by that, it went up into the chain's strip (hidden, its lines
+    // cut) while they stayed.
+    const rowTop = (r) => {
+        const app = appOf();
+        const k = (app && app.transform && app.transform.k) || 1;
+        return Math.max(r.top, (r.top + r.bottom) / 2 - 15 * k);
+    };
     // The room the chain had beside its line last time (it's trimmed to fit it).
     let chainRoom = Infinity;
     // (How wide the whole chain would be: only if that is more than the room, or was, does
@@ -615,7 +624,7 @@
                 const mid = (r.left + r.right) / 2;
                 // (Not an empty placeholder box.)
                 const ph = !plainName(d.data) || (app.isPlaceholderNodeData && app.isPlaceholderNodeData(d.data));
-                if (!ph && r.width && r.top >= coverTop && r.top < view.bottom && r.left >= view.left - 4 && mid < view.right - 50) boxes.push({ d, r, mid });
+                if (!ph && r.width && rowTop(r) >= coverTop && r.top < view.bottom && r.left >= view.left - 4 && mid < view.right - 50) boxes.push({ d, r, mid });
             });
             // (By the middle of each box: a row's taller boxes start higher, and the line jumped
             // across to one of those.)
@@ -725,7 +734,7 @@
             const r = bx ? bx.getBoundingClientRect() : null;
             // (Anything up in the chain's strip, down to where the chart's lines are cut off:
             // gone the moment it gets there.)
-            if (!r || !r.width || r.top >= stripY) return false;
+            if (!r || !r.width || rowTop(r) >= stripY) return false;
             // (Only under the chain itself, or a child of a parent in it - not a node of another
             // branch up beside it, its lines then leading to nothing.)
             const d = el.__data__;
@@ -934,12 +943,12 @@
             const d0 = el.__data__;
             const bx = (el.querySelector(':scope > rect') || el.querySelector('rect') || el).getBoundingClientRect();
             const mx = bx.left + bx.width / 2;
-            if (!bx.width || bx.top >= stripY || !(mx > view.left + 4 && mx < view.right - 50)) return;
+            if (!bx.width || rowTop(bx) >= stripY || !(mx > view.left + 4 && mx < view.right - 50)) return;
             let kidTop = Infinity;
             ((d0 && d0.children) || []).forEach((c) => {
                 const ce = nodeEl(c);
                 const cr = ce && (ce.querySelector(':scope > rect') || ce).getBoundingClientRect();
-                if (cr && cr.width && cr.top >= stripY) kidTop = Math.min(kidTop, cr.top);
+                if (cr && cr.width && rowTop(cr) >= stripY) kidTop = Math.min(kidTop, cr.top);
             });
             if (kidTop === Infinity) return;
             // (Never down onto its children: with no room left above them, no box - the
@@ -968,7 +977,7 @@
                 const mx = bx.left + bx.width / 2;
                 // A child off the screen to a side, down below the chain: its crossing (cut off
                 // under the chain) carries on out to that edge, so the line shows there are more.
-                if (bx.width && !column && bx.top >= stripY && bx.top < view.bottom && !(mx > view.left + 4 && mx < view.right - 50)) {
+                if (bx.width && !column && rowTop(bx) >= stripY && bx.top < view.bottom && !(mx > view.left + 4 && mx < view.right - 50)) {
                     const lo = linkTo(el.__data__);
                     if (lo && crossShows(lo)) return;
                     const ex = mx <= view.left + 4 ? view.left - 2 : view.right + 2;
@@ -979,7 +988,7 @@
                 }
                 if (!(bx.width && mx > view.left + 4 && mx < view.right - 50)) return;
                 // (One up in the strip itself goes on as any other, below.)
-                if (whole && bx.top >= stripY) {
+                if (whole && rowTop(bx) >= stripY) {
                     if (bx.top > view.bottom) return;
                     const lw = linkTo(el.__data__);
                     // (Not when its crossing from the pinned parent shows below the chain: the
@@ -999,7 +1008,7 @@
                         if (chainMembers.has(c) || sibs.some(sb => sb.column && sb.el.__data__ === c)) return false;
                         const ce = nodeEl(c);
                         const cr = ce && (ce.querySelector(':scope > rect') || ce).getBoundingClientRect();
-                        if (!cr || cr.top < stripY) return false;
+                        if (!cr || rowTop(cr) < stripY) return false;
                         const lk = linkEl(c);
                         return !lk || crossShows(lk);
                     });
@@ -1012,27 +1021,27 @@
                 }
                 // Up behind the chain itself: only for its lines below (to its own children).
                 // (One of them shown below the strip, on screen: else the line would end in mid air.)
-                if (bx.top < stripY && !((el.__data__ && el.__data__.children) || []).some((c) => {
+                if (rowTop(bx) < stripY && !((el.__data__ && el.__data__.children) || []).some((c) => {
                     const ce = nodeEl(c);
                     const cr = ce && (ce.querySelector(':scope > rect') || ce).getBoundingClientRect();
                     const cx = cr ? cr.left + cr.width / 2 : 0;
-                    return !!cr && cr.width > 0 && cr.top >= stripY && cr.top < view.bottom && cx > view.left + 4 && cx < view.right - 50;
+                    return !!cr && cr.width > 0 && rowTop(cr) >= stripY && cr.top < view.bottom && cx > view.left + 4 && cx < view.right - 50;
                 })) return;
                 // (Only where the child's own line across is cut off: one that crosses lower
                 // down, below the chain, is still drawn by the chart.)
                 const lk = linkEl(el.__data__);
-                if (lk && bx.top >= stripY && crossShows(lk)) return;
+                if (lk && rowTop(bx) >= stripY && crossShows(lk)) return;
                 if (!groups.has(box)) groups.set(box, []);
                 groups.get(box).push(mx);
                 const pin = pinned.get(el);
                 // (Up in the strip: on down its column only to a child straight under it; else
                 // just to where its own crossing to them rounds off, below.)
-                const straightKid = bx.top < stripY && ((el.__data__ && el.__data__.children) || []).some((c) => {
+                const straightKid = rowTop(bx) < stripY && ((el.__data__ && el.__data__.children) || []).some((c) => {
                     const ce = nodeEl(c);
                     const cr = ce && (ce.querySelector(':scope > rect') || ce).getBoundingClientRect();
-                    return !!cr && cr.width > 0 && cr.top >= stripY && Math.abs(cr.left + cr.width / 2 - mx) < 2;
+                    return !!cr && cr.width > 0 && rowTop(cr) >= stripY && Math.abs(cr.left + cr.width / 2 - mx) < 2;
                 });
-                endAt.set(mx, pin ? pin.top - gap() : bx.top < stripY ? (straightKid ? Math.max(clipY, bx.bottom + gap()) : cutY - 8) : Math.min(bx.top - gap(), visStart(lk)));
+                endAt.set(mx, pin ? pin.top - gap() : rowTop(bx) < stripY ? (straightKid ? Math.max(clipY, bx.bottom + gap()) : cutY - 8) : Math.min(bx.top - gap(), visStart(lk)));
             });
             const endOf = x => endAt.get(x) || clipY;
             let out = '';
@@ -1120,7 +1129,7 @@
                 const d0 = el.__data__;
                 const bx = (el.querySelector(':scope > rect') || el.querySelector('rect') || el).getBoundingClientRect();
                 const hx = bx.left + bx.width / 2;
-                if (!bx.width || bx.top >= stripY || !((d0 && d0.children) || []).length) return;
+                if (!bx.width || rowTop(bx) >= stripY || !((d0 && d0.children) || []).length) return;
                 if (!(hx > view.left + 4 && hx < view.right - 50)) return;
                 // (All of its lines to them: the chart's are hidden, these go on one crossing,
                 // straight down to each child.)
@@ -1129,7 +1138,7 @@
                 d0.children.forEach((c) => {
                     const ce = nodeEl(c);
                     const cr = ce && (ce.querySelector(':scope > rect') || ce).getBoundingClientRect();
-                    if (!cr || !cr.width || cr.top < stripY) return;
+                    if (!cr || !cr.width || rowTop(cr) < stripY) return;
                     const cx = cr.left + cr.width / 2;
                     const lk = linkTo(c);
                     if (lk) ownLinks.add(lk.__data__);
