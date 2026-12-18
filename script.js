@@ -427,6 +427,13 @@ const NODE_BTN_ICONS = {
 // The flowchart icon (as the notes' Flowchart button draws it), for buttons and
 // labels that say "flowchart" (gantt.js, kanban.js).
 window.FLOW_ICON_SVG = '<svg viewBox="0 0 24 24" width="1.05em" height="1.05em" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-0.15em" aria-hidden="true"><rect x="9" y="3" width="6" height="5" rx="1"/><rect x="3" y="16" width="6" height="5" rx="1"/><rect x="15" y="16" width="6" height="5" rx="1"/><path d="M12 8v4M6 16v-2h12v2"/></svg>';
+// The views' icons (drawn in splitview.css, as the view buttons at the bottom right):
+// flow (a leaf), kanban (a spade), morph (an orange jigsaw), board (a picture),
+// gantt (a bar chart), notes (a pencil).
+window.VIEW_ICON = kind => `<span class="vi vi-${kind}" aria-hidden="true"></span>`;
+window.viewIconLabel = (elm, kind, text) => { elm.innerHTML = window.VIEW_ICON(kind) + (text ? ' ' : ''); if (text) elm.append(text); return elm; };
+window.FLOW_ICON_SVG = window.VIEW_ICON('flow');
+window.viewIconEl = (kind) => { const t = document.createElement('template'); t.innerHTML = window.VIEW_ICON(kind); return t.content.firstChild; };
 window.flowIconLabel = (elm, text) => { elm.innerHTML = window.FLOW_ICON_SVG + (text ? ' ' : ''); if (text) elm.append(text); return elm; };
 
 const FlowchartMerge = (() => {
@@ -761,7 +768,9 @@ const NOTES_ICONS = (() => {
         checklist: svg('<rect x="3" y="4" width="6" height="6" rx="1"/><path d="M4.5 7l1.5 1.5L8 6"/><path d="M13 7h8"/><rect x="3" y="14" width="6" height="6" rx="1"/><path d="M13 17h8"/>'),
         clearDone: svg('<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M9 9l6 6M15 9l-6 6"/>'),
         title: svg('<path d="M5 6V4h14v2"/><path d="M12 4v16"/><path d="M9 20h6"/>'),
-        flowchart: svg('<rect x="9" y="3" width="6" height="5" rx="1"/><rect x="3" y="16" width="6" height="5" rx="1"/><rect x="15" y="16" width="6" height="5" rx="1"/><path d="M12 8v4M6 16v-2h12v2"/>'),
+        kanbanView: window.VIEW_ICON('kanban'),
+        flowchart: window.VIEW_ICON('flow'),
+        flowchartOld: svg('<rect x="9" y="3" width="6" height="5" rx="1"/><rect x="3" y="16" width="6" height="5" rx="1"/><rect x="15" y="16" width="6" height="5" rx="1"/><path d="M12 8v4M6 16v-2h12v2"/>'),
         search: svg('<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/>'),
         card: svg('<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M8 9h8M8 13h5"/><circle cx="16" cy="16" r="1.4"/>'),
         subtitle: svg('<path d="M4 7V5h10v2"/><path d="M9 5v12"/><path d="M7 17h4"/><path d="M15 12h6M15 16h6M15 20h4"/>'),
@@ -7898,7 +7907,7 @@ class FlowchartViewer {
             }
         };
         // (Its own icon: the card icon is the "line to a card" button's.)
-        tail.appendChild(makeBtn('📋', 'Kanban board', 'notes-mobile-only', () => toView(true)));
+        tail.appendChild(makeBtn('kanbanView', 'Kanban board', 'notes-mobile-only', () => toView(true)));
         tail.appendChild(makeBtn('flowchart', 'Flowchart - show this card (or the title the cursor is under) in the flowchart', '', () => toView(false)));
         tail.appendChild(makeBtn('\u21A9', 'Undo', 'notes-undo-btn', () => this.undoNotesEdit()));
         tail.appendChild(makeBtn('\u21AA', 'Redo', 'notes-redo-btn', () => this.redoNotesEdit()));

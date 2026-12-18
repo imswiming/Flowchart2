@@ -1166,7 +1166,7 @@
 
         ibLabelButtons() {
             const set = (ids, topId, mine, icon, label, title) => {
-                document.querySelectorAll(ids).forEach((b) => { if (mine) window.flowIconLabel(b, 'Flowchart'); else b.textContent = `${icon} ${label}`; });
+                document.querySelectorAll(ids).forEach((b) => { if (mine) window.flowIconLabel(b, 'Flowchart'); else window.viewIconLabel(b, icon === '🧩' ? 'morph' : 'board', label); });
                 const top = document.getElementById(topId);
                 if (top) { if (mine) window.flowIconLabel(top, ''); else top.textContent = icon; top.title = mine ? 'Back to the flowchart' : title; }
             };

@@ -498,7 +498,7 @@
             if (view) view.style.display = want ? 'flex' : 'none';
             if (chart) chart.style.display = want ? 'none' : '';
             document.querySelectorAll('#gantt-btn, #hamburger-gantt').forEach((b) => {
-                if (want) window.flowIconLabel(b, 'Flowchart'); else b.textContent = '📅 Gantt';
+                if (want) window.flowIconLabel(b, 'Flowchart'); else window.viewIconLabel(b, 'gantt', 'Gantt');
             });
             const top = document.getElementById('top-gantt-btn');
             if (top) { if (want) window.flowIconLabel(top, ''); else top.textContent = '📅'; top.title = want ? 'Back to the flowchart' : 'Gantt chart'; }
@@ -782,7 +782,7 @@
         buildGanttToolbar() {
             const g = this.gantt;
             const sel = this._ganttSelected && this.ganttTask(this._ganttSelected);
-            const btn = (text, title, onclick, cls) => el('button', { class: 'gantt-tb-btn' + (cls ? ' ' + cls : ''), type: 'button', text, title, onclick });
+            const btn = (text, title, onclick, cls) => { const b = el('button', { class: 'gantt-tb-btn' + (cls ? ' ' + cls : ''), type: 'button', text, title, onclick }); const m = /^(🌳|📅) (.*)$/u.exec(text || ''); if (m) window.viewIconLabel(b, m[1] === '🌳' ? 'flow' : 'gantt', m[2]); return b; };
             const item = this.flowchartList && this.flowchartList[this.currentSlotIndex];
             const bar = el('div', { class: 'gantt-toolbar' },
                 el('div', { class: 'gantt-title', text: `📅 ${item ? item.title : 'Gantt chart'}` }),

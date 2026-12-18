@@ -14,7 +14,7 @@
 // Only this site's own files are touched - cloud sync calls and anything else
 // go straight to the network.
 
-const CACHE_NAME = 'flowchart-v218';
+const CACHE_NAME = 'flowchart-v219';
 
 const IMMUTABLE = [
     'd3.v7.min.js',
@@ -24,6 +24,7 @@ const IMMUTABLE = [
     'vendor/paper.png',
 ];
 const REFRESHED = [
+    'vendor/icons/spade.png',
     './',
     'index.html',
     'style.css',

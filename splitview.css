@@ -136,10 +136,10 @@ html.theme-paper .split-divider:hover, html.theme-paper .split-divider.dragging 
 #top-split-btn::after { content: 'S'; }
 #top-notes-btn::after { content: '📝'; }
 /* (Icons, not letters: a size that fills the button, in the emoji font.) */
-/* (The spade drawn - the playing cards' shape, solid, with its flared stem - not a
+/* (The spade - the playing cards' shape, from the picture in vendor/icons - not a
    font's symbol, so it looks the same everywhere: dark on paper, light on dark.) */
 html #top-kanban-btn::after { content: '' !important; display: block; width: 16px; height: 17px; background: var(--text, #e6eef8);
-    -webkit-mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 110'><path d='M50 2C38 22 8 40 8 62c0 16 12 26 26 26 7 0 12-3 14-7-1 11-6 19-16 25h36c-10-6-15-14-16-25 2 4 7 7 14 7 14 0 26-10 26-26C92 40 62 22 50 2z'/></svg>") center / contain no-repeat; mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 110'><path d='M50 2C38 22 8 40 8 62c0 16 12 26 26 26 7 0 12-3 14-7-1 11-6 19-16 25h36c-10-6-15-14-16-25 2 4 7 7 14 7 14 0 26-10 26-26C92 40 62 22 50 2z'/></svg>") center / contain no-repeat; }
+    -webkit-mask: url("vendor/icons/spade.png") center / contain no-repeat; mask: url("vendor/icons/spade.png") center / contain no-repeat; }
 html.theme-paper #top-kanban-btn::after { background: #2b2a2e; }
 /* The Gantt button, in the view bar under the idea Boards: always a drawn bar chart with a rising arrow (gantt.js swaps its text when it's open). */
 #view-letter-bar #top-gantt-btn { font-size: 0 !important; }
@@ -220,3 +220,15 @@ body.fast-note-off #view-letter-bar { bottom: 18px; }
 .zoom-controls #top-toggle-placeholders-btn { margin-top: 10px; }
 /* Help is in the ☰ menu (index.html), not a toolbar button of its own. */
 .zoom-controls #top-help-btn { display: none !important; }
+
+/* ----- The views' icons, for any button or label (window.VIEW_ICON, script.js): the
+   same drawings as the view buttons at the bottom right. ----- */
+.vi { display: inline-block; width: 1.15em; height: 1.15em; vertical-align: -0.2em; flex: none; background: center / contain no-repeat; }
+.vi-flow { background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='95 55 330 425' fill='none' stroke='black' stroke-width='17' stroke-linecap='round' stroke-linejoin='round'><path d='M163 378C118 335 112 250 160 200C222 138 330 112 396 70C412 150 406 228 386 268L360 276L386 286C360 342 300 400 206 404C190 402 175 392 163 378Z' fill='%234caf50' stroke='none'/><path d='M163 378C118 335 112 250 160 200C222 138 330 112 396 70C412 150 406 228 386 268L360 276L386 286C360 342 300 400 206 404'/><path d='M160 462C182 380 232 300 355 152M190 236C206 262 212 292 206 322M210 332C240 316 272 314 305 318'/></svg>"); }
+.vi-board { background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='34 42 160 136' stroke-linecap='round' stroke-linejoin='round'><rect x='42' y='50' width='144' height='120' rx='14' fill='%2388c8f7'/><path d='M46 156l58-42 26 28 24-22 30 26v4a10 10 0 0 1-10 10H56a10 10 0 0 1-10-10z' fill='%234caf50'/><path d='M46 156l58-42 26 28 24-22 30 26' fill='none' stroke='%23000000' stroke-width='7'/><circle cx='138' cy='88' r='12' fill='%23ffcc00' stroke='%23000000' stroke-width='4'/><rect x='42' y='50' width='144' height='120' rx='14' fill='none' stroke='%23000000' stroke-width='9'/></svg>"); }
+.vi-notes { background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='8 8 84 84'><g transform='rotate(-45 50 50)' stroke='black' stroke-width='4' stroke-linejoin='round'><path d='M28 40H76V60H28z' fill='%23ffcd3c'/><path d='M28 52H76V60H28z' fill='%23ffb648' stroke='none'/><path d='M28 40H76V60H28z' fill='none'/><path d='M36 50H64' stroke-width='3' stroke-dasharray='14 4'/><path d='M76 40H82V60H76z' fill='%23e8f4fb'/><path d='M82 40H88a6 6 0 0 1 6 6V54a6 6 0 0 1-6 6H82z' fill='%23ff4f7b'/><path d='M28 40L8 50L28 60z' fill='%23fde3b0'/><path d='M15 46.5L8 50L15 53.5z' fill='%233a3f4a'/></g></svg>"); }
+.vi-kanban, .vi-gantt { background-color: currentColor; -webkit-mask: center / contain no-repeat; mask: center / contain no-repeat; }
+.vi-kanban { -webkit-mask-image: url("vendor/icons/spade.png"); mask-image: url("vendor/icons/spade.png"); }
+.vi-gantt { -webkit-mask-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='56 42 148 162'><rect x='62' y='165' width='25' height='35'/><rect x='99' y='127' width='25' height='73'/><rect x='136' y='147' width='25' height='53'/><rect x='173' y='101' width='25' height='99'/><path d='M64 130l48-50 31 29 38-41' fill='none' stroke='black' stroke-width='10'/><path d='M201 48l-36 6 30 30z'/></svg>"); mask-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='56 42 148 162'><rect x='62' y='165' width='25' height='35'/><rect x='99' y='127' width='25' height='73'/><rect x='136' y='147' width='25' height='53'/><rect x='173' y='101' width='25' height='99'/><path d='M64 130l48-50 31 29 38-41' fill='none' stroke='black' stroke-width='10'/><path d='M201 48l-36 6 30 30z'/></svg>"); }
+.vi-morph { width: auto; height: auto; vertical-align: baseline; background: none; }
+.vi-morph::before { content: '🧩'; display: inline-block; filter: hue-rotate(-85deg) saturate(1.4) brightness(1.05); }

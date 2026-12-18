@@ -338,7 +338,7 @@
             const views = on ? this._split.views : [];
             const set = (sel, topId, kind, icon, label, title) => {
                 const mine = on ? false : modeOn(this, kind) && kind !== 'flow';
-                document.querySelectorAll(sel).forEach((b) => { if (mine) window.flowIconLabel(b, 'Flowchart'); else b.textContent = `${icon} ${label}`; });
+                document.querySelectorAll(sel).forEach((b) => { if (mine) window.flowIconLabel(b, 'Flowchart'); else window.viewIconLabel(b, kind, label); });
                 const top = document.getElementById(topId);
                 if (top) {
                     if (mine) window.flowIconLabel(top, ''); else top.textContent = icon;

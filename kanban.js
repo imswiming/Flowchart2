@@ -1135,7 +1135,7 @@
             const chart = document.getElementById('flowchart');
             if (view) view.style.display = want ? 'flex' : 'none';
             if (chart) chart.style.display = want ? 'none' : '';
-            document.querySelectorAll('#kanban-btn, #hamburger-kanban').forEach((b) => { if (want) window.flowIconLabel(b, 'Flowchart'); else b.textContent = '📋 Kanban'; });
+            document.querySelectorAll('#kanban-btn, #hamburger-kanban').forEach((b) => { if (want) window.flowIconLabel(b, 'Flowchart'); else window.viewIconLabel(b, 'kanban', 'Kanban'); });
             const top = document.getElementById('top-kanban-btn');
             if (top) { if (want) window.flowIconLabel(top, ''); else top.textContent = '📋'; top.title = want ? 'Back to the flowchart' : 'Kanban board'; }
             if (want) {
@@ -1217,7 +1217,7 @@
 
         buildKanbanHeader() {
             const item = this.flowchartList && this.flowchartList[this.currentSlotIndex];
-            const btn = (text, title, onclick, cls) => el('button', { class: 'kb-btn' + (cls ? ' ' + cls : ''), type: 'button', text, title, onclick });
+            const btn = (text, title, onclick, cls) => el('button', { class: 'kb-btn' + (cls ? ' ' + cls : ''), type: 'button', text: typeof text === 'string' ? text : undefined, title, onclick }, typeof text === 'string' ? null : text);
             const canUndo = !!(this._kbUndo && this._kbUndo.length);
             const canRedo = !!(this._kbRedo && this._kbRedo.length);
             return el('div', { class: 'kb-head' },
@@ -1231,7 +1231,7 @@
                     this.kanban ? btn(`🗄${(this.kanban.archived || []).length ? ' ' + this.kanban.archived.length : ''}`, 'Archived cards: bring them back', () => this.openKanbanArchive()) : null,
                     this.kanban ? btn('🔗', 'Links: every link on the cards', () => { const on = this.kbLinksOpen(); localStorage.setItem('flowchart-kb-links', on ? '0' : '1'); if (!on && window.innerWidth <= 900) localStorage.setItem('flowchart-kb-photos', '0'); this.renderKanbanBoard(this.kbScrollState()); }, 'kb-links-btn') : null,
                     this.kanban ? btn('🖼', 'Photos: the selected card\'s, or every photo by label', () => this.kbTogglePhotos(), 'kb-photos-btn') : null,
-                    this.kanban ? btn('🌳', 'Open the Kanban branch of the flowchart', () => this.showKanbanCardInFlowchart(null)) : null,
+                    this.kanban ? btn(window.viewIconEl('flow'), 'Open the Kanban branch of the flowchart', () => this.showKanbanCardInFlowchart(null)) : null,
                     this.kanban ? btn('⋯', 'Board: templates, add cards from the Gantt chart or flowchart', () => this.openKanbanBoardMenu()) : null,
                     window.flowIconLabel(btn('', 'Back to the flowchart', () => this.toggleKanbanMode(false)), 'Flowchart')));
         },
@@ -2043,11 +2043,11 @@
                         onclick: (e) => { e.stopPropagation(); this._kbSelected = card.id; this.openKbCardNotes(card.id, { focus: true, force: true }); } }),
                     // (Archive is in the card's details - ✎ - not on the card.)
                     // Opens the flowchart on this card's node.
-                    el('button', { class: 'kb-card-flow', type: 'button', text: '🌳', title: 'Show this card in the flowchart',
-                        onclick: (e) => { e.stopPropagation(); this.showKanbanCardInFlowchart(card.id); } }),
+                    el('button', { class: 'kb-card-flow', type: 'button', title: 'Show this card in the flowchart',
+                        onclick: (e) => { e.stopPropagation(); this.showKanbanCardInFlowchart(card.id); } }, window.viewIconEl('flow')),
                     // The card's morph matrix (ideaboard.js): its checklist items the rows, their bullets the ideas.
-                    typeof this.vmCardMatrix === 'function' ? el('button', { class: 'kb-card-flow', type: 'button', text: '🧩', title: 'Morph matrix: the checklist items are the rows, the bullets in their notes the ideas',
-                        onclick: (e) => { e.stopPropagation(); this.vmCardMatrix(card.id); } }) : null,
+                    typeof this.vmCardMatrix === 'function' ? el('button', { class: 'kb-card-flow', type: 'button', title: 'Morph matrix: the checklist items are the rows, the bullets in their notes the ideas',
+                        onclick: (e) => { e.stopPropagation(); this.vmCardMatrix(card.id); } }, window.viewIconEl('morph')) : null,
                     // On a shared board: the bubble of whoever last changed it, too.
                     this.kbIsShared() && (card.editedBy || card.createdBy) && (card.editedBy || card.createdBy) !== card.assignee
                         ? (() => { const a = avatar(card.editedBy || card.createdBy, 'sm kb-editor'); a.title = `${card.editedBy ? 'Last changed' : 'Added'} by ${card.editedBy || card.createdBy}`; return a; })() : null,
@@ -5073,8 +5073,8 @@
                 el('button', { class: 'cs-btn kb-danger', type: 'button', text: '🗑 Delete', onclick: () => { p.close(); this._kbSelected = card.id; this.deleteKanbanSelected(); } }),
                 el('button', { class: 'cs-btn', type: 'button', text: '🗄 Archive', title: 'Take it off the board; everything is kept', onclick: () => { save(); this.archiveKanbanCard(card.id); } }),
                 el('span', { class: 'kb-spacer' }),
-                el('button', { class: 'cs-btn', type: 'button', text: '🌳', title: 'Show this card in the flowchart', onclick: () => { save(); this.showKanbanCardInFlowchart(card.id); } }),
-                typeof this.vmCardMatrix === 'function' ? el('button', { class: 'cs-btn', type: 'button', text: '🧩', title: 'Save, then open this card\'s morph matrix (its checklist items are the rows)', onclick: () => { save(); this.vmCardMatrix(card.id); } }) : null,
+                el('button', { class: 'cs-btn', type: 'button', title: 'Show this card in the flowchart', onclick: () => { save(); this.showKanbanCardInFlowchart(card.id); } }, window.viewIconEl('flow')),
+                typeof this.vmCardMatrix === 'function' ? el('button', { class: 'cs-btn', type: 'button', title: 'Save, then open this card\'s morph matrix (its checklist items are the rows)', onclick: () => { save(); this.vmCardMatrix(card.id); } }, window.viewIconEl('morph')) : null,
                 el('button', { class: 'cs-btn', type: 'button', text: '📝 Notes', title: 'Save, then open the notes for this card', onclick: () => { save(); this.openKbCardNotes(card.id, { focus: true }); } }),
                 el('button', { class: 'cs-btn', type: 'button', text: 'Cancel', onclick: p.close }),
                 el('button', { class: 'cs-btn cs-primary', type: 'button', text: 'Save', onclick: save }));
