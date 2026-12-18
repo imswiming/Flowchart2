@@ -26,7 +26,7 @@
         return n;
     };
     const uid = p => `${p}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
-    const clean = s => String(s == null ? '' : s).replace(/(\s*\(Simplify\?\))+\s*$/, '').replace(/(\s*🃏)+\s*$/u, '').replace(/\s+/g, ' ').trim();
+    const clean = s => String(s == null ? '' : s).replace(/(\s*\(Simplify\?\))+\s*$/, '').replace(/(\s*[🃏♠]\uFE0F?)+\s*$/u, '').replace(/\s+/g, ' ').trim();
     const key = s => clean(s).toLowerCase();
     const cell = s => clean(s).replace(/\|/g, '/');
     const kidsOf = n => [].concat(n._critSaved || [], n._kbColSaved || [], n.children || []);

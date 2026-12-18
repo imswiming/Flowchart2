@@ -33,7 +33,7 @@
     const kbNorm = s => String(s == null ? '' : s).replace(/\s+/g, ' ').trim();
     // Every card's node in the flowchart has this colour (green once done).
     const CARD_COLOR = '#6e5dc6';
-    const CARD_EMOJI = '🃏';
+    const CARD_EMOJI = '♠'; // (the playing cards' spade; was 🃏 - names with it are still recognised)
     const ckItem = i => Object.assign({ id: i.id, text: String(i.text || ''), done: !!i.done }, typeof i.note === 'string' && i.note ? { note: i.note } : {});
     const escHtml = v => String(v == null ? '' : v).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
     const blocksHaveText = bs => bs.some(b => (b.textContent || '').trim() || (b.querySelector && b.querySelector('img')));
@@ -3535,7 +3535,7 @@
                 if (!had || score > had.score) byCard.set(id, Object.assign({ score }, e));
             });
             const parts = [...byCard.values()];
-            const titleOf = (card) => { const kc = card._kanban && this.kbCard(card._kanban); return { kc, title: String((kc && kc.title) || nm(card)).replace(/🃏/gu, '').trim() || 'Card' }; };
+            const titleOf = (card) => { const kc = card._kanban && this.kbCard(card._kanban); return { kc, title: String((kc && kc.title) || nm(card)).replace(/[🃏♠]/gu, '').trim() || 'Card' }; };
             const names = parts.map(p => titleOf(p.card).title);
             const empty = [];
             let html = parts.map(({ card, g }, i) => {
@@ -4700,7 +4700,7 @@
                         cardNode._kanban = card.id;
                         changed = true;
                     } else if (card) {
-                        let t = strip(cardNode.name).replace(/(\s*🃏)+\s*$/u, '').replace(/^⛔\s*/, '').replace(/\s*✓$/, '');
+                        let t = strip(cardNode.name).replace(/(\s*[🃏♠]\uFE0F?)+\s*$/u, '').replace(/^⛔\s*/, '').replace(/\s*✓$/, '');
                         // (older node names ended with the assignee)
                         if (card.assignee && t === `${card.title} (${card.assignee})`) t = t.slice(0, -(card.assignee.length + 3));
                         t = t.trim();
