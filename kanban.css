@@ -119,7 +119,7 @@ body.kanban-mode #flowchart {
     column-gap: 10px;
     align-content: start;
     overflow: auto;
-    padding: 0 18px 16px;
+    padding: 3px 18px 16px; /* (3px on top: the columns' outline is a shadow just outside them, cut off at 0) */
 }
 .kb-board:not(.grouped) { align-content: stretch; }
 
