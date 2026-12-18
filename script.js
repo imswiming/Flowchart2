@@ -3280,9 +3280,17 @@ class FlowchartViewer {
                 // above - the flowchart's data and its Notes - is already in place,
                 // but drawing a big chart takes seconds, so it waits until after the
                 // Notes panel has had a chance to paint (see the constructor).
+                // While Notes fills the phone's screen the chart isn't drawn at all (it's
+                // out of sight, and a big one froze the page for seconds): it's drawn as
+                // soon as Notes is left for it (updateNotesDocScrollMode), or by any render.
                 if (opts.deferRender) {
-                    requestAnimationFrame(() => setTimeout(() => {
+                    this.rootData = this.wrapRootWithPlaceholder(this.rootData);
+                    this._pendingPhoneRender = () => {
+                        this._pendingPhoneRender = null;
                         if (this.currentSlotIndex === index && this.rootData) this.renderFlowchart(this.rootData, renderOpts);
+                    };
+                    requestAnimationFrame(() => setTimeout(() => {
+                        if (this._pendingPhoneRender && !document.body.classList.contains('notes-doc-scroll')) this._pendingPhoneRender();
                     }, 0));
                 } else {
                     this.renderFlowchart(this.rootData, renderOpts);
@@ -10534,6 +10542,8 @@ class FlowchartViewer {
             this.updateNotesPickerLabel();
         } else if (!on && had) {
             document.body.classList.remove('notes-menu-hidden');
+            // The chart, put off while Notes was open at start-up, drawn now it's wanted.
+            if (this._pendingPhoneRender) this._pendingPhoneRender();
             if (this._notesFolded) this.unfoldNotesSection();
             window.scrollTo(0, 0);
             this.applyPendingFit();
@@ -14895,6 +14905,8 @@ class FlowchartViewer {
     }
 
     renderFlowchart(data, options = {}) {
+        // (A chart put off while Notes was open on a phone: this is it, being drawn now.)
+        this._pendingPhoneRender = null;
         this.updateFoldAllLabels();
         const self = this;
         const { fitView = false, keepTransform = false } = options;
