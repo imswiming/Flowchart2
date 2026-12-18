@@ -103,9 +103,8 @@ html.theme-paper .reset-view-btn:hover { filter: brightness(0.96); }
 html.theme-paper :is(#top-share-btn, #share-btn, #hamburger-share) { filter: none; }
 
 /* Icon column: slate */
-/* The same cream buttons as the view bar (splitview.css): fill, border, shadow; dark icons. */
-html.theme-paper .zoom-btn { background: #ece5d6 !important; border: 1px solid #cfc4a9 !important; box-shadow: 0 1px 2px rgba(90, 75, 45, 0.16) !important; color: #33302a; }
-html.theme-paper .zoom-btn:hover { background: #e0d7c3 !important; }
+html.theme-paper .zoom-btn { background: #64788a !important; border-color: #56697a !important; color: #fff; }
+html.theme-paper .zoom-btn:hover { background: #718698 !important; }
 
 /* Sync status */
 html.theme-paper #cloud-sync-status { color: #262622 !important; }
@@ -294,4 +293,3 @@ html.theme-paper #notes-tab-bar .matrix-tab.active .matrix-tab-delete-btn { colo
 html.theme-paper .ck.ck-content .note-assumption-word { color: #c8283a; }
 html.theme-paper :is(#notes-editor-wrap, .notes-editor-wrap-el) .ck.ck-content h6.kb-cl-head { color: #2b2b27; }
 html.theme-paper :is(#notes-editor-wrap, .notes-editor-wrap-el) .ck.ck-content .kb-crit-bubbles { background: #ecebdf; color: #2b2b27; }
-

@@ -14,23 +14,20 @@
         try { t = localStorage.getItem(KEY); } catch (e) { /* private mode */ }
         return THEMES.some(x => x.id === t) ? t : 'original';
     };
-    // (Paper's own colours - nodes, labels - only on paper itself; the dark theme keeps the originals.)
-    const isPaper = () => document.documentElement.classList.contains('theme-paper') && !document.documentElement.classList.contains('theme-dark');
+    const isPaper = () => document.documentElement.classList.contains('theme-paper');
 
     // ----- Node colours on paper -----
     // (Red is for assumptions - pink nodes - and nothing else.)
-    // The node palette: C1D2E6 949EC3 8B7099 F49595 F6C094 FFEBB0 D3E1A0 A1C698.
-    const PAL = ['#c1d2e6', '#949ec3', '#8b7099', '#f49595', '#f6c094', '#ffebb0', '#d3e1a0', '#a1c698'];
     const MAP = {
-        '#00a67e': '#a1c698', '#2f8f6e': '#a1c698', // green
-        '#e75480': '#f49595', // pink: assumptions
-        '#0074d9': '#949ec3', '#0c66e4': '#949ec3', '#3d7fd9': '#949ec3', '#4c9aff': '#c1d2e6', // blue
-        '#ffcc00': '#ffebb0', // yellow (requirements)
-        '#ffcc01': '#ffebb0', // ... and an assumption criterion (red outline, criteria.js)
-        '#5e6c84': '#c1d2e6', // row
-        '#6e5dc6': '#8b7099', // card
-        '#2e9e5b': '#d3e1a0', // done
-        '#c9372c': '#f6c094', // over its limit
+        '#00a67e': '#2cc98a', '#2f8f6e': '#2cc98a', // green
+        '#e75480': '#f2607c', // pink: assumptions
+        '#0074d9': '#4db8f0', '#0c66e4': '#4db8f0', '#3d7fd9': '#4db8f0', '#4c9aff': '#8fd0f5', // blue
+        '#ffcc00': '#ffcc00', // yellow (requirements), as the criteria bar's button
+        '#ffcc01': '#ffcc00', // ... and an assumption criterion (red outline, criteria.js)
+        '#5e6c84': '#4db8f0', // row
+        '#6e5dc6': '#a77bea', // card
+        '#2e9e5b': '#3fb92c', // done
+        '#c9372c': '#e58a00', // over its limit
         '#323a4a': '#f6f1e5' // placeholder
     };
     const hash = (s) => { let h = 0; for (const c of String(s)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h; };
@@ -38,13 +35,13 @@
     // The Kanban branch by what each node is: rows, columns, cards.
     const kanbanColor = (id, col) => {
         const k = app && app.kanban;
-        if (id === 'root') return '#a1c698';
+        if (id === 'root') return '#10d98f';
         // Rows and columns all have the one colour.
-        if (id.startsWith('row:')) return '#c1d2e6';
-        if (id.startsWith('col:')) return '#c1d2e6';
+        if (id.startsWith('row:')) return '#4db8f0';
+        if (id.startsWith('col:')) return '#4db8f0';
         if (col === '#2e9e5b' || col === '#c9372c') return null;
-        if (id.startsWith('ck:')) return ['#8b7099', '#f6c094', '#a1c698', '#949ec3', '#d3e1a0'][hash(id) % 5];
-        return ['#8b7099', '#a1c698'][hash(id) % 2];
+        if (id.startsWith('ck:')) return ['#a77bea', '#ef9126', '#2fb5a0', '#3fa8dd', '#63b53a'][hash(id) % 5];
+        return ['#a77bea', '#1fb955'][hash(id) % 2];
     };
     // Which card a node is under (not the card's own node): found by walking the Kanban
     // branch, remembered for a moment so drawing the chart walks it once.
@@ -92,23 +89,7 @@
         const rgb = rgbOf(hex);
         return rgb ? toHex(rgb.map((v, i) => Math.round(v + ([246, 241, 229][i] - v) * 0.2))) : hex;
     };
-    // Every node colour is one of the palette's, the nearest by hue (blues by how light
-    // they are; greys a blue). The pink is the assumptions': a red becomes the peach.
-    const HUES = [[27, '#f6c094'], [45, '#ffebb0'], [73, '#d3e1a0'], [108, '#a1c698'], [215, null], [280, '#8b7099'], [360, '#f6c094']];
-    const snap = (hex) => {
-        const c = String(hex || '').toLowerCase();
-        if (PAL.includes(c) || c === '#f6f1e5' || c === '#323a4a') return c;
-        const rgb = rgbOf(c);
-        if (!rgb) return hex;
-        const [h, sat, l] = toHsl(rgb);
-        const blue = () => (l > 0.6 ? '#c1d2e6' : '#949ec3');
-        if (sat < 0.15) return blue();
-        let best = HUES[0], bd = 999;
-        HUES.forEach((x) => { const d = Math.min(Math.abs(h - x[0]), 360 - Math.abs(h - x[0])); if (d < bd) { bd = d; best = x; } });
-        if (h < 14 || h > 330) return '#f6c094';
-        return best[1] || blue();
-    };
-    const readable = hex => snap(hex);
+    const readable = hex => pastel(deepen(hex));
     const deepen = (hex) => {
         const rgb = rgbOf(hex);
         if (!rgb || isLight(rgb) || hex === '#4db8f0') return hex; // (baby blue stays as it is)
@@ -117,13 +98,7 @@
         while (l > 0.1 && 1.05 / (lum(out) + 0.05) < 2.8) { l -= 0.01; out = fromHsl(h, s, l); }
         return '#' + out.map(v => v.toString(16).padStart(2, '0')).join('');
     };
-    // Text: dark or white, whichever stands out more on the fill.
-    window.flowThemeTextColor = (fill) => {
-        const rgb = isPaper() && rgbOf(fill);
-        if (!rgb) return null;
-        const L = lum(rgb);
-        return 1.05 / (L + 0.05) > (L + 0.05) / (lum([32, 48, 42]) + 0.05) ? '#ffffff' : '#20302a';
-    };
+    window.flowThemeTextColor = (fill) => { const rgb = isPaper() && rgbOf(fill); return rgb ? (isLight(rgb) ? '#20302a' : '#ffffff') : null; };
     // The Gantt's red phases are drawn orange (a red picked by hand stays red).
     const notRed = (hex, data) => {
         const rgb = data && data._gantt && rgbOf(hex);
@@ -155,13 +130,12 @@
             const own = cardOwnerOf(data);
             const card = own && app && typeof app.kbCard === 'function' ? app.kbCard(own) : null;
             // (A done card is slate, never green.)
-            if (card && typeof app.kbIsDone === 'function' && app.kbIsDone(card)) return '#d3e1a0';
+            if (card && typeof app.kbIsDone === 'function' && app.kbIsDone(card)) return readable('#7a869a');
             const k = own && kanbanColor(own, c);
             if (k) return readable(k);
         }
         if (data && data._kanban && auto) { const k = kanbanColor(data._kanban, c); if (k) return readable(k); }
-        if (MAP[c]) return MAP[c];
-        return readable(notRed(c, data));
+        return readable(MAP[c] || notRed(c, data));
     };
 
     // Kanban labels (and their tags and event dots).
@@ -175,9 +149,7 @@
     const meta = (name, value) => { const m = document.querySelector(`meta[name="${name}"]`); if (m) m.setAttribute('content', value); };
     const apply = (id, redraw) => {
         const paper = id === 'paper';
-        // Both themes have the paper look; dark adds its colours (themes-dark.css).
-        document.documentElement.classList.add('theme-paper');
-        document.documentElement.classList.toggle('theme-dark', !paper);
+        document.documentElement.classList.toggle('theme-paper', paper);
         meta('color-scheme', paper ? 'light' : 'dark');
         meta('theme-color', paper ? '#f3eee2' : '#1a1e27');
         if (redraw && app && app.rootData) {

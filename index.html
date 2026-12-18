@@ -29,8 +29,7 @@
   </script>
   <script>
     // The chosen theme (themes.js), before anything is painted.
-    // (The dark theme is the paper theme's look in dark colours: theme-paper + theme-dark, themes-dark.css.)
-    try { document.documentElement.classList.add('theme-paper'); if (localStorage.getItem('flowchart-theme') !== 'paper') document.documentElement.classList.add('theme-dark'); } catch (e) { /* private mode */ }
+    try { if (localStorage.getItem('flowchart-theme') === 'paper') document.documentElement.classList.add('theme-paper'); } catch (e) { /* private mode */ }
   </script>
   <title>Flowchart Editor</title>
   <link rel="stylesheet" href="style.css">
@@ -52,7 +51,6 @@
        runs. -->
   <link rel="stylesheet" href="vendor/ckeditor5/ckeditor5.css">
   <link rel="stylesheet" href="themes.css">
-  <link rel="stylesheet" href="themes-dark.css">
   <script src="vendor/ckeditor5/ckeditor5.umd.js" defer></script>
   <script src="cloud-config.js" defer></script>
   <script src="version.js" defer></script>
