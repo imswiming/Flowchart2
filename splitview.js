@@ -472,7 +472,7 @@
 // node's line - its parent first, then on up the tree to the right, joined by
 // lines. Clicking one brings it into view.
 (function () {
-    const IDS = ['top-flow-btn', 'top-kanban-btn', 'top-vmorph-btn', 'top-board-btn', 'top-notes-btn'];
+    const IDS = ['top-flow-btn', 'top-kanban-btn', 'top-vmorph-btn', 'top-board-btn', 'top-gantt-btn', 'top-notes-btn']; // (Gantt under the idea Boards)
     let chain = null;
     const appOf = () => window.__flowApp || window.__flowchartApp;
     // A node's box and the line into it, by its data: looked up in a table (a search of
