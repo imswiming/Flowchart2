@@ -14629,8 +14629,33 @@ class FlowchartViewer {
         this.saveCurrentFlowchart();
         const title = this.exportPopup.firstElementChild;
         if (title) title.textContent = chartOnly ? `Exported flowchart: ${this.flowchartList[this.currentSlotIndex].title}` : 'Exported Flowcharts';
-        const make = () => (chartOnly ? this.exportChartAsJSON() : this.exportAllAsJSON());
+        // "Leave out pictures" (kept on this device): the same export, text only.
+        let noPics = false;
+        try { noPics = localStorage.getItem('export-no-pictures') === '1'; } catch (e) { /* private mode */ }
+        let box = document.getElementById('export-no-pics');
+        if (!box) {
+            const lab = document.createElement('label');
+            lab.style.cssText = 'display:flex; align-items:center; gap:6px; margin-top:8px; font-size:14px; cursor:pointer;';
+            box = document.createElement('input');
+            box.type = 'checkbox';
+            box.id = 'export-no-pics';
+            const info = document.createElement('span');
+            info.id = 'export-size';
+            info.style.cssText = 'opacity:0.65; margin-left:auto;';
+            lab.append(box, ' Leave out pictures (text only - importing it brings no pictures back)', info);
+            this.exportTextarea.after(lab);
+            box.addEventListener('change', () => {
+                try { localStorage.setItem('export-no-pictures', box.checked ? '1' : '0'); } catch (e) { /* not kept */ }
+                if (this._exportMake) { this.exportTextarea.value = this._exportMake(); this.exportTextarea.select(); this.showExportSize(); }
+            });
+        }
+        box.checked = noPics;
+        const make = this._exportMake = () => {
+            const text = chartOnly ? this.exportChartAsJSON() : this.exportAllAsJSON();
+            return document.getElementById('export-no-pics').checked ? this.exportWithoutPictures(text) : text;
+        };
         this.exportTextarea.value = make();
+        this.showExportSize();
         this.exportPopup.style.display = 'block';
         this.exportTextarea.select();
         // Pictures of flowcharts not opened yet are fetched and the text filled in again.
@@ -14641,6 +14666,7 @@ class FlowchartViewer {
             this.fillPicturesForExport(open).then((left) => {
                 if (seq !== this._exportSeq || this.exportPopup.style.display === 'none') return;
                 this.exportTextarea.value = make();
+                this.showExportSize();
                 if (left) this.showNotification(`${left} flowchart${left === 1 ? ' has' : 's have'} pictures that couldn't be fetched - they're in the export as references only.`, 6000);
             });
         }
@@ -14663,6 +14689,37 @@ class FlowchartViewer {
         }
     }
     
+    // The export's size, beside "Leave out pictures".
+    showExportSize() {
+        const out = document.getElementById('export-size');
+        if (!out) return;
+        const n = this.exportTextarea.value.length;
+        out.textContent = n >= 1e6 ? `${(n / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1e3))} KB`;
+    }
+
+    // An export (JSON text) with every picture taken out: node photos, the notes'
+    // pictures and drawings' images, pictures in boards and matrices. Charts inside
+    // are JSON text of their own, so those are opened and done the same way.
+    exportWithoutPictures(text) {
+        const isPic = v => typeof v === 'string' && /^\s*data:image\//.test(v);
+        const strip = (x) => {
+            if (Array.isArray(x)) return x.filter(v => !isPic(v)).map(strip);
+            if (x && typeof x === 'object') {
+                const o = {};
+                Object.entries(x).forEach(([k, v]) => { if (!isPic(v)) o[k] = strip(v); });
+                return o;
+            }
+            if (typeof x === 'string') {
+                if (/^\s*[{[]/.test(x) && x.includes('data:image/')) {
+                    try { return JSON.stringify(strip(JSON.parse(x)), null, 2); } catch (e) { /* not JSON */ }
+                }
+                if (x.includes('data:image/')) return x.replace(/data:image\/[a-z0-9.+-]+;base64,[A-Za-z0-9+/=]+/gi, '');
+            }
+            return x;
+        };
+        try { return JSON.stringify(strip(JSON.parse(text)), null, 2); } catch (e) { return text; }
+    }
+
     openFileForExport() {
         const input = document.createElement('input');
         input.type = 'file';
