@@ -212,3 +212,5 @@ body.fast-note-off #view-letter-bar { bottom: 18px; }
 
 /* A small gap in the right toolbar, between search / open and the ghost (placeholders). */
 .zoom-controls #top-toggle-placeholders-btn { margin-top: 10px; }
+/* Help is in the ☰ menu (index.html), not a toolbar button of its own. */
+.zoom-controls #top-help-btn { display: none !important; }

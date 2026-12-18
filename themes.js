@@ -172,7 +172,7 @@
         document.removeEventListener('mousedown', outside, true);
         document.removeEventListener('keydown', onKey, true);
     };
-    const outside = (e) => { if (!e.target.closest('#themes-menu, #top-themes-btn')) close(); };
+    const outside = (e) => { if (!e.target.closest('#themes-menu, #more-themes')) close(); };
     const onKey = (e) => { if (e.key === 'Escape') close(); };
     const open = (anchor) => {
         if (document.getElementById('themes-menu')) { close(); return; }
@@ -213,15 +213,20 @@
     };
 
     const addButtons = () => {
-        const col = document.querySelector('.zoom-controls');
-        if (col && !document.getElementById('top-themes-btn')) {
-            const b = document.createElement('div');
-            b.className = 'zoom-btn';
-            b.id = 'top-themes-btn';
-            b.title = 'Themes';
-            b.textContent = '🎨';
-            b.addEventListener('click', () => open(b));
-            col.insertBefore(b, document.getElementById('top-help-btn'));
+        // In the toolbar's ☰ menu (not a toolbar button of its own); the list opens beside ☰.
+        const more = document.getElementById('more-menu');
+        if (more && !document.getElementById('more-themes')) {
+            const b = document.createElement('button');
+            b.className = 'menu-item';
+            b.type = 'button';
+            b.id = 'more-themes';
+            b.textContent = '🎨 Themes';
+            b.addEventListener('click', (e) => {
+                e.stopPropagation();
+                more.hidden = true;
+                open(document.getElementById('top-more-btn'));
+            });
+            more.insertBefore(b, more.firstChild);
         }
         const menu = document.getElementById('hamburger-dropdown');
         if (menu && !document.getElementById('hamburger-themes')) {
