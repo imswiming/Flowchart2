@@ -1196,6 +1196,9 @@ class FlowchartViewer {
             });
         }
         if (this.foldAllBtn) this.foldAllBtn.addEventListener('click', () => this.toggleFoldAllNodes());
+        // The toolbar's copy (the notes' fold-all icon: arrows in when folding, out when unfolding).
+        this.topFoldAllBtn = document.getElementById('top-fold-all-btn');
+        if (this.topFoldAllBtn) this.topFoldAllBtn.addEventListener('click', () => this.toggleFoldAllNodes());
         if (this.hamburgerFoldAllBtn) {
             this.hamburgerFoldAllBtn.addEventListener('click', () => {
                 this.toggleFoldAllNodes();
@@ -3676,6 +3679,15 @@ class FlowchartViewer {
         const label = anyOpen || !this.hasAnyCollapsedNode() ? '⊟ Fold All' : '⊞ Unfold All';
         if (this.foldAllBtn) this.foldAllBtn.textContent = label;
         if (this.hamburgerFoldAllBtn) this.hamburgerFoldAllBtn.textContent = label;
+        const tb = this.topFoldAllBtn;
+        if (tb) {
+            const fold = label.includes('Unfold') ? false : true;
+            if (tb.dataset.fold !== String(fold)) {
+                tb.dataset.fold = String(fold);
+                tb.querySelector('svg').innerHTML = fold ? '<path d="M7 20l5-5 5 5"/><path d="M7 4l5 5 5-5"/>' : '<path d="M7 15l5 5 5-5"/><path d="M7 9l5-5 5 5"/>';
+                tb.title = fold ? 'Fold every branch' : 'Unfold every branch';
+            }
+        }
     }
 
     updateArrangementButtonLabels() {
