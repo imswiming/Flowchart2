@@ -91,20 +91,21 @@
         const rgb = rgbOf(hex);
         return rgb ? toHex(rgb.map((v, i) => Math.round(v + ([246, 241, 229][i] - v) * 0.2))) : hex;
     };
-    // Every node colour is one of the palette's: the nearest (the pink only for assumptions).
+    // Every node colour is one of the palette's, the nearest by hue (blues by how light
+    // they are; greys a blue). The pink is the assumptions': a red becomes the peach.
+    const HUES = [[27, '#f6c094'], [45, '#ffebb0'], [73, '#d3e1a0'], [108, '#a1c698'], [215, null], [280, '#8b7099'], [360, '#f6c094']];
     const snap = (hex) => {
         const c = String(hex || '').toLowerCase();
         if (PAL.includes(c) || c === '#f6f1e5' || c === '#323a4a') return c;
         const rgb = rgbOf(c);
         if (!rgb) return hex;
-        let best = PAL[0], bd = Infinity;
-        PAL.forEach((p) => {
-            const q = rgbOf(p);
-            const d = (q[0] - rgb[0]) ** 2 * 0.3 + (q[1] - rgb[1]) ** 2 * 0.59 + (q[2] - rgb[2]) ** 2 * 0.11;
-            if (d < bd) { bd = d; best = p; }
-        });
-        // (Nearest the pink - a red - is the peach: the pink is the assumptions'.)
-        return best === '#f49595' ? '#f6c094' : best;
+        const [h, sat, l] = toHsl(rgb);
+        const blue = () => (l > 0.6 ? '#c1d2e6' : '#949ec3');
+        if (sat < 0.15) return blue();
+        let best = HUES[0], bd = 999;
+        HUES.forEach((x) => { const d = Math.min(Math.abs(h - x[0]), 360 - Math.abs(h - x[0])); if (d < bd) { bd = d; best = x; } });
+        if (h < 14 || h > 330) return '#f6c094';
+        return best[1] || blue();
     };
     const readable = hex => snap(hex);
     const deepen = (hex) => {
