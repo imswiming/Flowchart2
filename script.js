@@ -8015,6 +8015,35 @@ class FlowchartViewer {
         else { this.notesEditor = null; this.showEmbeddedPreview(entry); }
     }
 
+    // A long note's HTML in parts of about `size` characters, each whole top-level
+    // blocks, a part never ending on a heading (its line under it would be added).
+    splitNoteForLoading(html, size = 12000) {
+        if (!html || html.length < size * 2) return [html];
+        const t = document.createElement('template');
+        t.innerHTML = html;
+        const parts = [];
+        let cur = [], len = 0;
+        const isHeading = el => /^H[1-6]$/.test(el.tagName);
+        Array.from(t.content.childNodes).forEach((node) => {
+            const out = node.nodeType === 1 ? node.outerHTML : (node.nodeType === 3 ? node.textContent : '');
+            if (!out) return;
+            // (A new part starts at a heading once this one is big enough.)
+            if (len >= size && node.nodeType === 1 && isHeading(node) && cur.length && !isHeading(cur[cur.length - 1].el)) {
+                parts.push(cur.map(c => c.out).join(''));
+                cur = []; len = 0;
+            }
+            cur.push({ el: node.nodeType === 1 ? node : { tagName: '' }, out });
+            len += out.length;
+            // (Or anywhere past twice the size, if no heading comes.)
+            if (len >= size * 2 && !(node.nodeType === 1 && isHeading(node))) {
+                parts.push(cur.map(c => c.out).join(''));
+                cur = []; len = 0;
+            }
+        });
+        if (cur.length) parts.push(cur.map(c => c.out).join(''));
+        return parts.length ? parts : [html];
+    }
+
     // ----- A note's plain copy, shown while its editor is built -----
     // (Only what's safe to show: no scripts, frames or event handlers - a note can
     // come from someone else, through sharing or sync.)
@@ -8370,7 +8399,16 @@ class FlowchartViewer {
         // renders the Notes panel more than once in a single synchronous pass
         // (once with defaults, again after the saved flowchart loads), and an
         // editor for a render that's immediately replaced shouldn't be built.
-        Promise.resolve().then(() => {
+        // A long note goes into its editor a part at a time, with the page free in
+        // between (scrolling the plain copy, which stays up until it's all in) - in
+        // one go it held the whole page up for seconds on a phone.
+        const parts = this.splitNoteForLoading(tab.content || '');
+        entry.loadingParts = parts.length > 1;
+        // (Hidden from its holder, never on the editor's own element: CKEditor puts
+        // back the style that had when it was built.)
+        if (entry.loadingParts) holder.classList.add('notes-loading-parts');
+        // (A long one also starts a moment later, after start-up's own work, not with it.)
+        (entry.loadingParts ? new Promise(r => setTimeout(r, 0)) : Promise.resolve()).then(() => {
             if (entry.dead) return null;
             return DecoupledEditor.create(host, {
             licenseKey: 'GPL',
@@ -8396,13 +8434,30 @@ class FlowchartViewer {
             },
             // Which note this editor shows (the highlight time stamps are looked up in it).
             noteTab: { scope: entry.scope, tabId: entry.tabId },
-            initialData: tab.content || '<p></p>',
+            initialData: parts[0] || '<p></p>',
             });
-        }).then((editor) => {
+        }).then(async (editor) => {
             if (!editor) return;
-            if (entry.dead || this._embeddedEditors.get(key) !== entry) {
+            const gone = () => entry.dead || this._embeddedEditors.get(key) !== entry;
+            if (gone()) {
                 try { editor.destroy(); } catch (err) { /* ignore */ }
                 return;
+            }
+            if (entry.loadingParts) {
+                // (Not an edit: nothing saved, nothing to undo.)
+                for (let i = 1; i < parts.length; i++) {
+                    await new Promise(r => setTimeout(r, 0));
+                    if (gone() || editor.state === 'destroyed') { try { editor.destroy(); } catch (err) { /* ignore */ } return; }
+                    entry.applying = true;
+                    try {
+                        editor.model.enqueueChange({ isUndoable: false }, (w) => {
+                            const frag = editor.data.parse(parts[i]);
+                            w.insert(frag, w.createPositionAt(editor.model.document.getRoot(), 'end'));
+                        });
+                    } finally { entry.applying = false; }
+                }
+                entry.loadingParts = false;
+                holder.classList.remove('notes-loading-parts');
             }
             // DecoupledEditor doesn't attach its own toolbar/UI anywhere by
             // default - this app drives it entirely through its own
