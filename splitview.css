@@ -205,3 +205,6 @@ body.fast-note-off #view-letter-bar { bottom: 18px; }
 #edge-hints .edge-hint.edge-hint-left:hover { transform: scale(-1.12, 1.12); }
 #edge-hints .edge-hint.edge-hint-empty { background: rgb(181, 183, 160); color: #fff; }
 #flowchart svg.fly-notext text { display: none; }
+
+/* A small gap in the right toolbar, between search / open and the ghost (placeholders). */
+.zoom-controls #top-toggle-placeholders-btn { margin-top: 10px; }
