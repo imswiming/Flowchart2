@@ -103,8 +103,9 @@ html.theme-paper .reset-view-btn:hover { filter: brightness(0.96); }
 html.theme-paper :is(#top-share-btn, #share-btn, #hamburger-share) { filter: none; }
 
 /* Icon column: slate */
-html.theme-paper .zoom-btn { background: #64788a !important; border-color: #56697a !important; color: #fff; }
-html.theme-paper .zoom-btn:hover { background: #718698 !important; }
+/* The same cream buttons as the view bar (splitview.css): fill, border, shadow; dark icons. */
+html.theme-paper .zoom-btn { background: #ece5d6 !important; border: 1px solid #cfc4a9 !important; box-shadow: 0 1px 2px rgba(90, 75, 45, 0.16) !important; color: #33302a; }
+html.theme-paper .zoom-btn:hover { background: #e0d7c3 !important; }
 
 /* Sync status */
 html.theme-paper #cloud-sync-status { color: #262622 !important; }
