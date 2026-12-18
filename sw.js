@@ -14,7 +14,7 @@
 // Only this site's own files are touched - cloud sync calls and anything else
 // go straight to the network.
 
-const CACHE_NAME = 'flowchart-v216';
+const CACHE_NAME = 'flowchart-v217';
 
 const IMMUTABLE = [
     'd3.v7.min.js',
@@ -40,6 +40,7 @@ const REFRESHED = [
     'sharefold.js',
     'themes.js',
     'themes.css',
+    'themes-dark.css',
     'docexport.js',
     'version.js',
     'fastnote.js',

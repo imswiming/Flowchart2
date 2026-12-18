@@ -14,7 +14,8 @@
         try { t = localStorage.getItem(KEY); } catch (e) { /* private mode */ }
         return THEMES.some(x => x.id === t) ? t : 'original';
     };
-    const isPaper = () => document.documentElement.classList.contains('theme-paper');
+    // (Paper's own colours - nodes, labels - only on paper itself; the dark theme keeps the originals.)
+    const isPaper = () => document.documentElement.classList.contains('theme-paper') && !document.documentElement.classList.contains('theme-dark');
 
     // ----- Node colours on paper -----
     // (Red is for assumptions - pink nodes - and nothing else.)
@@ -174,7 +175,9 @@
     const meta = (name, value) => { const m = document.querySelector(`meta[name="${name}"]`); if (m) m.setAttribute('content', value); };
     const apply = (id, redraw) => {
         const paper = id === 'paper';
-        document.documentElement.classList.toggle('theme-paper', paper);
+        // Both themes have the paper look; dark adds its colours (themes-dark.css).
+        document.documentElement.classList.add('theme-paper');
+        document.documentElement.classList.toggle('theme-dark', !paper);
         meta('color-scheme', paper ? 'light' : 'dark');
         meta('theme-color', paper ? '#f3eee2' : '#1a1e27');
         if (redraw && app && app.rootData) {

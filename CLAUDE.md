@@ -47,3 +47,11 @@ All devices in one place: each device writes its own Cloud Sync row,
    site is open on a computer with a folder connected.
 2. **A download**: ☰ More > "🐢 Lag log (all devices)" saves `flowchart-lag-log-YYYY-MM-DD.txt`.
 3. **In the browser**: `await window.flowchartLagLog.allDevices()`.
+
+## Themes
+
+The dark theme is the paper theme's look in dark colours: `<html>` has `theme-paper`
+on both, plus `theme-dark` on dark. Style the paper theme (`html.theme-paper ...`),
+then rebuild the dark colours: `python tools/gendark.py .` rewrites `themes-dark.css`
+from every paper rule's colours. Nodes, labels and Kanban colours keep their own
+colours on dark (themes.js checks paper without `theme-dark`).

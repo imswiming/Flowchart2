@@ -96,8 +96,10 @@
     const withPaper = (fn) => {
         const root = document.documentElement;
         const had = root.classList.contains('theme-paper');
+        const dark = root.classList.contains('theme-dark');
         root.classList.add('theme-paper');
-        try { return fn(); } finally { if (!had) root.classList.remove('theme-paper'); }
+        root.classList.remove('theme-dark');
+        try { return fn(); } finally { if (!had) root.classList.remove('theme-paper'); if (dark) root.classList.add('theme-dark'); }
     };
     let measureCtx = null;
     const FONT_NODE = '600 12px Inter, "Segoe UI", system-ui, Arial, sans-serif';
