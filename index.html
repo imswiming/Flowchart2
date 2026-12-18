@@ -560,6 +560,64 @@
       </div>
       <div id="notes-resize-handle" title="Drag to resize"></div>
       <div id="notes-panel-body"></div>
+      <script>
+        // Phone start-up: the Notes screen as it was left last time (kept by the app -
+        // saveNotesBootSnap in script.js), shown now, before the app's scripts have
+        // loaded, at the same scroll. The app builds the real one in its place.
+        (function () {
+          try {
+            var html = document.documentElement;
+            if (!html.classList.contains('boot-notes')) return;
+            var s = JSON.parse(localStorage.getItem('notes-boot-snap') || 'null');
+            if (!s || typeof s.html !== 'string' || Math.abs((s.w || 0) - window.innerWidth) > 40) return;
+            var clean = function (frag) {
+              var bad = frag.querySelectorAll('script, iframe, object, embed, link, meta, style, form, base');
+              for (var i = 0; i < bad.length; i++) bad[i].parentNode.removeChild(bad[i]);
+              var all = frag.querySelectorAll('*');
+              for (var j = 0; j < all.length; j++) {
+                for (var k = all[j].attributes.length - 1; k >= 0; k--) {
+                  var at = all[j].attributes[k], n = at.name.toLowerCase();
+                  if (n.indexOf('on') === 0 || (/^(href|src|xlink:href|action|formaction)$/.test(n) && /^\s*(javascript|vbscript):/i.test(at.value))) all[j].removeAttribute(at.name);
+                }
+              }
+              return frag;
+            };
+            var body = document.getElementById('notes-panel-body');
+            if (s.menu) {
+              var m = document.createElement('template');
+              m.innerHTML = s.menu;
+              body.appendChild(clean(m.content));
+            }
+            var t = document.createElement('template');
+            // (Pictures aren't kept here - too big: a space the size of one instead.)
+            t.innerHTML = s.html
+              .replace(/<span data-note-media="(?:image|drawing)" data-id="[^"]*">(\[\[(?:image|drawing):[a-zA-Z0-9_-]+\]\])<\/span>/g, '$1')
+              .replace(/\[\[(?:image|drawing):[a-zA-Z0-9_-]+\]\]/g, '<span class="note-media-widget"><span class="note-media-widget-img" style="display:block;width:160px;height:120px"></span></span>');
+            clean(t.content);
+            var hide = false, kids = t.content.children;
+            for (var c = 0; c < kids.length; c++) {
+              if (kids[c].tagName === 'H4') { hide = kids[c].hasAttribute('data-folded'); continue; }
+              if (hide) kids[c].classList.add('note-folded-hidden');
+            }
+            var wrap = document.createElement('div');
+            wrap.id = 'notes-editor-wrap';
+            var holder = document.createElement('div');
+            holder.className = 'notes-editor-holder';
+            var pv = document.createElement('div');
+            pv.className = 'notes-editor-preview ck ck-content ck-editor__editable ck-rounded-corners ck-editor__editable_inline ck-blurred';
+            pv.appendChild(t.content);
+            holder.appendChild(pv);
+            wrap.appendChild(holder);
+            body.appendChild(wrap);
+            html.classList.add('boot-snap', 'notes-doc-scroll');
+            document.body.classList.add('notes-doc-scroll');
+            window.__notesBootSnap = { key: s.key, y: s.y || 0 };
+            var put = function () { if (!window.__notesBootSnap.used) window.scrollTo(0, s.y || 0); };
+            put();
+            requestAnimationFrame(put);
+          } catch (e) { /* shown by the app as usual */ }
+        })();
+      </script>
       <div id="reflection-panel-resize-handle"></div>
     </div>
 

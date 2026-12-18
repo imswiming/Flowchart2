@@ -8012,7 +8012,114 @@ class FlowchartViewer {
         if (!entry) return;
         entry.lastUsed = Date.now();
         if (entry.editor) this.activateEmbeddedEntry(entry);
-        else this.notesEditor = null;
+        else { this.notesEditor = null; this.showEmbeddedPreview(entry); }
+    }
+
+    // ----- A note's plain copy, shown while its editor is built -----
+    // (Only what's safe to show: no scripts, frames or event handlers - a note can
+    // come from someone else, through sharing or sync.)
+    buildNotesPreview(html) {
+        const preview = document.createElement('div');
+        preview.className = 'notes-editor-preview ck ck-content ck-editor__editable ck-rounded-corners ck-editor__editable_inline ck-blurred';
+        const t = document.createElement('template');
+        // (Pictures as the editor shows them: the [[image:id]] markers as thumbnails.)
+        t.innerHTML = String(html || '<p></p>')
+            .replace(/<span data-note-media="(?:image|drawing)" data-id="[^"]*">(\[\[(?:image|drawing):[a-zA-Z0-9_-]+\]\])<\/span>/g, '$1')
+            .replace(/\[\[(image|drawing):([a-zA-Z0-9_-]+)\]\]/g, '<span class="note-media-widget"><img class="note-media-widget-img" data-nm-type="$1" data-nm-id="$2"></span>');
+        t.content.querySelectorAll('script, iframe, object, embed, link, meta, style, form, base').forEach(n => n.remove());
+        t.content.querySelectorAll('*').forEach((el) => {
+            Array.from(el.attributes).forEach((at) => {
+                const n = at.name.toLowerCase();
+                if (n.startsWith('on') || (/^(href|src|xlink:href|action|formaction)$/.test(n) && /^\s*(javascript|vbscript):/i.test(at.value))) el.removeAttribute(at.name);
+            });
+        });
+        t.content.querySelectorAll('img[data-nm-id]').forEach((img) => {
+            const src = this.getNotesMediaSrc(img.getAttribute('data-nm-type'), img.getAttribute('data-nm-id'));
+            if (src && !/^\s*(javascript|vbscript):/i.test(src)) img.setAttribute('src', src);
+        });
+        // Folded Titles as in the editor: what's under them hidden.
+        let hide = false;
+        Array.from(t.content.children).forEach((el) => {
+            if (el.tagName === 'H4') { hide = el.hasAttribute('data-folded'); return; }
+            if (hide) el.classList.add('note-folded-hidden');
+        });
+        preview.appendChild(t.content);
+        return preview;
+    }
+
+    showEmbeddedPreview(entry) {
+        if (!entry || !entry.preview) return;
+        const switching = this._notesScrollKey !== entry.key;
+        if (switching) this.rememberNotesScroll();
+        this._embeddedEditors.forEach(e => { e.holder.style.display = e === entry ? '' : 'none'; });
+        this._notesScrollKey = entry.key;
+        // Where to: the place this page was left at last time (phone start-up), else
+        // where this note was scrolled to before, else the line the cursor was last on.
+        const boot = window.__notesBootSnap;
+        const remembered = this._notesScroll && this._notesScroll.get(entry.key);
+        // (Start-up opens a note or two before the saved flowchart's own - only the one
+        // the page was left on goes back to that place.)
+        if (boot && !boot.used && boot.key === this.noteCaretKey(entry)) {
+            const put = () => { if (!boot.used) window.scrollTo(0, boot.y); };
+            put(); requestAnimationFrame(put);
+        } else if (remembered) {
+            this.restoreNotesScroll(entry);
+        } else {
+            let saved = null;
+            try { saved = (JSON.parse(localStorage.getItem('notes-caret') || '{}') || {})[this.noteCaretKey(entry)]; } catch (e) { saved = null; }
+            const line = saved && typeof saved.line === 'string' ? saved.line.trim() : '';
+            const el = line && Array.from(entry.preview.querySelectorAll('p, h4, h5, h6, li')).find(x => x.textContent.trim() === line);
+            if (el && el.scrollIntoView) el.scrollIntoView({ block: 'center' });
+        }
+    }
+
+    // ----- Phone start-up: the Notes screen as it was left -----
+    // When the page is put away (another app, the screen off, closed) with Notes
+    // open on a phone, the open note, the Notes menu and the scroll are kept on
+    // this device; next time index.html shows them straight away, before the app
+    // has loaded, and the app takes over at the same place. (Not kept for a note
+    // too big for the browser's storage.)
+    wireNotesBootSnap() {
+        if (this._bootSnapWired) return;
+        this._bootSnapWired = true;
+        const save = () => { try { this.saveNotesBootSnap(); } catch (e) { /* not kept */ } };
+        document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') save(); });
+        window.addEventListener('pagehide', save);
+    }
+
+    saveNotesBootSnap() {
+        const KEY = 'notes-boot-snap';
+        const phoneNotes = window.matchMedia('(max-width: 600px)').matches && document.body.classList.contains('notes-doc-scroll');
+        const entry = phoneNotes && this._embeddedEditors && this._embeddedEditors.get(this._notesScrollKey);
+        const tab = entry && this.getNotesTab(entry.scope, entry.tabId);
+        if (!entry || !tab) { localStorage.removeItem(KEY); return; }
+        const menu = document.getElementById('notes-top-menu');
+        const snap = {
+            key: this.noteCaretKey(entry),
+            // (The note as saved - asking the editor for it can take a while on a long note.)
+            html: tab.content || '',
+            menu: menu ? menu.outerHTML : '',
+            y: Math.round(window.scrollY),
+            w: window.innerWidth,
+            at: Date.now(),
+        };
+        const text = JSON.stringify(snap);
+        if (text.length > 1500000) { localStorage.removeItem(KEY); return; }
+        try { localStorage.setItem(KEY, text); } catch (e) { localStorage.removeItem(KEY); }
+    }
+
+    // The note's scroll as it is now, and put back.
+    notesScrollNow(entry) {
+        const { wrap, content } = this.notesScrollBoxes(entry);
+        return { wrap: wrap ? wrap.scrollTop : 0, content: content ? content.scrollTop : 0, page: document.body.classList.contains('notes-doc-scroll') ? window.scrollY : null };
+    }
+
+    putNotesScroll(entry, at) {
+        if (this._notesScrollKey !== entry.key) return;
+        const { wrap, content } = this.notesScrollBoxes(entry);
+        if (wrap) wrap.scrollTop = at.wrap;
+        if (content) content.scrollTop = at.content;
+        if (at.page !== null && document.body.classList.contains('notes-doc-scroll')) window.scrollTo(0, at.page);
     }
 
     activateEmbeddedEntry(entry) {
@@ -8095,7 +8202,7 @@ class FlowchartViewer {
             if (!at) return false;
             ed.model.change(w => w.setSelection(at));
         } catch (e) { return false; /* the note changed - not there any more */ } finally { entry.applying = false; }
-        if (!scroll) return true;
+        if (!scroll || entry.keepPlace) return true;
         // Scrolled to that place once the note is on screen.
         setTimeout(() => {
             try {
@@ -8251,7 +8358,11 @@ class FlowchartViewer {
         holder.appendChild(host);
         host.dataset.key = key;
         wrap.appendChild(holder);
-        const entry = { key, scope, tabId, holder, host, editor: null, lastContent: tab.content, lastUsed: Date.now(), applying: false, dead: false };
+        // Until the editor is built (seconds for a long note on a phone) the note is
+        // shown as it is, read-only - a plain copy, quick to draw - in its place.
+        const preview = this.buildNotesPreview(tab.content);
+        holder.insertBefore(preview, host);
+        const entry = { key, scope, tabId, holder, host, preview, editor: null, lastContent: tab.content, lastUsed: Date.now(), applying: false, dead: false };
         this._embeddedEditors.set(key, entry);
 
         const { DecoupledEditor, Essentials, Paragraph, Heading, List, TodoList, Highlight } = window.CKEDITOR;
@@ -8403,7 +8514,18 @@ class FlowchartViewer {
             });
             this.wireNotesEditorFeedback(editor, true);
 
-            if (this._embeddedWanted === key) this.activateEmbeddedEntry(entry);
+            // The plain copy gives way to the editor, at the same place on screen (where
+            // it was opened, or where it's been scrolled to meanwhile).
+            if (window.__notesBootSnap && window.__notesBootSnap.key === this.noteCaretKey(entry)) window.__notesBootSnap.used = true;
+            const shown = entry.preview && entry.holder.style.display !== 'none' && this._notesScrollKey === key;
+            const keep = shown ? this.notesScrollNow(entry) : null;
+            if (entry.preview) { entry.preview.remove(); entry.preview = null; }
+            if (this._embeddedWanted === key) {
+                if (keep) entry.keepPlace = keep;
+                this.activateEmbeddedEntry(entry);
+                if (keep) { this.putNotesScroll(entry, keep); requestAnimationFrame(() => this.putNotesScroll(entry, keep)); }
+                entry.keepPlace = null;
+            }
         }).catch((err) => {
             console.error('Failed to create Notes editor:', err);
             if (this._embeddedEditors && this._embeddedEditors.get(key) === entry) this._embeddedEditors.delete(key);
@@ -10337,12 +10459,21 @@ class FlowchartViewer {
     // view while scrolling down, back in while scrolling up, and come back
     // whenever the person taps into the text or types.
     updateNotesDocScrollMode(on) {
+        // (The start-up copy (index.html) put the page in this mode before the app
+        // was running: from here the app does it for real.)
+        if (document.documentElement.classList.contains('boot-snap')) {
+            document.documentElement.classList.remove('boot-snap');
+            document.body.classList.remove('notes-doc-scroll');
+        }
+        this.wireNotesBootSnap();
         const had = document.body.classList.contains('notes-doc-scroll');
         if (on) document.documentElement.classList.remove('boot-notes');
         document.documentElement.classList.toggle('notes-doc-scroll', on);
         document.body.classList.toggle('notes-doc-scroll', on);
         if (on && !had) {
-            window.scrollTo(0, 0);
+            // (At start-up, still where the page was left last time.)
+            const boot = window.__notesBootSnap;
+            window.scrollTo(0, boot && !boot.used ? boot.y : 0);
             this.setupNotesAutoHideMenu();
             this.showNotesMenu();
             this.updateNotesPickerLabel();
