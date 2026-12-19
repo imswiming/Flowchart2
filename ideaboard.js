@@ -199,7 +199,7 @@
         if (!it || typeof it !== 'object' || typeof it.id !== 'string') return null;
         const o = { id: it.id, type: it.type === 'note' ? 'note' : 'img', x: num(it.x, 0), y: num(it.y, 0), w: Math.max(4, num(it.w, 200)), h: Math.max(4, num(it.h, 200)) };
         if (num(it.r, 0)) o.r = num(it.r, 0);
-        if (o.type === 'img') { if (typeof it.src !== 'string' || !it.src) return null; o.src = it.src; }
+        if (o.type === 'img') { if (typeof it.src !== 'string' || !it.src) return null; o.src = it.src; if (it.draw) o.draw = true; }
         if (o.type === 'note') { o.text = typeof it.text === 'string' ? it.text : ''; o.color = typeof it.color === 'string' ? it.color : NOTE_COLORS[0]; }
         // (A text box that fits its text: its lettering's size, apart from its width.)
         if (o.type === 'note' && num(it.fs, 0) > 0) o.fs = num(it.fs, 0);
@@ -395,6 +395,16 @@
         };
         api.select = (ids) => { sel.clear(); (ids || []).forEach(id => sel.add(id)); api.render(); };
         api.selected = () => Array.from(sel).map(byId).filter(Boolean);
+        // Made in the drawing screen: marked so, or (made before they were marked) the exact
+        // size of its canvas. It opens for editing, where a picture opens full screen.
+        api.isDrawing = (it) => {
+            if (!it || it.type !== 'img') return false;
+            if (it.draw) return true;
+            const n = api.nodeOf(it.id);
+            const im = n && n.querySelector('img');
+            return !!im && im.naturalWidth === 1600 && im.naturalHeight === 1000;
+        };
+        const opensToEdit = it => !!cfg.editDrawing && !cfg.readOnly && api.isDrawing(it);
         api.nodeOf = id => world.querySelector(`.ib-item[data-id="${CSS.escape(id)}"]`);
 
         // ----- Pointers -----
@@ -587,7 +597,7 @@
                     api.render();
                 } else {
                     const used = cfg.tap && cfg.tap(gg.it, e, gg.was);
-                    if (!used && gg.was && sel.size === 1 && gg.it.type === 'img') api.preview(gg.it);
+                    if (!used && gg.was && sel.size === 1 && gg.it.type === 'img' && !opensToEdit(gg.it)) api.preview(gg.it);
                 }
             } else if (gg.kind === 'rect') {
                 if (gg.box) {
@@ -649,7 +659,8 @@
                 if (it.tw) { cfg.before(); delete it.tw; api.render(); cfg.changed(); }
                 return;
             }
-            if (it.type === 'img') api.preview(it);
+            if (opensToEdit(it)) cfg.editDrawing(it);
+            else if (it.type === 'img') api.preview(it);
             else if (!cfg.readOnly) api.editNote(it);
         });
 
@@ -1411,6 +1422,10 @@
             const kind = this._ibMode;
             const B = (l, t, f, c) => bar.append(this.ibToolbarBtn(l, t, f, c));
             if (one && one.type === 'img') B('⛶', 'Full-screen preview', () => cv.preview(one));
+            if (one && one.type === 'img') {
+                const dr = cv.isDrawing(one);
+                B(dr ? '🎨 Edit' : '🎨', dr ? 'Edit the drawing (or double-click it)' : 'Draw on this picture', () => this.ibEditDrawing(one));
+            }
             if (one && one.type === 'note') {
                 B('✎', 'Edit text', () => cv.editNote(one));
                 NOTE_COLORS.forEach(c => bar.append(el('button', { class: 'ib-swatch', type: 'button', style: `background:${c}`, title: 'Note colour', onclick: () => { this.ibBefore(kind); one.color = c; this.ibChanged(); cv.render(); } })));
@@ -1853,6 +1868,7 @@
                     srcOf: s => app.ibSrc(s),
                     before: () => app.ibBefore('board'),
                     addPic: it => app.ibAddPic(it),
+                    editDrawing: it => app.ibEditDrawing(it),
                     fitText: () => true,
                     rectSelect: () => !app._ibOverview,
                     changed: () => app.ibChanged(),
@@ -2290,6 +2306,7 @@
                     // Rows laid out again before the canvas redraws.
                     changed: () => { app.vmLayout(); app.ibChanged(); },
                     addPic: it => app.ibAddPic(it),
+                    editDrawing: it => app.ibEditDrawing(it),
                     // Text ideas in the rows: an empty picture to fill.
                     fitText: it => !!it.combo,
                     emptyPic: it => !it.combo && it.type === 'note',
@@ -2857,7 +2874,7 @@
             const away = (ev) => { if (!menu.contains(ev.target)) close(); };
             const item = (label, fn) => menu.append(el('button', { type: 'button', text: label, onclick: () => { close(); fn(); } }));
             item('🖼 Insert picture', async () => { const f = await pickFiles(true); const items = await this.ibImagesFrom(f); if (items.length) add(items); });
-            item('🎨 Drawing', () => this.ibDraw(url => sizeOf(url).then(s => add([{ id: uid('it'), type: 'img', src: url, ...fitSize(s.w, s.h, 360), x: 0, y: 0 }]))));
+            item('🎨 Drawing', () => this.ibDraw(url => sizeOf(url).then(s => add([{ id: uid('it'), type: 'img', draw: true, src: url, ...fitSize(s.w, s.h, 360), x: 0, y: 0 }]))));
             item('🌿 From nodes', () => pickNodes(this, { photos: true, title: 'Pictures in the flowchart\'s nodes', onDone: async ns => add(await this.ibFromNodes(ns)) }));
             item(kind === 'board' ? '🗒 Sticky note' : '🔤 Text', () => {
                 if (ask) {
@@ -2882,6 +2899,52 @@
             if (typeof this.openDrawingOverlay !== 'function' || !this.drawingOverlay) { this.showNotification('Drawing isn\'t available here.'); return; }
             this._ibDrawDone = done;
             this.openDrawingOverlay(null, null);
+        },
+        // A drawing (or any picture) on a board or in the matrix, opened to draw on.
+        async ibEditDrawing(it) {
+            if (typeof this.openDrawingOverlay !== 'function' || !this.drawingOverlay) { this.showNotification('Drawing isn\'t available here.'); return; }
+            const src = this.ibSrc(it.src);
+            if (!src) { this.showNotification('The picture is still loading - try again in a moment.'); return; }
+            const kind = this._ibMode;
+            const was = await sizeOf(src);
+            // (By its id: undo or a sync may have put another copy in its place meanwhile.)
+            const list = () => (kind === 'board' ? (this.ibBoard() || {}).items : (this.vmorph || {}).items) || [];
+            const now = () => list().find(x => x.id === it.id);
+            this._ibDrawDone = async (url) => {
+                const cur = now();
+                if (!cur) return;
+                const s = await sizeOf(url);
+                // The picture keeps its scale: a canvas made bigger makes it bigger on the board.
+                const bw = Math.max(1600, Math.min(4000, was.w));
+                const bh = Math.max(1000, Math.min(4000, was.h));
+                const per = cur.w / Math.max(1, was.w * Math.min(bw / was.w, bh / was.h));
+                if (kind === 'morph') {
+                    this.vmSetIdeaPic(cur, url, true);
+                    cur.draw = true;
+                    cur.h = Math.round(cur.w * s.h / s.w);
+                    this.ibChanged();
+                    this.renderMorphView();
+                    return;
+                }
+                this.ibBefore('board');
+                cur.src = url;
+                cur.draw = true;
+                cur.w = Math.round(s.w * per);
+                cur.h = Math.round(s.h * per);
+                // Linked to a node: its picture is the same one (or the node's would come back here).
+                const f = cur.nodeId && this.ibAllNodes().get(cur.nodeId);
+                if (f && f.n._nodePhotoUrl) { f.n._nodePhotoUrl = url; f.n._nodePhotoIsDrawing = true; }
+                this.ibChanged();
+                this.renderBoardView();
+            };
+            // (🗑 in the drawing screen: off the board.)
+            this._ibDrawDelete = () => {
+                if (!now()) return;
+                const cv = kind === 'board' ? this._ibBoardCv : this._ibMorphCv;
+                cv.select([it.id]);
+                this.ibDelete(cv);
+            };
+            this.openDrawingOverlay(null, { _nodePhotoUrl: src, _nodePhotoIsDrawing: true });
         },
         // The Pugh matrix's idea at the top of a column: the same menu as ＋ idea,
         // for that idea - a picture or drawing for it (a text idea gets it above
@@ -4863,14 +4926,27 @@
         const done = this._ibDrawDone;
         if (!done) return orig.apply(this, args);
         this._ibDrawDone = null;
+        this._ibDrawDelete = null;
         if (!args[0]) return orig.call(this, false);
         return (async () => {
             const raw = this.drawingCanvas.toDataURL('image/png');
-            const url = typeof this.compressImageDataUrl === 'function' ? await this.compressImageDataUrl(raw, { maxDim: 2000 }) : raw;
+            const url = typeof this.compressImageDataUrl === 'function' ? await this.compressImageDataUrl(raw, { maxDim: 4000 }) : raw;
             if (this._drawingState) this._drawingState.nodeTarget = null;
             this.drawingOverlay.style.display = 'none';
             done(url);
         })();
+    });
+    // Its 🗑: the drawing goes from the board too, and the next drawing (a note's, a
+    // node's) is not taken for this one.
+    wrap('deleteCurrentDrawing', function (orig, args) {
+        const del = this._ibDrawDelete;
+        this._ibDrawDone = null;
+        this._ibDrawDelete = null;
+        if (!del) return orig.apply(this, args);
+        if (this._drawingState) { this._drawingState.nodeTarget = null; this._drawingState.editingNodeDrawing = false; }
+        this.drawingOverlay.style.display = 'none';
+        del();
+        return undefined;
     });
     const ibKeys = app => !!app._ibMode && app.viewHasKeys(app._ibMode);
     wrap('undo', function (orig, args) { if (ibKeys(this)) return this.ibStep(-1); return orig.apply(this, args); });
