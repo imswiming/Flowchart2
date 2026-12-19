@@ -191,12 +191,18 @@
     });
 
     // ----- Data -----
+    // A note's lettering, as a part of its width (a text box that fits its text keeps its own).
+    const NOTE_FONT = 0.085;
+    const noteFont = it => Math.max(6, it.fs || it.w * NOTE_FONT);
+    const isWhite = it => String(it.color).toLowerCase() === '#ffffff';
     const cleanItem = (it) => {
         if (!it || typeof it !== 'object' || typeof it.id !== 'string') return null;
         const o = { id: it.id, type: it.type === 'note' ? 'note' : 'img', x: num(it.x, 0), y: num(it.y, 0), w: Math.max(4, num(it.w, 200)), h: Math.max(4, num(it.h, 200)) };
         if (num(it.r, 0)) o.r = num(it.r, 0);
         if (o.type === 'img') { if (typeof it.src !== 'string' || !it.src) return null; o.src = it.src; }
         if (o.type === 'note') { o.text = typeof it.text === 'string' ? it.text : ''; o.color = typeof it.color === 'string' ? it.color : NOTE_COLORS[0]; }
+        // (A text box that fits its text: its lettering's size, apart from its width.)
+        if (o.type === 'note' && num(it.fs, 0) > 0) o.fs = num(it.fs, 0);
         if (typeof it.nodeId === 'string' && it.nodeId) o.nodeId = it.nodeId;
         if (typeof it.crit === 'string') o.crit = it.crit;
         // Its sub-row under the criterion: the flowchart node (or option) it's under there.
@@ -287,7 +293,39 @@
             node.style.width = `${it.w}px`;
             node.style.height = `${it.h}px`;
             node.style.transform = it.r ? `rotate(${it.r}deg)` : '';
-            if (it.type === 'note') node.style.fontSize = `${Math.max(6, it.w * 0.085)}px`;
+            if (it.type === 'note') node.style.fontSize = `${noteFont(it)}px`;
+        };
+        // A text box (white, no picture) is as big as its text: as wide as its longest line,
+        // up to the width it was made with (then the text wraps), and as tall as its lines.
+        // Its top left corner stays where it is.
+        const fits = it => it.type === 'note' && !it.pic && isWhite(it) && !!cfg.fitText && cfg.fitText(it);
+        const fitBox = (node, it) => {
+            if (!it.fs) it.fs = it.w * NOTE_FONT;
+            node.style.fontSize = `${noteFont(it)}px`;
+            node.style.width = 'max-content';
+            node.style.maxWidth = `${it.fs / NOTE_FONT}px`;
+            node.style.height = 'auto';
+            // (A pixel over: the measure is rounded, and a hair too narrow wraps the last word.)
+            const w = node.offsetWidth + 1;
+            const h = node.offsetHeight;
+            node.style.maxWidth = '';
+            if (h && (w !== it.w || h !== it.h)) {
+                const a = (it.r || 0) * Math.PI / 180;
+                const dx = (w - it.w) / 2;
+                const dy = (h - it.h) / 2;
+                it.x += dx * Math.cos(a) - dy * Math.sin(a);
+                it.y += dx * Math.sin(a) + dy * Math.cos(a);
+                it.w = w;
+                it.h = h;
+            }
+            place(node, it);
+        };
+        // Given a colour or a picture: a note of its full size again.
+        const unfit = (it) => {
+            const w = it.fs / NOTE_FONT;
+            it.h = it.pic ? Math.max(it.h, w * 0.75 + it.h) : Math.max(it.h, w * 0.75);
+            it.w = w;
+            delete it.fs;
         };
         api.render = () => {
             world.innerHTML = '';
@@ -298,13 +336,15 @@
             const ids = new Set(items.map(i => i.id));
             Array.from(sel).forEach((id) => { if (!ids.has(id)) sel.delete(id); });
             items.forEach((it) => {
-                const node = el('div', { class: `ib-item ib-${it.type}${sel.has(it.id) ? ' ib-sel' : ''}`, 'data-id': it.id });
+                const fit = fits(it);
+                if (it.fs && !fit) unfit(it);
+                const node = el('div', { class: `ib-item ib-${it.type}${fit ? ' ib-fit' : ''}${sel.has(it.id) ? ' ib-sel' : ''}`, 'data-id': it.id });
                 if (it.type === 'img') {
                     const src = cfg.srcOf ? cfg.srcOf(it.src) : it.src;
                     node.append(src ? el('img', { src, draggable: 'false', alt: '' }) : el('div', { class: 'ib-missing', text: '…' }));
                 } else {
                     node.style.background = it.color || NOTE_COLORS[0];
-                    if (String(it.color).toLowerCase() === '#ffffff') node.classList.add('ib-textbox');
+                    if (isWhite(it)) node.classList.add('ib-textbox');
                     // A picture above the text.
                     if (it.pic) {
                         node.classList.add('ib-haspic');
@@ -340,6 +380,7 @@
                 if (cfg.decorate) cfg.decorate(it, node);
                 place(node, it);
                 world.append(node);
+                if (fit) fitBox(node, it);
             });
             apply();
             if (cfg.onSel) cfg.onSel();
@@ -368,7 +409,7 @@
                 const one = sel.size === 1 && !cfg.readOnly ? byId(Array.from(sel)[0]) : null;
                 const onItem = one && g && g.kind === 'move' && g.it === one;
                 if (onItem) {
-                    g = { kind: 'ipinch', it: one, d0: dist(a, b), a0: Math.atan2(b.y - a.y, b.x - a.x), w0: one.w, h0: one.h, r0: one.r || 0, started: !!g.moved };
+                    g = { kind: 'ipinch', it: one, d0: dist(a, b), a0: Math.atan2(b.y - a.y, b.x - a.x), w0: one.w, h0: one.h, fs0: one.fs, r0: one.r || 0, started: !!g.moved };
                     if (!g.started) cfg.before();
                 } else {
                     g = { kind: 'pinch', d0: dist(a, b), c0: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, v0: { ...v } };
@@ -386,7 +427,7 @@
                 cfg.before();
                 const p0 = cfg.pos(it);
                 const c = { x: p0.x, y: p0.y };
-                g = { kind: handle.classList.contains('ib-h-rot') ? 'rot' : 'scale', it, c, w0: it.w, h0: it.h, r0: it.r || 0, d0: Math.max(1, dist(wp, c)), a0: ang(wp, c) };
+                g = { kind: handle.classList.contains('ib-h-rot') ? 'rot' : 'scale', it, c, w0: it.w, h0: it.h, fs0: it.fs, r0: it.r || 0, d0: Math.max(1, dist(wp, c)), a0: ang(wp, c) };
                 e.preventDefault();
                 return;
             }
@@ -427,6 +468,7 @@
                 const f = dist(a, b) / Math.max(1, g.d0);
                 g.it.w = Math.max(8, g.w0 * f);
                 g.it.h = Math.max(8, g.h0 * f);
+                if (g.fs0) g.it.fs = g.fs0 * f;
                 g.it.r = Math.round((g.r0 + (Math.atan2(b.y - a.y, b.x - a.x) - g.a0) * 180 / Math.PI) * 10) / 10;
                 const n = api.nodeOf(g.it.id);
                 if (n) place(n, g.it);
@@ -456,6 +498,7 @@
                     const f = dist(wp, g.c) / g.d0;
                     g.it.w = Math.max(8, g.w0 * f);
                     g.it.h = Math.max(8, g.h0 * f);
+                    if (g.fs0) g.it.fs = g.fs0 * f;
                 } else {
                     let r = g.r0 + (ang(wp, g.c) - g.a0) * 180 / Math.PI;
                     if (e.shiftKey) r = Math.round(r / 15) * 15;
@@ -560,9 +603,13 @@
             s.removeAllRanges();
             s.addRange(r);
             t.addEventListener('keydown', (ev) => { ev.stopPropagation(); if (ev.key === 'Escape') t.blur(); });
+            // Enter: a new line (a plain line break, so it's kept as one).
+            t.addEventListener('beforeinput', (ev) => { if (ev.inputType === 'insertParagraph') { ev.preventDefault(); document.execCommand('insertLineBreak'); } });
+            // (The box grows and shrinks with its text while typing.)
+            t.addEventListener('input', () => { if (fits(it)) fitBox(node, it); });
             t.addEventListener('blur', () => {
                 t.contentEditable = 'false';
-                const text = t.innerText.replace(/\n$/, '');
+                const text = t.innerText.replace(/\n+$/, '');
                 if (text !== (it.text || '')) { cfg.before(); it.text = text; if (cfg.noteEdited) cfg.noteEdited(it); cfg.changed(); }
                 api.render();
             }, { once: true });
@@ -1743,6 +1790,7 @@
                     srcOf: s => app.ibSrc(s),
                     before: () => app.ibBefore('board'),
                     addPic: it => app.ibAddPic(it),
+                    fitText: () => true,
                     changed: () => app.ibChanged(),
                     back: (layer) => { if (app._ibOverview) { app.boardOverview(layer); return; } app.boardFrames(layer); if (!app.ibBoard() || !(app.ibBoard().items.length || (app.ibBoard().frames || []).length)) layer.append(el('div', { class: 'ib-empty', style: 'left:-260px;top:-60px;width:520px', html: app.ibBoard() ? '<b>Empty board</b><br>Paste or drop pictures, or use 🗒 Note, 🖼 Picture and 🌿 From nodes.<br>Double-click the canvas for a note.' : '<b>No boards yet</b><br>＋ Board makes one - or paste a picture to start.' })); },
                     bounds: () => {
@@ -1823,7 +1871,7 @@
                         g.items.slice().sort((p, q) => (p.z || 0) - (q.z || 0)).forEach((it) => {
                             const n = el('div', { class: `ib-item ib-${it.type}`, style: `left:${it.x - it.w / 2}px;top:${it.y - it.h / 2}px;width:${it.w}px;height:${it.h}px;${it.r ? `transform:rotate(${it.r}deg);` : ''}` });
                             if (it.type === 'img') n.append(el('img', { src: this.ibSrc(it.src) || '', alt: '' }));
-                            else { n.style.background = it.color; n.style.fontSize = `${Math.max(6, it.w * 0.085)}px`; n.append(el('div', { class: 'ib-note-text', text: it.text || '' })); }
+                            else { n.style.background = it.color; n.style.fontSize = `${noteFont(it)}px`; n.append(el('div', { class: 'ib-note-text', text: it.text || '' })); }
                             inner.append(n);
                         });
                         body.append(inner);
@@ -2179,6 +2227,7 @@
                     changed: () => { app.vmLayout(); app.ibChanged(); },
                     addPic: it => app.ibAddPic(it),
                     // Text ideas in the rows: an empty picture to fill.
+                    fitText: it => !!it.combo,
                     emptyPic: it => !it.combo && it.type === 'note',
                     drawPic: it => app.vmDrawPic(it),
                     noteEdited: (it) => { app.vmCritCreate(); app.vmCritWriteBack(it); setTimeout(() => app.renderMorphView(), 0); },
