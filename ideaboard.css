@@ -147,7 +147,11 @@ html.theme-paper body {
 .ib-h-scale { right: -8px; bottom: -8px; border-radius: 3px; cursor: nwse-resize; transform-origin: 50% 50%; }
 .ib-h-rot { left: 50%; top: -34px; margin-left: -8px; border-radius: 50%; cursor: grab; transform-origin: 50% 50%; }
 .ib-h-rot::after { content: ''; position: absolute; left: 50%; top: 14px; width: 2px; height: 18px; background: var(--ib-sel); margin-left: -1px; }
+.ib-h-side { right: -6px; top: 50%; width: 12px; height: 20px; margin-top: -10px; border-radius: 6px; cursor: ew-resize; transform-origin: 50% 50%; }
+.ib-h-side.ib-h-l { right: auto; left: -6px; }
+.ib-item.ib-fit.ib-sel .ib-picbtn { left: calc(100% + 12px * var(--inv, 1)); }
 @media (pointer: coarse) { .ib-h { width: 26px; height: 26px; } .ib-h-scale { right: -13px; bottom: -13px; } .ib-h-rot { margin-left: -13px; top: -48px; } .ib-h-rot::after { top: 24px; height: 22px; } }
+@media (pointer: coarse) { .ib-h-side { width: 20px; height: 28px; margin-top: -14px; right: -10px; border-radius: 10px; } .ib-h-side.ib-h-l { left: -10px; } .ib-item.ib-fit.ib-sel .ib-picbtn { left: calc(100% + 16px * var(--inv, 1)); } }
 
 /* Empty states, frames and categories */
 .ib-empty { position: absolute; padding: 28px; background: var(--ib-surface); border-radius: 14px; border: 2px dashed var(--ib-line); color: var(--ib-sub); font-size: 18px; line-height: 1.6; text-align: center; box-sizing: border-box; }

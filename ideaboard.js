@@ -203,6 +203,8 @@
         if (o.type === 'note') { o.text = typeof it.text === 'string' ? it.text : ''; o.color = typeof it.color === 'string' ? it.color : NOTE_COLORS[0]; }
         // (A text box that fits its text: its lettering's size, apart from its width.)
         if (o.type === 'note' && num(it.fs, 0) > 0) o.fs = num(it.fs, 0);
+        // (And the width its side was dragged to: the text wraps to it.)
+        if (o.fs && num(it.tw, 0) > 0) o.tw = num(it.tw, 0);
         if (typeof it.nodeId === 'string' && it.nodeId) o.nodeId = it.nodeId;
         if (typeof it.crit === 'string') o.crit = it.crit;
         // Its sub-row under the criterion: the flowchart node (or option) it's under there.
@@ -297,21 +299,22 @@
         };
         // A text box (white, no picture) is as big as its text: as wide as its longest line,
         // up to the width it was made with (then the text wraps), and as tall as its lines.
-        // Its top left corner stays where it is.
+        // Dragged by a side (it.tw), it is that wide, and the text wraps to it.
+        // Its top left corner stays where it is (its top right one, dragged by the left side).
         const fits = it => it.type === 'note' && !it.pic && isWhite(it) && !!cfg.fitText && cfg.fitText(it);
-        const fitBox = (node, it) => {
+        const fitBox = (node, it, fromLeft) => {
             if (!it.fs) it.fs = it.w * NOTE_FONT;
             node.style.fontSize = `${noteFont(it)}px`;
-            node.style.width = 'max-content';
-            node.style.maxWidth = `${it.fs / NOTE_FONT}px`;
+            node.style.width = it.tw ? `${it.tw}px` : 'max-content';
+            node.style.maxWidth = it.tw ? '' : `${it.fs / NOTE_FONT}px`;
             node.style.height = 'auto';
             // (A pixel over: the measure is rounded, and a hair too narrow wraps the last word.)
-            const w = node.offsetWidth + 1;
+            const w = it.tw || node.offsetWidth + 1;
             const h = node.offsetHeight;
             node.style.maxWidth = '';
             if (h && (w !== it.w || h !== it.h)) {
                 const a = (it.r || 0) * Math.PI / 180;
-                const dx = (w - it.w) / 2;
+                const dx = (w - it.w) / 2 * (fromLeft ? -1 : 1);
                 const dy = (h - it.h) / 2;
                 it.x += dx * Math.cos(a) - dy * Math.sin(a);
                 it.y += dx * Math.sin(a) + dy * Math.cos(a);
@@ -326,6 +329,7 @@
             it.h = it.pic ? Math.max(it.h, w * 0.75 + it.h) : Math.max(it.h, w * 0.75);
             it.w = w;
             delete it.fs;
+            delete it.tw;
         };
         api.render = () => {
             world.innerHTML = '';
@@ -375,6 +379,10 @@
                     }
                 }
                 if (sel.has(it.id) && sel.size === 1 && !cfg.readOnly) {
+                    if (fit) {
+                        const tip = 'Drag to set the width (the text wraps) · double-click: fit the text again';
+                        node.append(el('div', { class: 'ib-h ib-h-side ib-h-l', title: tip }), el('div', { class: 'ib-h ib-h-side', title: tip }));
+                    }
                     node.append(el('div', { class: 'ib-h ib-h-scale', title: 'Drag to scale' }), el('div', { class: 'ib-h ib-h-rot', title: 'Drag to rotate (Shift: 15° steps)' }));
                 }
                 if (cfg.decorate) cfg.decorate(it, node);
@@ -403,13 +411,14 @@
             // arrived (it ended on the ranking cards, a redraw...) would make this
             // a two-finger pinch, and the drag would do nothing.
             if (e.pointerType === 'mouse' || pts.size >= 2) pts.clear();
+            if (g && g.box) g.box.remove();
             pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
             if (pts.size === 2) {
                 const [a, b] = twoPts();
                 const one = sel.size === 1 && !cfg.readOnly ? byId(Array.from(sel)[0]) : null;
                 const onItem = one && g && g.kind === 'move' && g.it === one;
                 if (onItem) {
-                    g = { kind: 'ipinch', it: one, d0: dist(a, b), a0: Math.atan2(b.y - a.y, b.x - a.x), w0: one.w, h0: one.h, fs0: one.fs, r0: one.r || 0, started: !!g.moved };
+                    g = { kind: 'ipinch', it: one, d0: dist(a, b), a0: Math.atan2(b.y - a.y, b.x - a.x), w0: one.w, h0: one.h, fs0: one.fs, tw0: one.tw, r0: one.r || 0, started: !!g.moved };
                     if (!g.started) cfg.before();
                 } else {
                     g = { kind: 'pinch', d0: dist(a, b), c0: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, v0: { ...v } };
@@ -424,10 +433,22 @@
             if (handle && itEl && !cfg.readOnly) {
                 const it = byId(itEl.dataset.id);
                 if (!it) return;
+                if (handle.classList.contains('ib-h-side')) {
+                    g = { kind: 'side', it, left: handle.classList.contains('ib-h-l'), sx: e.clientX, sy: e.clientY, w0: it.w, moved: false };
+                    e.preventDefault();
+                    return;
+                }
                 cfg.before();
                 const p0 = cfg.pos(it);
                 const c = { x: p0.x, y: p0.y };
-                g = { kind: handle.classList.contains('ib-h-rot') ? 'rot' : 'scale', it, c, w0: it.w, h0: it.h, fs0: it.fs, r0: it.r || 0, d0: Math.max(1, dist(wp, c)), a0: ang(wp, c) };
+                g = { kind: handle.classList.contains('ib-h-rot') ? 'rot' : 'scale', it, c, w0: it.w, h0: it.h, fs0: it.fs, tw0: it.tw, r0: it.r || 0, d0: Math.max(1, dist(wp, c)), a0: ang(wp, c) };
+                e.preventDefault();
+                return;
+            }
+            // Shift + drag (on the background or on an item): a rectangle that selects what it
+            // touches, added to the selection. Shift + click on an item still picks just it.
+            if (e.shiftKey && e.button === 0 && cfg.rectSelect && cfg.rectSelect()) {
+                g = { kind: 'rect', id: itEl ? itEl.dataset.id : null, sx: e.clientX, sy: e.clientY, box: null };
                 e.preventDefault();
                 return;
             }
@@ -469,6 +490,7 @@
                 g.it.w = Math.max(8, g.w0 * f);
                 g.it.h = Math.max(8, g.h0 * f);
                 if (g.fs0) g.it.fs = g.fs0 * f;
+                    if (g.tw0) g.it.tw = g.tw0 * f;
                 g.it.r = Math.round((g.r0 + (Math.atan2(b.y - a.y, b.x - a.x) - g.a0) * 180 / Math.PI) * 10) / 10;
                 const n = api.nodeOf(g.it.id);
                 if (n) place(n, g.it);
@@ -492,6 +514,28 @@
                 });
                 // The others make room where they'd land (the morph rows).
                 if (cfg.dragging) cfg.dragging(api.selected());
+            } else if (g.kind === 'rect') {
+                if (!g.box) {
+                    if (Math.hypot(e.clientX - g.sx, e.clientY - g.sy) < 5) return;
+                    g.box = el('div', { class: 'rect-select-box' });
+                    document.body.append(g.box);
+                }
+                g.box.style.left = `${Math.min(g.sx, e.clientX)}px`;
+                g.box.style.top = `${Math.min(g.sy, e.clientY)}px`;
+                g.box.style.width = `${Math.abs(e.clientX - g.sx)}px`;
+                g.box.style.height = `${Math.abs(e.clientY - g.sy)}px`;
+            } else if (g.kind === 'side') {
+                if (!g.moved) {
+                    if (Math.hypot(e.clientX - g.sx, e.clientY - g.sy) < 3) return;
+                    g.moved = true;
+                    cfg.before();
+                }
+                // (How far along the box's own width, turned or not.)
+                const a = (g.it.r || 0) * Math.PI / 180;
+                const d = ((e.clientX - g.sx) * Math.cos(a) + (e.clientY - g.sy) * Math.sin(a)) / v.k;
+                g.it.tw = Math.round(Math.max(noteFont(g.it) * 3.5, g.w0 + (g.left ? -d : d)));
+                const n = api.nodeOf(g.it.id);
+                if (n) fitBox(n, g.it, g.left);
             } else if (g.kind === 'scale' || g.kind === 'rot') {
                 const wp = toWorld(e.clientX, e.clientY);
                 if (g.kind === 'scale') {
@@ -499,6 +543,7 @@
                     g.it.w = Math.max(8, g.w0 * f);
                     g.it.h = Math.max(8, g.h0 * f);
                     if (g.fs0) g.it.fs = g.fs0 * f;
+                    if (g.tw0) g.it.tw = g.tw0 * f;
                 } else {
                     let r = g.r0 + (ang(wp, g.c) - g.a0) * 180 / Math.PI;
                     if (e.shiftKey) r = Math.round(r / 15) * 15;
@@ -544,6 +589,19 @@
                     const used = cfg.tap && cfg.tap(gg.it, e, gg.was);
                     if (!used && gg.was && sel.size === 1 && gg.it.type === 'img') api.preview(gg.it);
                 }
+            } else if (gg.kind === 'rect') {
+                if (gg.box) {
+                    const b = gg.box.getBoundingClientRect();
+                    gg.box.remove();
+                    shownItems().forEach((x) => {
+                        const n = api.nodeOf(x.id);
+                        const q = n && n.getBoundingClientRect();
+                        if (q && q.right >= b.left && q.left <= b.right && q.bottom >= b.top && q.top <= b.bottom) sel.add(x.id);
+                    });
+                } else if (gg.id) { if (sel.has(gg.id)) sel.delete(gg.id); else sel.add(gg.id); }
+                api.render();
+            } else if (gg.kind === 'side') {
+                if (gg.moved) { cfg.changed(); api.render(); }
             } else if (gg.kind === 'scale' || gg.kind === 'rot') {
                 cfg.changed();
                 api.render();
@@ -586,6 +644,11 @@
             if (!itEl) { if (cfg.dblBg) cfg.dblBg(toWorld(e.clientX, e.clientY), e); return; }
             const it = byId(itEl.dataset.id);
             if (!it) return;
+            // A side handle: as wide as its text again.
+            if (!cfg.readOnly && [e.target, under].some(x => x && x.closest && x.closest('.ib-h-side'))) {
+                if (it.tw) { cfg.before(); delete it.tw; api.render(); cfg.changed(); }
+                return;
+            }
             if (it.type === 'img') api.preview(it);
             else if (!cfg.readOnly) api.editNote(it);
         });
@@ -1791,6 +1854,7 @@
                     before: () => app.ibBefore('board'),
                     addPic: it => app.ibAddPic(it),
                     fitText: () => true,
+                    rectSelect: () => !app._ibOverview,
                     changed: () => app.ibChanged(),
                     back: (layer) => { if (app._ibOverview) { app.boardOverview(layer); return; } app.boardFrames(layer); if (!app.ibBoard() || !(app.ibBoard().items.length || (app.ibBoard().frames || []).length)) layer.append(el('div', { class: 'ib-empty', style: 'left:-260px;top:-60px;width:520px', html: app.ibBoard() ? '<b>Empty board</b><br>Paste or drop pictures, or use 🗒 Note, 🖼 Picture and 🌿 From nodes.<br>Double-click the canvas for a note.' : '<b>No boards yet</b><br>＋ Board makes one - or paste a picture to start.' })); },
                     bounds: () => {
@@ -1808,7 +1872,7 @@
             this.vmBoardPut();
             this._ibBoardCv.render();
             const hint = view.querySelector('.ib-hint');
-            if (hint) hint.textContent = this._ibOverview ? 'Double-click (tap) a board to open it' : 'Wheel / pinch zoom · drag to move · corner scales · top handle rotates · click a selected picture for full screen';
+            if (hint) hint.textContent = this._ibOverview ? 'Double-click (tap) a board to open it' : 'Wheel / pinch zoom · drag to move · corner scales · top handle rotates · Shift + drag selects several · click a selected picture for full screen';
             if (first) this._ibBoardCv.fit();
         },
         // Every board of every flowchart, a row per category, and each
