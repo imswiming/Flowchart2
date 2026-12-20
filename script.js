@@ -562,7 +562,11 @@ const FlowchartMerge = (() => {
         });
         nodes.forEach(({ n, path }) => {
             if (n._id) return;
-            let id = anyId ? randomId() : 'L' + path.join('.');
+            // Always position-based, never random: the base, local and cloud copies are
+            // each given ids separately, so a random id gave the same id-less node a
+            // different id in every copy - it then looked deleted and re-added on both
+            // sides, and every sync duplicated it.
+            let id = 'L' + path.join('.') + ':' + String(n.name == null ? '' : n.name).slice(0, 40);
             while (used.has(id)) id = randomId();
             n._id = id;
             used.add(id);
@@ -740,7 +744,24 @@ const FlowchartMerge = (() => {
         return out;
     };
 
-    return { mergeOrder, mergeValue, mergeTrees, mergeData, ensureIds, stable };
+    // A flowchart's saved data reduced to what counts as an edit: pan/zoom is just this
+    // device's view, and the empty slots at the end of rows are regenerated on every
+    // load (with new ids), so neither means the flowchart changed. Two copies with the
+    // same canon are the same flowchart - without this an idle device kept "changing"
+    // its copy, pushing it, and making every other device reload what was on screen.
+    const canon = (dataStr) => {
+        try {
+            const o = JSON.parse(dataStr || '');
+            if (!isObj(o)) return dataStr || '';
+            delete o.transform;
+            if (o.tree) stripTrailingPlaceholders(o.tree);
+            return stable(o);
+        } catch (err) {
+            return dataStr || '';
+        }
+    };
+
+    return { mergeOrder, mergeValue, mergeTrees, mergeData, ensureIds, stable, canon };
 })();
 
 // The highlight colours in the Notes toolbar. Highlighting text also time stamps it
@@ -2349,7 +2370,8 @@ class FlowchartViewer {
                     // Nothing about the open flowchart changed (the cloud's edits were
                     // to other flowcharts): leave what's on screen alone.
                     const currentAfter = keepIndex !== -1 ? this.stripImagesFromDataString(this.flowchartList[keepIndex].data || '').stripped : null;
-                    const openChartUnchanged = keepIndex !== -1 && currentAfter === currentBefore;
+                    const openChartUnchanged = keepIndex !== -1 && (currentAfter === currentBefore ||
+                        FlowchartMerge.canon(currentAfter) === FlowchartMerge.canon(currentBefore));
                     // Only fetch the images/drawings actually referenced by the
                     // flowchart about to be opened - the rest of the list may
                     // reference plenty more, but there's no reason to pull those
@@ -2472,7 +2494,7 @@ class FlowchartViewer {
     cloudCompareKey(list) {
         return JSON.stringify((list || []).map(i => ({
             title: i && i.title,
-            data: String((i && i.data) || '').replace(/"transform":\s*\{[^{}]*\}/g, '"transform":null'),
+            data: FlowchartMerge.canon(String((i && i.data) || '')),
         })));
     }
 
@@ -2499,7 +2521,7 @@ class FlowchartViewer {
             Object.assign(localImages, imageMap);
             localStripped.set(title, stripped);
         });
-        const changedSinceBase = (title, data) => !B.has(title) || (B.get(title).data || '') !== data;
+        const changedSinceBase = (title, data) => !B.has(title) || FlowchartMerge.canon(B.get(title).data || '') !== FlowchartMerge.canon(data);
 
         const final = new Set();
         new Set([...B.keys(), ...L.keys(), ...R.keys()]).forEach((title) => {
@@ -2525,9 +2547,12 @@ class FlowchartViewer {
             return { title, data: R.get(title).data };
         });
 
-        const stripList = items => this.cloudCompareKey(items.map(i => ({ title: i.title, data: this.stripImagesFromDataString(i.data || '').stripped })));
-        const remoteJson = this.cloudCompareKey((remoteList || []).map(i => ({ title: i.title, data: i.data })));
-        return { list, changedFromRemote: stripList(list) !== remoteJson };
+        // Compared by what counts as an edit (FlowchartMerge.canon), not byte for byte.
+        const canonList = (items, strip) => JSON.stringify(items.map(i => ({
+            title: i.title,
+            data: FlowchartMerge.canon(strip ? this.stripImagesFromDataString(i.data || '').stripped : (i.data || ''))
+        })));
+        return { list, changedFromRemote: canonList(list, true) !== canonList(remoteList || [], false) };
     }
 
     // One flowchart present on both sides. localStripped is localItem's data with
@@ -2535,9 +2560,22 @@ class FlowchartViewer {
     mergeFlowchartItem(baseItem, localItem, localStripped, remoteItem, localImages, baseNotesTabs) {
         const remoteData = remoteItem.data || '';
         const baseData = baseItem ? (baseItem.data || '') : null;
-        if (localStripped === remoteData) return localItem;
-        if (baseData !== null && localStripped === baseData) return { title: remoteItem.title, data: remoteData }; // nothing edited here
-        if (baseData !== null && remoteData === baseData) return localItem; // nothing changed in the cloud
+        const cLocal = FlowchartMerge.canon(localStripped);
+        const cRemote = FlowchartMerge.canon(remoteData);
+        if (localStripped === remoteData || cLocal === cRemote) return localItem;
+        if (baseData !== null && cLocal === FlowchartMerge.canon(baseData)) {
+            // Nothing edited here: take the cloud's copy, keeping this device's own view.
+            try {
+                const l = JSON.parse(localStripped);
+                const r = JSON.parse(remoteData);
+                if (isPlainObjectForMerge(l) && isPlainObjectForMerge(r) && l.transform !== undefined) {
+                    r.transform = l.transform;
+                    return { title: remoteItem.title, data: JSON.stringify(r, null, 2) };
+                }
+            } catch (err) { /* fall through to the cloud's copy as it is */ }
+            return { title: remoteItem.title, data: remoteData };
+        }
+        if (baseData !== null && cRemote === FlowchartMerge.canon(baseData)) return localItem; // nothing changed in the cloud
         try {
             const local = JSON.parse(localStripped);
             const remote = JSON.parse(remoteData);
