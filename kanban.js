@@ -3867,14 +3867,58 @@
             editor.editing.view.focus();
         },
 
+        // A checklist item's line in a card's notes (or the Kanban notes): which card's item it
+        // is (and in which column's list, and where), or null when the line isn't one.
+        kbItemOfLine(block, scope, tabId) {
+            const k = this.kanban;
+            if (!k || scope !== 'chart' || !block || !block.is('element', 'heading6') || !block.parent || !block.parent.is('rootElement')) return null;
+            const text = kbNorm(kbModelText(block)).replace(/^✓\s*/, '');
+            // (Heading and tick lines before it, counted back to its own heading: the card's
+            // column Title in a card's notes, the card's own heading in the Kanban notes.)
+            let n = 0;
+            let head = null;
+            for (let b = block.previousSibling; b; b = b.previousSibling) {
+                if (b.is('element', 'heading6')) { n++; continue; }
+                if (b.is('element', 'heading4') || b.is('element', 'heading5')) { head = b; break; }
+            }
+            if (!head) return null;
+            const headText = kbNorm(kbModelText(head));
+            let card = null;
+            let colId = null;
+            if (tabId === k.cardTabId && head.name === 'heading4') {
+                card = this._kbCardTabFor && this.kbCard(this._kbCardTabFor);
+                const ids = this._kbCardTabCols || [];
+                const col = ids.map(id => k.columns.find(c => c.id === id)).filter(Boolean).find(c => kbNorm(c.name) === headText);
+                colId = col && col.id;
+            } else if (tabId === k.notesTabId && head.name === 'heading5') {
+                card = this.kbCards().find(c => this.kbNoteLabel(c) === headText);
+                colId = card && card.column;
+            }
+            if (!card || !colId) return null;
+            const list = this.kbColItems(card, colId);
+            const shown = list.filter(x => x.text.trim());
+            // The one at that place, if it reads the same; else the one of that name.
+            let item = shown[n] && kbNorm(shown[n].text) === text ? shown[n] : null;
+            if (!item) item = shown.find(x => kbNorm(x.text) === text) || null;
+            return item ? { card, colId, list, item } : null;
+        },
+
         // The notes' Card button: the line the cursor is on becomes a new card in
         // the board's leftmost column. In the Kanban notes the line goes (the
         // card's heading takes its place); elsewhere it stays, marked 📋.
+        // A checklist item of a card moves: it becomes the new card (its bubble - what's
+        // written under it - goes with it, as the card's notes) and is off the old card.
         notesLineToCard() {
             const { editor, scope, tabId } = this.getActiveNotesTarget();
             if (!editor) return;
             const pos = editor.model.document.selection.getFirstPosition();
             const block = pos && pos.parent;
+            if (block && block.is('element', 'heading6')) {
+                // (What was just typed there is on the card first.)
+                try { this.pullKbCardTabEdits(); } catch (e) { /* the data is as it was */ }
+                const at = this.kbItemOfLine(block, scope, tabId);
+                if (at) { this.kbItemToCard(at); return; }
+            }
             let text = '';
             if (block) for (const ch of block.getChildren()) if (ch.is('$text')) text += ch.data;
             text = kbNorm(text).replace(/^📋\s*/, '');
@@ -3906,6 +3950,24 @@
             });
             this.kanbanChanged();
             this.showNotification(`Added card "${text}" to "${first.name}".`);
+        },
+
+        kbItemToCard({ card, colId, list, item }) {
+            const title = kbNorm(item.text);
+            if (!this.kanban) return;
+            const first = this.kbRowCols(this.kbRows()[0].id)[0];
+            const fresh = this.kbNewCard({ title, column: first.id, labels: [] });
+            // Its bubble (what was written under the item) is the new card's notes, in its column.
+            if (item.note && item.note.trim()) fresh.notes = { [first.id]: item.note };
+            const at = list.indexOf(item);
+            if (at >= 0) list.splice(at, 1);
+            if (!list.length && colId !== card.column && card.colChecklists) {
+                delete card.colChecklists[colId];
+                if (!Object.keys(card.colChecklists).length) delete card.colChecklists;
+            }
+            this.kanban.cards.push(fresh);
+            this.kanbanChanged();
+            this.showNotification(`Moved "${title}" from "${card.title}" to a new card in "${first.name}".`);
         },
 
         // A checklist item ticked / unticked from the notes or the flowchart.
