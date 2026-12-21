@@ -3906,8 +3906,8 @@
         // The notes' Card button: the line the cursor is on becomes a new card in
         // the board's leftmost column. In the Kanban notes the line goes (the
         // card's heading takes its place); elsewhere it stays, marked 📋.
-        // A checklist item of a card moves: it becomes the new card (its bubble - what's
-        // written under it - goes with it, as the card's notes) and is off the old card.
+        // A checklist item of a card moves: it becomes a new card, and goes into it as its checklist
+        // item with its bubble (what's written under it), and is off the old card.
         notesLineToCard() {
             const { editor, scope, tabId } = this.getActiveNotesTarget();
             if (!editor) return;
@@ -3919,10 +3919,6 @@
                 const at = this.kbItemOfLine(block, scope, tabId);
                 if (at) { this.kbItemToCard(at); return; }
             }
-            let text = '';
-            if (block) for (const ch of block.getChildren()) if (ch.is('$text')) text += ch.data;
-            text = kbNorm(text).replace(/^📋\s*/, '');
-            if (!text) { this.showNotification('Put the cursor on a line with some text first.'); return; }
             if (!this.kanban) this.newKanbanBoard(TEMPLATES.basic.columns);
             const first = this.kbRowCols(this.kbRows()[0].id)[0];
             const inMaster0 = scope === 'chart' && (tabId === this.kanban.notesTabId || tabId === this.kanban.cardTabId);
@@ -3957,8 +3953,9 @@
             if (!this.kanban) return;
             const first = this.kbRowCols(this.kbRows()[0].id)[0];
             const fresh = this.kbNewCard({ title, column: first.id, labels: [] });
-            // Its bubble (what was written under the item) is the new card's notes, in its column.
-            if (item.note && item.note.trim()) fresh.notes = { [first.id]: item.note };
+            // The item goes into the new card as it is - its tick, its text and its bubble (what is
+            // written under it) - to show there as it did, 💡 on hover and all.
+            fresh.checklist = [item];
             const at = list.indexOf(item);
             if (at >= 0) list.splice(at, 1);
             if (!list.length && colId !== card.column && card.colChecklists) {
