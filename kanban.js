@@ -3906,8 +3906,8 @@
         // The notes' Card button: the line the cursor is on becomes a new card in
         // the board's leftmost column. In the Kanban notes the line goes (the
         // card's heading takes its place); elsewhere it stays, marked 📋.
-        // A checklist item of a card moves: it becomes a new card, and goes into it as its checklist
-        // item with its bubble (what's written under it), and is off the old card.
+        // A checklist item of a card moves: its text is the new card's name, what's written in its
+        // bubble the new card's checklist items, and it is off the old card.
         notesLineToCard() {
             const { editor, scope, tabId } = this.getActiveNotesTarget();
             if (!editor) return;
@@ -3948,14 +3948,33 @@
             this.showNotification(`Added card "${text}" to "${first.name}".`);
         },
 
+        // A bubble's text as checklist items: each bullet (or line) one item; the bullets under a
+        // bullet stay under it, as that item's own bubble.
+        kbNoteToItems(html) {
+            const out = [];
+            if (!html || !html.trim()) return out;
+            const doc = new DOMParser().parseFromString(`<body>${html}</body>`, 'text/html');
+            const own = (li) => { const c = li.cloneNode(true); c.querySelectorAll('ul, ol').forEach(x => x.remove()); return kbNorm(c.textContent); };
+            const add = (text, note) => { if (text) out.push(Object.assign({ id: uid('ck'), text, done: false }, note ? { note } : {})); };
+            Array.from(doc.body.children).forEach((el) => {
+                if (el.tagName === 'UL' || el.tagName === 'OL') {
+                    Array.from(el.children).forEach((li) => {
+                        if (li.tagName !== 'LI') return;
+                        const sub = li.querySelector(':scope > ul, :scope > ol');
+                        add(own(li), sub && kbNorm(sub.textContent) ? sub.outerHTML : '');
+                    });
+                } else add(kbNorm(el.textContent));
+            });
+            return out;
+        },
+
         kbItemToCard({ card, colId, list, item }) {
             const title = kbNorm(item.text);
             if (!this.kanban) return;
             const first = this.kbRowCols(this.kbRows()[0].id)[0];
             const fresh = this.kbNewCard({ title, column: first.id, labels: [] });
-            // The item goes into the new card as it is - its tick, its text and its bubble (what is
-            // written under it) - to show there as it did, 💡 on hover and all.
-            fresh.checklist = [item];
+            // What was written in the item's bubble becomes the new card's checklist items.
+            fresh.checklist = this.kbNoteToItems(item.note);
             const at = list.indexOf(item);
             if (at >= 0) list.splice(at, 1);
             if (!list.length && colId !== card.column && card.colChecklists) {
@@ -3964,7 +3983,8 @@
             }
             this.kanban.cards.push(fresh);
             this.kanbanChanged();
-            this.showNotification(`Moved "${title}" from "${card.title}" to a new card in "${first.name}".`);
+            const n = fresh.checklist.length;
+            this.showNotification(`Moved "${title}" from "${card.title}" to a new card in "${first.name}"${n ? `, its bubble as ${n} checklist item${n > 1 ? 's' : ''}` : ''}.`);
         },
 
         // A checklist item ticked / unticked from the notes or the flowchart.
