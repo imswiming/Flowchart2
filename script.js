@@ -8116,6 +8116,11 @@ class FlowchartViewer {
         return parts.length ? parts : [html];
     }
 
+    // The editor's whole note: what it holds plus the parts not yet put into it.
+    noteFullData(ed) {
+        return ed.getData() + (ed._restParts && ed._restParts.length ? ed._restParts.join('') : '');
+    }
+
     // ----- A note's plain copy, shown while its editor is built -----
     // (Only what's safe to show: no scripts, frames or event handlers - a note can
     // come from someone else, through sharing or sync.)
@@ -8298,6 +8303,8 @@ class FlowchartViewer {
         try { saved = (JSON.parse(localStorage.getItem('notes-caret') || '{}') || {})[this.noteCaretKey(entry)]; } catch (e) { saved = null; }
         if (!saved || !Array.isArray(saved.path)) return false;
         try {
+            // (A place further down than what's loaded: the rest goes in first.)
+            if (ed._restParts && ed._restParts.length && ed._loadMoreParts && saved.path[0] >= ed.model.document.getRoot().childCount - 1) ed._loadMoreParts(true);
             entry.applying = true;
             const at = this.noteCaretPosition(ed, saved);
             if (!at) return false;
@@ -8374,7 +8381,7 @@ class FlowchartViewer {
         let next = tab.content || '';
         if (entry.dirty) {
             try {
-                const local = ed.getData();
+                const local = this.noteFullData(ed);
                 if (local !== entry.lastContent && typeof NotesMerge !== 'undefined') {
                     next = NotesMerge.mergeHtml(entry.lastContent, local, next);
                     tab.content = next;
@@ -8388,7 +8395,10 @@ class FlowchartViewer {
         const path = ed.ui.focusTracker.isFocused ? ed.model.document.selection.getFirstPosition().path.slice() : null;
         entry.applying = true;
         try {
-            ed.setData(next || '<p></p>');
+            const nextParts = this.splitNoteForLoading(next || '');
+            // (A long note: its first part now, the rest kept aside as when it was built.)
+            if (ed._restParts && nextParts.length > 1) { ed.setData(nextParts[0] || '<p></p>'); ed._restParts = nextParts.slice(1); }
+            else { ed._restParts = []; ed.setData(next || '<p></p>'); }
         } finally {
             entry.applying = false;
         }
@@ -8461,7 +8471,10 @@ class FlowchartViewer {
         wrap.appendChild(holder);
         // Until the editor is built (seconds for a long note on a phone) the note is
         // shown as it is, read-only - a plain copy, quick to draw - in its place.
-        const preview = this.buildNotesPreview(tab.content);
+        // (A long note is only drawn and loaded a part at a time: the first now, the
+        // next as you scroll towards them - see the sentinel below.)
+        const parts = this.splitNoteForLoading(tab.content || '');
+        const preview = this.buildNotesPreview(parts[0]);
         holder.insertBefore(preview, host);
         const entry = { key, scope, tabId, holder, host, preview, editor: null, lastContent: tab.content, lastUsed: Date.now(), applying: false, dead: false };
         this._embeddedEditors.set(key, entry);
@@ -8474,11 +8487,9 @@ class FlowchartViewer {
         // A long note goes into its editor a part at a time, with the page free in
         // between (scrolling the plain copy, which stays up until it's all in) - in
         // one go it held the whole page up for seconds on a phone.
-        const parts = this.splitNoteForLoading(tab.content || '');
         entry.loadingParts = parts.length > 1;
         // (Hidden from its holder, never on the editor's own element: CKEditor puts
         // back the style that had when it was built.)
-        if (entry.loadingParts) holder.classList.add('notes-loading-parts');
         // (A long one also starts a moment later, after start-up's own work, not with it.)
         (entry.loadingParts ? new Promise(r => setTimeout(r, 0)) : Promise.resolve()).then(() => {
             if (entry.dead) return null;
@@ -8516,20 +8527,38 @@ class FlowchartViewer {
                 return;
             }
             if (entry.loadingParts) {
-                // (Not an edit: nothing saved, nothing to undo.)
-                for (let i = 1; i < parts.length; i++) {
-                    await new Promise(r => setTimeout(r, 0));
-                    if (gone() || editor.state === 'destroyed') { try { editor.destroy(); } catch (err) { /* ignore */ } return; }
+                entry.loadingParts = false;
+                // The rest of a long note waits here, outside the editor, and goes in a
+                // part at a time as the end comes near (or all at once if something needs
+                // it: the saved cursor place, a sync). Saving puts it back after the
+                // editor's text, so nothing is lost meanwhile (see noteFullData).
+                editor._restParts = parts.slice(1);
+                const more = document.createElement('div');
+                more.className = 'notes-more-sentinel';
+                more.textContent = 'Loading more of this note\u2026';
+                holder.appendChild(more);
+                const loadNext = (all) => {
+                    if (!editor._restParts || !editor._restParts.length || editor.state === 'destroyed') return;
+                    const batch = all ? editor._restParts.splice(0) : editor._restParts.splice(0, 1);
                     entry.applying = true;
                     try {
                         editor.model.enqueueChange({ isUndoable: false }, (w) => {
-                            const frag = editor.data.parse(parts[i]);
-                            w.insert(frag, w.createPositionAt(editor.model.document.getRoot(), 'end'));
+                            batch.forEach((html) => {
+                                const frag = editor.data.parse(html);
+                                w.insert(frag, w.createPositionAt(editor.model.document.getRoot(), 'end'));
+                            });
                         });
                     } finally { entry.applying = false; }
-                }
-                entry.loadingParts = false;
-                holder.classList.remove('notes-loading-parts');
+                    if (!editor._restParts.length) { more.remove(); if (io) io.disconnect(); }
+                };
+                editor._loadMoreParts = loadNext;
+                let io = null;
+                if (typeof IntersectionObserver !== 'undefined') {
+                    io = new IntersectionObserver((list) => {
+                        if (list.some(e => e.isIntersecting)) setTimeout(() => loadNext(false), 0);
+                    }, { rootMargin: '2500px 0px' });
+                    io.observe(more);
+                } else loadNext(true);
             }
             // DecoupledEditor doesn't attach its own toolbar/UI anywhere by
             // default - this app drives it entirely through its own
@@ -8602,7 +8631,7 @@ class FlowchartViewer {
                 entry.dirty = false;
                 const t = this.getNotesTab(entry.scope, entry.tabId);
                 if (!t) return false;
-                const html = editor.getData();
+                const html = this.noteFullData(editor);
                 t.content = html;
                 entry.lastContent = html;
                 return true;
@@ -11080,7 +11109,7 @@ class FlowchartViewer {
                 const imgEl = domElement && domElement.querySelector('img');
                 if (imgEl) imgEl.setAttribute('src', this.getNotesMediaSrc(type, id) || '');
             }
-            const newContent = editor.getData();
+            const newContent = this.noteFullData(editor);
             const tab = this.getNotesTab(target.scope, target.tabId);
             if (tab) tab.content = newContent;
             if (this._notesPaneEditors && this._notesPaneEditors.size) {

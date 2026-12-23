@@ -4189,3 +4189,6 @@ body.node-editing #flowchart .fold-arrow-btn { display: none !important; }
 /* A long note going into its editor a part at a time (script.js createEmbeddedEditor):
    the editor hidden, the plain copy showing, until it's all in. */
 .notes-editor-holder.notes-loading-parts > .notes-editor-host { display: none !important; }
+
+/* A long note's not-yet-loaded end: a quiet line the next part loads from as it nears. */
+.notes-more-sentinel { padding: 40px 12px 120px; text-align: center; font-size: 12px; opacity: 0.5; }
