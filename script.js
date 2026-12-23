@@ -8645,13 +8645,17 @@ class FlowchartViewer {
                 entry.dirty = true;
                 const remote = !!this._applyingRemoteGlobalNotes;
                 clearTimeout(dirtyTimer);
+                // (Reading a long note back as HTML takes a while on a phone - the bigger
+                // the note, the longer the pause in typing waited for. Saving, leaving
+                // the page or another view take it at once anyway: flushNotesEditors.)
+                const wait = 250 + Math.min(2750, Math.round(((entry.lastContent || '').length + (editor._restParts && editor._restParts.length ? 1e5 : 0)) / 40));
                 dirtyTimer = setTimeout(() => {
                     if (!flush()) return;
                     if (!remote && !this._applyingRemoteGlobalNotes) {
                         this._pendingNotesSave = true;
                         this.scheduleNotesAutosave();
                     }
-                }, 250);
+                }, wait);
             });
             editor._noteTabRef = { scope: entry.scope, tabId: entry.tabId };
             // Where the cursor was last put in this note is remembered (on this
