@@ -2315,6 +2315,9 @@ class FlowchartViewer {
                     // the left panel - reopen Notes afterwards if that's where the
                     // person was (e.g. the Notes-first start on a phone).
                     const wasInNotes = this._leftPanelMode === 'notes' && this._notesTabActive;
+                    // (And the place the note was scrolled to, put back after: it used to
+                    // jump to the top of the note each time a sync came in.)
+                    const keepPlace = wasInNotes ? this.captureNotesPlace() : null;
 
                     // Snapshot the open flowchart so its live state counts as this
                     // device's copy.
@@ -2412,9 +2415,16 @@ class FlowchartViewer {
                     }
 
                     this._applyingRemote = false;
-                    if (wasInNotes && !openChartUnchanged) this.openNotesPanel();
+                    if (wasInNotes && !openChartUnchanged) { this.openNotesPanel(); this.reapplyNotesPlace(keepPlace); }
                     localStorage.setItem('cloud-last-change-sync', String(Date.now()));
-                    this.showNotification('Synced latest changes from another device.');
+                    // Said only when what's open changed (a change to other flowcharts
+                    // is taken quietly), and logged with which parts changed.
+                    try {
+                        const pa = JSON.parse(currentBefore || '{}'), pb = JSON.parse(currentAfter || '{}');
+                        const diff = Object.keys(Object.assign({}, pa, pb)).filter(k => JSON.stringify(pa[k]) !== JSON.stringify(pb[k]));
+                        if (window.flowchartActionLog && window.flowchartActionLog.log) window.flowchartActionLog.log('sync', 'pulled from the cloud: ' + (openChartUnchanged ? 'open chart unchanged' : 'open chart changed in ' + (diff.join(', ') || '?')));
+                    } catch (err) { /* the log is optional */ }
+                    if (!openChartUnchanged) this.showNotification('Synced latest changes from another device.');
                 }
             }
             this.updateCloudSyncStatus('synced');
@@ -8332,6 +8342,32 @@ class FlowchartViewer {
         const wrap = document.getElementById('notes-editor-wrap');
         const content = entry && entry.holder && entry.holder.querySelector('.ck-content');
         return { wrap, content };
+    }
+
+    // Where the open note is scrolled to, to put back after a sync reloads the notes.
+    captureNotesPlace() {
+        try {
+            const key = this._notesScrollKey;
+            const entry = key && this._embeddedEditors && this._embeddedEditors.get(key);
+            if (!entry || entry.holder.style.display === 'none') return null;
+            return { key, at: this.notesScrollNow(entry) };
+        } catch (e) { return null; }
+    }
+
+    reapplyNotesPlace(place) {
+        if (!place) return;
+        if (!this._notesScroll) this._notesScroll = new Map();
+        this._notesScroll.set(place.key, place.at);
+        let touched = false;
+        const stop = () => { touched = true; };
+        window.addEventListener('touchstart', stop, { once: true, capture: true, passive: true });
+        window.addEventListener('wheel', stop, { once: true, capture: true, passive: true });
+        // (The notes are built again a moment later; once they are up, back to the place.)
+        [100, 500, 1200, 2500, 5000].forEach((ms) => setTimeout(() => {
+            if (touched) return;
+            const entry = this._embeddedEditors && this._embeddedEditors.get(place.key);
+            if (entry && !entry.dead && this._notesScrollKey === place.key) this.putNotesScroll(entry, place.at);
+        }, ms));
     }
 
     rememberNotesScroll() {
